@@ -46,8 +46,24 @@ function step(name: BuildJobStepName, command: string[]): BuildJobStep {
   };
 }
 
-export function uiDirectory(settings: BuildSettings) {
-  return resolve(settings.repoPath, "tools", "ui");
+const uiLayouts = [
+  { packageDir: "ui/apps/chat", sourceTree: "ui" },
+  { packageDir: "tools/ui", sourceTree: "tools/ui" },
+];
+
+export function resolveUiLayout(repoPath: string) {
+  for (const { packageDir, sourceTree } of uiLayouts) {
+    const uiDir = resolve(repoPath, packageDir);
+    if (existsSync(resolve(uiDir, "package.json"))) {
+      return { uiDir, sourceTree };
+    }
+  }
+  const manifests = uiLayouts.map(
+    ({ packageDir }) => `${packageDir}/package.json`,
+  );
+  throw new Error(
+    `UI package.json not found in ${repoPath} (checked ${manifests.join(", ")})`,
+  );
 }
 
 function uiInstallCommand(npmRegistryUrl: string | null): string[] {
@@ -397,7 +413,7 @@ export function commandCwd(
     return settings.repoPath;
   }
   if (stepName === "ui-install") {
-    return uiDirectory(settings);
+    return resolveUiLayout(settings.repoPath).uiDir;
   }
   return config.rootDir;
 }
@@ -455,20 +471,15 @@ export function validateSettings(
     throw new Error(`CMakeLists.txt not found in ${settings.repoPath}`);
   }
 
-  if (
-    steps.some(
-      (item) => item.name === "git-pull" || item.name === "git-checkout",
-    ) &&
-    !existsSync(resolve(settings.repoPath, ".git"))
-  ) {
+  const updatesCheckout = steps.some(
+    (item) => item.name === "git-pull" || item.name === "git-checkout",
+  );
+  if (updatesCheckout && !existsSync(resolve(settings.repoPath, ".git"))) {
     throw new Error(`Git repository not found in ${settings.repoPath}`);
   }
 
-  if (
-    steps.some((item) => item.name === "ui-install") &&
-    !existsSync(resolve(uiDirectory(settings), "package.json"))
-  ) {
-    throw new Error(`tools/ui/package.json not found in ${settings.repoPath}`);
+  if (!updatesCheckout && steps.some((item) => item.name === "ui-install")) {
+    resolveUiLayout(settings.repoPath);
   }
 
   const cleanBuildDir = steps.some((item) => item.name === "clean-build-dir");

@@ -10,6 +10,7 @@ import {
   cmakeGeneratorFromCommand,
   effectiveCmakeGenerator,
   splitCommandChain,
+  validateSettings,
 } from "./plan.js";
 import {
   buildSteps,
@@ -118,6 +119,37 @@ test("buildSteps runs the UI install against npm's default registry", () => {
     ["npm", "ci", "--include=dev"],
     ["npm", "run", "build"],
   ]);
+});
+
+test("UI manifest validation uses the selected checkout", (t) => {
+  const repoPath = mkdtempSync(join(tmpdir(), "arriero-ui-layout-"));
+  t.after(() => rmSync(repoPath, { recursive: true, force: true }));
+  const buildSettings = {
+    ...settings({}),
+    repoPath,
+    buildDir: join(repoPath, "build"),
+  };
+  const validate = (start: Partial<BuildJobStart>) =>
+    validateSettings(
+      buildSettings,
+      buildSteps(buildSettings, jobStart(start), {}),
+    );
+
+  mkdirSync(join(repoPath, ".git"));
+  writeFileSync(join(repoPath, "CMakeLists.txt"), "");
+  assert.throws(
+    () => validate({ installUiDeps: true }),
+    /ui\/apps\/chat\/package.json.*tools\/ui\/package.json/,
+  );
+  validate({ installUiDeps: true, gitRef: "master" });
+  validate({ installUiDeps: true, pull: true });
+  for (const packageDir of ["tools/ui", "ui/apps/chat"]) {
+    const uiDir = join(repoPath, packageDir);
+    mkdirSync(uiDir, { recursive: true });
+    writeFileSync(join(uiDir, "package.json"), "{}");
+    validate({ installUiDeps: true });
+    rmSync(uiDir, { recursive: true });
+  }
 });
 
 test("buildSteps points npm ci at the configured registry", () => {

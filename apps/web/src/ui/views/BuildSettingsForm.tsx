@@ -226,7 +226,7 @@ export function BuildSettingsForm({ fm }: { fm: BuildViewController }) {
           />
           <BuildSwitch
             label="Rebuild UI"
-            tooltip="Removes tools/ui/dist, then runs npm ci and npm run build in tools/ui."
+            tooltip="Rebuilds the embedded llama.cpp web UI when its sources change or its output is missing."
             checked={fm.runUiRebuild}
             onChange={fm.setRunUiRebuild}
           />

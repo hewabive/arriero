@@ -570,7 +570,7 @@ export const prerequisiteDefinitions: PrerequisiteDefinition[] = [
     severity: "required",
     blocks: ["llama.cpp web UI build"],
     impact:
-      "The ui-install step runs npm inside tools/ui; a Node.js installed only through nvm is usually missing from the PATH of a systemd --user service.",
+      "The UI build needs Node.js on the service PATH. A systemd user service may lack the Node.js installation provided by nvm.",
     packages: {
       apt: ["nodejs"],
       dnf: ["nodejs"],
@@ -591,7 +591,7 @@ export const prerequisiteDefinitions: PrerequisiteDefinition[] = [
     severity: "required",
     blocks: ["llama.cpp web UI build"],
     impact:
-      "The ui-install step runs npm ci followed by npm run build in tools/ui.",
+      "The ui-install step runs npm ci followed by npm run build in the llama.cpp UI package directory.",
     packages: {
       apt: ["npm"],
       dnf: ["npm"],

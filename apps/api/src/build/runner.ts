@@ -37,7 +37,6 @@ import {
   rpcSourceDir,
   slugifyRef,
   splitCommandChain,
-  uiDirectory,
   validateBuildDirectoryCleanTarget,
   validateSettings,
   writeHeader,
@@ -225,7 +224,15 @@ class LlamaBuildRunner {
 
         let uiInstall: UiInstallEvaluation | null = null;
         if (plannedStep.name === "ui-install") {
-          uiInstall = await evaluateUiInstall(job.settings);
+          try {
+            uiInstall = await evaluateUiInstall(job.settings.repoPath);
+          } catch (error) {
+            this.markStep(jobId, plannedStep.name, {
+              status: "failed",
+              finishedAt: nowIso(),
+            });
+            throw error;
+          }
           if (uiInstall.skip) {
             this.markStep(jobId, plannedStep.name, {
               status: "skipped",
@@ -233,11 +240,13 @@ class LlamaBuildRunner {
               exitCode: null,
             });
             logStream.write(
-              `# ui-install: tools/ui unchanged since the last UI build (tree ${uiInstall.treeHash}); reusing tools/ui/dist\n\n`,
+              `# ui-install: UI sources unchanged since the last UI build (tree ${uiInstall.treeHash}); reusing ${uiInstall.uiDir}/dist\n\n`,
             );
             continue;
           }
-          logStream.write(`# ui-install: ${uiInstall.runReason}\n`);
+          logStream.write(
+            `# ui-install: ${uiInstall.runReason}; building in ${uiInstall.uiDir}\n`,
+          );
         }
 
         if (
@@ -279,9 +288,9 @@ class LlamaBuildRunner {
           logStream.write(`$ ${plannedStep.command.join(" ")}\n`);
           cleanBuildDirectory(job.settings, logStream);
           exitCode = 0;
-        } else if (plannedStep.name === "ui-install") {
+        } else if (uiInstall) {
           exitCode = await this.rebuildUiAssets(
-            job.settings,
+            uiInstall.uiDir,
             plannedStep.command,
             logStream,
             env,
@@ -434,12 +443,11 @@ class LlamaBuildRunner {
   }
 
   private async rebuildUiAssets(
-    settings: BuildSettings,
+    uiDir: string,
     stepCommand: string[],
     logStream: WriteStream,
     env: NodeJS.ProcessEnv,
   ) {
-    const uiDir = uiDirectory(settings);
     const distDir = resolve(uiDir, "dist");
     if (existsSync(distDir)) {
       logStream.write(`# removing stale UI source dist ${distDir}\n`);

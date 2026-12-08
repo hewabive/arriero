@@ -1,4 +1,3 @@
-import type { BuildSettings } from "@arriero/core";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -7,7 +6,7 @@ import { config } from "../config.js";
 import { runGit } from "../git/process.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { readValidatedJsonFile } from "../utils/json-file.js";
-import { uiDirectory } from "./plan.js";
+import { resolveUiLayout } from "./plan.js";
 
 export const UI_BUILD_STATE_FILE = resolve(
   config.dataDir,
@@ -19,8 +18,8 @@ const UiBuildStateSchema = z.record(z.string(), z.string());
 export type UiTreeState = { treeHash: string | null; clean: boolean };
 
 export type UiInstallEvaluation =
-  | { skip: true; treeHash: string }
-  | { skip: false; runReason: string; state: UiTreeState };
+  | { skip: true; treeHash: string; uiDir: string }
+  | { skip: false; runReason: string; state: UiTreeState; uiDir: string };
 
 let cache: Map<string, string> | null = null;
 
@@ -55,10 +54,13 @@ export function resetUiBuildStateCacheForTests(): void {
   cache = null;
 }
 
-export async function readUiTreeState(repoPath: string): Promise<UiTreeState> {
+export async function readUiTreeState(
+  repoPath: string,
+  sourceTree: string,
+): Promise<UiTreeState> {
   let treeHash: string | null = null;
   try {
-    const result = await runGit(repoPath, ["rev-parse", "HEAD:tools/ui"]);
+    const result = await runGit(repoPath, ["rev-parse", `HEAD:${sourceTree}`]);
     treeHash = result.stdout.trim() || null;
   } catch {
     return { treeHash: null, clean: false };
@@ -68,16 +70,12 @@ export async function readUiTreeState(repoPath: string): Promise<UiTreeState> {
       "status",
       "--porcelain",
       "--",
-      "tools/ui",
+      sourceTree,
     ]);
     return { treeHash, clean: status.stdout.trim() === "" };
   } catch {
     return { treeHash, clean: false };
   }
-}
-
-function uiDistExists(settings: BuildSettings): boolean {
-  return existsSync(resolve(uiDirectory(settings), "dist", "index.html"));
 }
 
 export function uiInstallRunReason(
@@ -86,41 +84,40 @@ export function uiInstallRunReason(
   distExists: boolean,
 ): string | null {
   if (!state.treeHash) {
-    return "tools/ui tree hash is unavailable";
+    return "UI tree hash is unavailable";
   }
   if (!state.clean) {
-    return "tools/ui has local modifications";
+    return "UI source tree has local modifications";
   }
   if (!distExists) {
-    return "tools/ui/dist is missing";
+    return "UI dist is missing";
   }
   if (stored === null) {
     return "no recorded UI build for this checkout";
   }
   if (stored !== state.treeHash) {
-    return "tools/ui changed since the last UI build";
+    return "UI source tree changed since the last UI build";
   }
   return null;
 }
 
 export async function evaluateUiInstall(
-  settings: BuildSettings,
+  repoPath: string,
 ): Promise<UiInstallEvaluation> {
-  const state = await readUiTreeState(settings.repoPath);
+  const { uiDir, sourceTree } = resolveUiLayout(repoPath);
+  const state = await readUiTreeState(repoPath, sourceTree);
   const runReason = uiInstallRunReason(
     state,
-    storedUiTreeHash(settings.repoPath),
-    uiDistExists(settings),
+    storedUiTreeHash(repoPath),
+    existsSync(resolve(uiDir, "dist", "index.html")),
   );
-  if (runReason !== null) {
-    return { skip: false, runReason, state };
+  if (runReason === null && state.treeHash) {
+    return { skip: true, treeHash: state.treeHash, uiDir };
   }
-  if (!state.treeHash) {
-    return {
-      skip: false,
-      runReason: "tools/ui tree hash is unavailable",
-      state,
-    };
-  }
-  return { skip: true, treeHash: state.treeHash };
+  return {
+    skip: false,
+    runReason: runReason ?? "UI tree hash is unavailable",
+    state,
+    uiDir,
+  };
 }
