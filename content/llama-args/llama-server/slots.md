@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--slots"
 title: "--slots"
 summary: "Включает или отключает `GET /slots`, endpoint мониторинга состояния слотов. По умолчанию endpoint включен."
-category: "Параметры llama-server"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-presetSupport: "router-managed"
-aliases:
-  - "--slots"
-  - "--no-slots"
-allowedValues: []
-env:
-  - "LLAMA_ARG_ENDPOINT_SLOTS"
 related:
   - "--api-key"
   - "--metrics"

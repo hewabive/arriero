@@ -1,4 +1,6 @@
 export * from "./engine-descriptor.js";
+export * from "./engine-installation.js";
+export * from "./engine-help.js";
 export * from "./file-verification.js";
 export * from "./exhaustive.js";
 export * from "./ggml.js";

@@ -87,7 +87,7 @@ Not everything generalizes; these stay llama-specific implementations behind opt
 - KV slot save/restore and stream-resume sessions (no vLLM-style equivalent; portable preemption resume is the assistant-prefill path in `resumable-forward.ts`).
 - RPC workers (`rpcWorkers`, `rpc-launch.ts`, `rpc-preflight.ts`, `managed-lifecycle.ts`, `nodes/rpc-worker-catalog.ts`) — llama.cpp distributed inference; other engines do multi-GPU with in-process flags, so no generic "distributed backend" concept is warranted.
 - Router mode (`--models-preset`) and per-model `/v1/models` status objects.
-- The argument canonical registry, Russian help overlay, and docs pipeline (`content/llama-args/`, `arguments/registry.ts`) — post-processing tied to the `llama-help` parser.
+- The canonical llama registry (`arguments/llama-registry.json`) and optional Russian articles (`content/llama-args/`) are separate inputs to the `llama-help` catalog.
 - The API Lab llama-native probe bodies (`api-lab/`, `llama/api-probe-request.ts`) and `/api/instances/:id/llama` diagnostics route.
 
 ## Preserved quirks (do not "fix" without intent)
@@ -107,3 +107,23 @@ Not everything generalizes; these stay llama-specific implementations behind opt
 5. If the engine forks worker children (tensor-parallel runtimes), extend the descendant-process matcher in `process/runtime-memory.ts` (`isLikelyLlamaServer` filters on the llama-server command name) — otherwise worker VRAM/RSS vanishes from the memory layout and the scheduler evicts into occupied memory.
 6. Path-catalog binary entries carry an optional engine-kind tag; preserve basename inference only for untagged legacy entries. Validate tagged binaries against the instance kind at the API boundary.
 7. Out of scope until an engine needs it: a shared model-entity format discriminator (HF/safetensors directories vs GGUF files). Engine provisioning and positional model input are implemented by their own descriptor-driven domains rather than added to the llama CMake/model pipeline.
+
+## Installation identity
+
+`GET /api/instances/:id/installation` returns `data.selected` for the next launch and `data.running`
+from the active process launch snapshot. An older snapshot or a stopped process yields a null
+running identity. Launch and this explicit endpoint resolve identity on the owning node. Routine
+health checks and configuration drift comparisons do not run version probes.
+
+The core contract records the instance kind, entrypoint, distribution, version, commit, exact tag,
+dirty state, dependencies, evidence and local fingerprint. For llama.cpp the resolver uses the
+[build record](BUILD.md) or a bounded `--version` probe. For managed Python environments it checks
+the finalized layout and realized `freeze.txt` pins against the environment specification. Installed
+distribution metadata also covers external virtual environments. KTransformers requires
+`sglang-kt` and `kt-kernel` even though it shares SGLang's parser. Missing or inconsistent evidence
+yields an unknown identity and leaves normal launch available.
+
+Runtime catalogs carry `source.kind` of `help`, `fallback` (unverified Python options) or `reference`.
+The memo, SQLite row and adjacent catalog file require a matching local fingerprint of the launcher
+and companion libraries or Python environment files. Entries predating this fingerprint are rebuilt
+on demand. This fingerprint detects local replacement and is independent of article content.

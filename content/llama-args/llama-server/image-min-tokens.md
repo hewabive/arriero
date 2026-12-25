@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--image-min-tokens"
 title: "--image-min-tokens"
 summary: "Задает нижнюю границу числа токенов на изображение для vision-моделей с dynamic resolution. По умолчанию значение читается из projector/model metadata."
-category: "Параметры llama-server"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--image-min-tokens"
-allowedValues: []
-env:
-  - "LLAMA_ARG_IMAGE_MIN_TOKENS"
 related:
   - "--image-max-tokens"
   - "--mmproj"

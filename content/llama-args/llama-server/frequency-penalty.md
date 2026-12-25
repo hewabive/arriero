@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--frequency-penalty"
 title: "--frequency-penalty"
 summary: "Добавляет штраф, зависящий от частоты появления токена в окне `--repeat-last-n`. `0.0` отключает frequency penalty."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--frequency-penalty"
-allowedValues: []
-env:
-  - "LLAMA_ARG_FREQUENCY_PENALTY"
 related:
   - "--repeat-last-n"
   - "--repeat-penalty"

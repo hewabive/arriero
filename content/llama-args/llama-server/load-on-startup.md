@@ -3,19 +3,6 @@ schema: 1
 primaryName: "load-on-startup"
 title: "load-on-startup"
 summary: "Preset-only ключ models-preset INI: загружает выбранную модель при старте или reload router-а, не являясь CLI-аргументом llama-server."
-category: "Пресеты"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-controlKind: "toggle"
-presetSupport: "preset-only"
-aliases:
-  - "load-on-startup"
-allowedValues:
-  - "true"
-  - "false"
-env:
-  - "__PRESET_LOAD_ON_STARTUP"
 related:
   - "--models-preset"
   - "--models-max"

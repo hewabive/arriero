@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--reasoning-budget-message"
 title: "--reasoning-budget-message"
 summary: "Сообщение, которое sampler вставляет перед end-of-thinking tag, когда `--reasoning-budget` исчерпан. Не действует без активного reasoning budget и thinking tags в template."
-category: "Параметры llama-server"
-valueType: "string"
-estimation: "normal"
-valueHint: "MESSAGE"
-aliases:
-  - "--reasoning-budget-message"
-allowedValues: []
-env:
-  - "LLAMA_ARG_THINK_BUDGET_MESSAGE"
 related:
   - "--reasoning-budget"
   - "--reasoning"

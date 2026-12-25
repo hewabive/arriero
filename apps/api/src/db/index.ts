@@ -127,6 +127,7 @@ export function migrate() {
       binary_path TEXT PRIMARY KEY NOT NULL,
       binary_size TEXT NOT NULL,
       binary_mtime_ms TEXT NOT NULL,
+      runtime_fingerprint TEXT,
       binary_modified_at TEXT NOT NULL,
       help_hash TEXT NOT NULL,
       options_json TEXT NOT NULL,
@@ -134,6 +135,7 @@ export function migrate() {
       parser_id TEXT NOT NULL DEFAULT 'llama-help'
     )
   `);
+  ensureColumn("llama_argument_catalogs", "runtime_fingerprint", "TEXT");
   ensureColumn(
     "llama_argument_catalogs",
     "parser_id",

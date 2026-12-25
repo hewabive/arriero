@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--sse-ping-interval"
 title: "--sse-ping-interval"
 summary: "Интервал keep-alive SSE-пингов в секундах для стриминговых ответов. Default 30; `-1` отключает. Защищает долгие стримы от таймаута клиента."
-category: "Параметры llama-server"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--sse-ping-interval"
-allowedValues: []
-env:
-  - "LLAMA_ARG_SSE_PING_INTERVAL"
 related:
   - "--timeout"
   - "--threads-http"

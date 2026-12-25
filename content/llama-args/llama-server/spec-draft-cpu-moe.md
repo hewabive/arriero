@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--spec-draft-cpu-moe"
 title: "--spec-draft-cpu-moe"
 summary: "Оставляет все MoE expert tensor draft-модели на CPU. Это shorthand поверх tensor buffer override для экономии VRAM на MoE draft-моделях."
-category: "Параметры speculative decoding"
-valueType: "flag"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--spec-draft-cpu-moe"
-  - "-cmoed"
-  - "--cpu-moe-draft"
-allowedValues: []
-env:
-  - "LLAMA_ARG_SPEC_DRAFT_CPU_MOE"
 related:
   - "--cpu-moe"
   - "--spec-draft-n-cpu-moe"

@@ -16,6 +16,12 @@ export function defaultArgumentValue(option: ArgumentOption) {
   if (option.valueType === "flag") {
     return "";
   }
+  if (
+    option.valueType === "enum" &&
+    option.defaultValue &&
+    option.allowedValues.includes(option.defaultValue)
+  )
+    return option.defaultValue;
   if (option.valueType === "boolean") {
     return option.allowedValues.includes("auto")
       ? "auto"

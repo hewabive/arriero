@@ -61,6 +61,8 @@ Other entries under `data/`:
   skipped, not errors. HF downloads land in `<models dir>/<owner>/<repo>/` with a `.arriero-hf.json`
   sidecar manifest (`docs/HF_DOWNLOADS.md`). Sharing one models dir across hosts over a network FS:
   `docs/SHARED_MODELS_DIR.md`.
+- `runtime/engine-help/<component>/` — immutable `editions/<id>/` and per-installation
+  `selections/<key>.json` for [local engineering help](ENGINE_HELP_EDITIONS.md).
 - `runtime/sources/` — managed inference source checkouts (`config.sourcesDir`); `llama-cpp`
   defaults to `runtime/sources/llama.cpp`. Every git operation requires the checkout's exact
   `--show-toplevel`, so an internal plain directory can never adopt the parent arriero repository.

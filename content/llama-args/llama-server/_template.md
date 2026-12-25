@@ -3,13 +3,6 @@ schema: 1
 primaryName: "--argument-name"
 title: "--argument-name"
 summary: Короткое техническое резюме в 1-2 предложения.
-category: null
-valueType: null
-valueHint: null
-aliases:
-  - --argument-name
-allowedValues: []
-env: []
 related:
   - --related-argument
 ---

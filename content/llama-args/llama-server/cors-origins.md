@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--cors-origins"
 title: "--cors-origins"
 summary: "Задаёт разрешённые browser origins для CORS. Специальное значение `localhost` отражает только локальные origins; открытый default `*` требует осторожности."
-category: "Параметры llama-server"
-valueType: "list"
-estimation: "normal"
-valueHint: "ORIGINS"
-aliases:
-  - "--cors-origins"
-allowedValues: []
-env:
-  - "LLAMA_ARG_CORS_ORIGINS"
 related:
   - "--cors-methods"
   - "--cors-headers"

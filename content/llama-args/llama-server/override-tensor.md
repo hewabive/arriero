@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--override-tensor"
 title: "--override-tensor"
 summary: "Принудительно задает buffer type для тензоров, имена которых совпадают с regex-паттерном. Это опасный низкоуровневый инструмент для ручного размещения весов."
-category: "Общие параметры"
-valueType: "list"
-estimation: "normal"
-valueHint: "<tensor name pattern>=<buffer type>,..."
-aliases:
-  - "-ot"
-  - "--override-tensor"
-allowedValues: []
-env:
-  - "LLAMA_ARG_OVERRIDE_TENSOR"
 related:
   - "--device"
   - "--fit"

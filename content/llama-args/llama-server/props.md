@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--props"
 title: "--props"
 summary: "Разрешает `POST /props`; `GET /props` доступен и без этого флага. В текущем коде POST подтверждает успех, но не меняет полезные свойства."
-category: "Параметры llama-server"
-valueType: "flag"
-estimation: "normal"
-valueHint: null
-presetSupport: "router-managed"
-aliases:
-  - "--props"
-allowedValues: []
-env:
-  - "LLAMA_ARG_ENDPOINT_PROPS"
 related:
   - "--api-key"
   - "--metrics"

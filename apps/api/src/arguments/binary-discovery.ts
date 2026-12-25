@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { catalogFingerprint } from "../engine-installation/runtime-files.js";
 import { config } from "../config.js";
 import { getBuildSettings, listBuildJobs } from "../build/repository.js";
 import { listPathCatalogEntries } from "../path-catalog/repository.js";
@@ -50,7 +51,7 @@ export function defaultBinaryPath() {
 
 const execFileAsync = promisify(execFile);
 
-function helpEnvironment(binaryPath: string) {
+export function helpEnvironment(binaryPath: string) {
   const binaryDir = dirname(binaryPath);
   const libraryPathName =
     process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
@@ -78,9 +79,10 @@ export async function runHelpAsync(
   return stdout;
 }
 
-export function binaryStat(binaryPath: string) {
+export function binaryStat(binaryPath: string, parserId = "llama-help") {
   const stat = statSync(binaryPath);
   return {
+    runtimeFingerprint: catalogFingerprint(binaryPath, parserId),
     binarySize: stat.size,
     binaryMtimeMs: String(stat.mtimeMs),
     binaryModifiedAt: stat.mtime.toISOString(),

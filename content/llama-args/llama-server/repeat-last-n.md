@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--repeat-last-n"
 title: "--repeat-last-n"
 summary: "Задает размер окна предыдущих токенов, по которому llama-server считает обычные repeat/frequency/presence penalties. `0` отключает это окно, отрицательные значения отклоняются."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--repeat-last-n"
-allowedValues: []
-env: []
 related:
   - "--repeat-penalty"
   - "--presence-penalty"

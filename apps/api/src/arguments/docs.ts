@@ -8,7 +8,6 @@ import {
   existsSync,
   openSync,
   readdirSync,
-  readFileSync,
   readSync,
   statSync,
   type Stats,
@@ -188,9 +187,21 @@ function getArgumentDocIndex(
   directory: string,
 ): LlamaArgumentDocIndex {
   const path = argumentDocPath(option.primaryName, directory);
-  let stat: Stats;
   try {
-    stat = statSync(path);
+    const stat = statSync(path);
+    if (!stat.isFile())
+      return { exists: false, path, summary: null, updatedAt: null };
+    const cached = docIndexCache.get(path);
+    if (
+      cached &&
+      cached.mtimeMs === stat.mtimeMs &&
+      cached.size === stat.size
+    ) {
+      return cached.value;
+    }
+    const value = readArgumentDocIndex(path, stat);
+    docIndexCache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+    return value;
   } catch {
     docIndexCache.delete(path);
     return {
@@ -200,13 +211,6 @@ function getArgumentDocIndex(
       updatedAt: null,
     };
   }
-  const cached = docIndexCache.get(path);
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return cached.value;
-  }
-  const value = readArgumentDocIndex(path, stat);
-  docIndexCache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
-  return value;
 }
 
 export function withArgumentDocIndex(
@@ -219,44 +223,28 @@ export function withArgumentDocIndex(
   }));
 }
 
-export function readArgumentEngineeringDoc(input: {
-  primaryName: string;
-  option?: ArgumentOption | null;
-  directory?: string;
-}): LlamaArgumentEngineeringDoc {
-  const path = argumentDocPath(
-    input.primaryName,
-    input.directory ?? argumentDocsDirectory,
-  );
-  if (!existsSync(path)) {
-    return {
-      primaryName: input.primaryName,
-      path,
-      exists: false,
-      title: null,
-      summary: null,
-      updatedAt: null,
-      frontmatter: {},
-      markdown: "",
-    };
-  }
-
-  const parsed = parseArgumentDocFile(readFileSync(path, "utf8"));
+export function parseEngineeringArticle(
+  path: string,
+  raw: string,
+  updatedAt: string,
+): LlamaArgumentEngineeringDoc {
+  const parsed = parseArgumentDocFile(raw);
+  const primaryName = stringFrontmatter(parsed.frontmatter, "primaryName");
+  if (!primaryName || !parsed.markdown) throw new Error("Invalid help article");
   const title =
     stringFrontmatter(parsed.frontmatter, "title") ??
     parsed.markdown.match(/^#\s+(.+)$/m)?.[1]?.trim() ??
-    input.option?.primaryName ??
-    input.primaryName;
+    primaryName;
 
   return {
-    primaryName: input.primaryName,
+    primaryName,
     path,
     exists: true,
     title,
     summary:
       stringFrontmatter(parsed.frontmatter, "summary") ??
       firstMarkdownParagraph(parsed.markdown),
-    updatedAt: statSync(path).mtime.toISOString(),
+    updatedAt,
     frontmatter: parsed.frontmatter,
     markdown: parsed.markdown,
   };

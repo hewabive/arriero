@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--fit-target"
 title: "--fit-target"
 summary: "Задает запас свободной памяти в MiB, который `--fit` должен оставить на каждом устройстве. Одно значение распространяется на все устройства, список задает разные запасы."
-category: "Общие параметры"
-valueType: "list"
-estimation: "normal"
-valueHint: "MiB0,MiB1,MiB2,..."
-aliases:
-  - "-fitt"
-  - "--fit-target"
-allowedValues: []
-env:
-  - "LLAMA_ARG_FIT_TARGET"
 related:
   - "--fit"
   - "--fit-ctx"

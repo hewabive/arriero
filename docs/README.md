@@ -26,6 +26,7 @@ not before.
 | --- | --- |
 | [INSTANCES](INSTANCES.md) | The instance definition domain: runtime projection, write semantics, endpoint derivation, cross-ref validation |
 | [ENGINE_ADAPTERS](ENGINE_ADAPTERS.md) | The per-kind engine descriptor contract and the new-engine checklist |
+| [ENGINE_HELP_EDITIONS](ENGINE_HELP_EDITIONS.md) | Matching local engineering help to an installation, edition format and API |
 | [ARGUMENT_HELP_WORKFLOW](ARGUMENT_HELP_WORKFLOW.md) | Updating the Russian engineering help for every engine (the single source of truth for the procedure) |
 | [ARGUMENT_SOURCE_EXTRACTION](ARGUMENT_SOURCE_EXTRACTION.md) | Git-only declaration extraction for the Python engines; the `defaultValue` channel |
 | [CASE_PHANTOM_HELP_ARGS](CASE_PHANTOM_HELP_ARGS.md) | Worked example of the help-block verification step |

@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--model"
 title: "--model"
 summary: "Задает локальный путь к основному GGUF-файлу модели. Это базовый источник весов, если модель не выбирается через `--hf-repo`, `--model-url` или `--docker-repo`."
-category: "Общие параметры"
-valueType: "path"
-estimation: "normal"
-valueHint: "FNAME"
-presetSupport: "model-managed"
-aliases:
-  - "-m"
-  - "--model"
-allowedValues: []
-env:
-  - "LLAMA_ARG_MODEL"
 related:
   - "--model-url"
   - "--hf-repo"

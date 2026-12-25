@@ -1,4 +1,6 @@
 import {
+  EngineInstallationIdentitySchema,
+  type EngineInstallationIdentity,
   engineDescriptor,
   instanceHttpAddress,
   InstanceNumaSchema,
@@ -71,6 +73,7 @@ function effectiveLaunchArgs(instance: Instance): InstanceArgs {
 }
 
 export type LaunchSnapshot = {
+  installation?: EngineInstallationIdentity;
   binaryPath: string;
   cliArgs: string[];
   env: Record<string, string>;
@@ -116,7 +119,11 @@ export function parseLaunchSnapshot(
     if (typeof value.binaryPath !== "string" || !Array.isArray(value.cliArgs)) {
       return null;
     }
+    const installation = EngineInstallationIdentitySchema.safeParse(
+      value.installation,
+    );
     return {
+      ...(installation.success ? { installation: installation.data } : {}),
       binaryPath: value.binaryPath,
       cliArgs: value.cliArgs.map(String),
       env:

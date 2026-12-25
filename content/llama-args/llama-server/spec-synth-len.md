@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--spec-synth-len"
 title: "--spec-synth-len"
 summary: "Подменяет реальную проверку speculative tokens синтетической вероятностной моделью с заданной средней accepted length. Это только benchmark-инструмент: с ним server намеренно выдаёт недостоверный model output."
-category: "Параметры speculative decoding"
-valueType: "number"
-estimation: "normal"
-valueHint: "L"
-aliases:
-  - "--spec-synth-len"
-allowedValues: []
-env:
-  - "LLAMA_ARG_SPEC_SYNTH_LEN"
 related:
   - "--spec-synth-rates"
   - "--spec-type"

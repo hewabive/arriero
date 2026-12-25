@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--top-k"
 title: "--top-k"
 summary: "Ограничивает кандидатов K самыми вероятными токенами до последующих sampler-фильтров. `0` и отрицательные значения отключают фильтр; значение может быть переопределено HTTP-полем `top_k`."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--top-k"
-allowedValues: []
-env:
-  - "LLAMA_ARG_TOP_K"
 related:
   - "--top-p"
   - "--min-p"

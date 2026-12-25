@@ -15,8 +15,7 @@ export type GpuLayersDefaults = {
 const UNKNOWN_DEFAULTS: GpuLayersDefaults = { main: null, draft: null };
 
 type CacheEntry = {
-  binarySize: number;
-  binaryMtimeMs: string;
+  runtimeFingerprint: string | null;
   retryAt: number | null;
   value: GpuLayersDefaults;
 };
@@ -63,8 +62,8 @@ export function cachedGpuLayersDefaults(
   const cached = gpuLayersDefaultCache.get(binaryPath);
   if (
     cached &&
-    cached.binarySize === stat.binarySize &&
-    cached.binaryMtimeMs === stat.binaryMtimeMs &&
+    stat.runtimeFingerprint !== null &&
+    cached.runtimeFingerprint === stat.runtimeFingerprint &&
     (cached.retryAt === null || cached.retryAt > now)
   ) {
     return cached.value;
@@ -72,8 +71,7 @@ export function cachedGpuLayersDefaults(
   const catalog = getCurrentCachedCatalog(binaryPath);
   const value = catalog ? extractGpuLayersDefaults(catalog) : UNKNOWN_DEFAULTS;
   gpuLayersDefaultCache.set(binaryPath, {
-    binarySize: stat.binarySize,
-    binaryMtimeMs: stat.binaryMtimeMs,
+    runtimeFingerprint: stat.runtimeFingerprint,
     retryAt: catalog ? null : now + UNKNOWN_RETRY_MS,
     value,
   });

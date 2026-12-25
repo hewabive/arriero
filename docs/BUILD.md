@@ -98,6 +98,13 @@ On a successful build the produced binary is auto-registered into the path catal
 named `<binary> (<ref> @ <latest reachable tag>)`, deduped by path
 (`registerBuiltBinaryInCatalog`).
 
+For a successful server build, Arriero samples Git before and after compilation and checks
+the commit reported by the executable. A match writes `.<binary>.arriero-build.json` atomically
+beside the binary with the commit, exact tag when available, dirty state, build number and local
+runtime fingerprint. A changed executable or companion library invalidates the record. The latest
+reachable tag in the catalog label is for display only. The record is optional and a missing
+checkout after publication does not invalidate it.
+
 ## Relocated build trees
 
 A CMake build tree records the absolute build and source directories it was generated for, so moving

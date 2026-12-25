@@ -5,6 +5,7 @@ import type {
 } from "@arriero/core";
 import { existsSync, readFileSync, statSync } from "node:fs";
 
+import { registryEntryForName } from "../arguments/registry.js";
 import { getArgumentCatalogAsync } from "../arguments/catalog.js";
 import { getSystemResources } from "../system/resources.js";
 import type { PreflightOptions } from "./preflight.js";
@@ -315,7 +316,9 @@ async function validateArgumentCompatibility(
     if (isDisabledArgValue(value)) {
       continue;
     }
-    const option = optionByName.get(key);
+    const option =
+      optionByName.get(key) ??
+      optionByName.get(registryEntryForName(key)?.option.primaryName ?? "");
     if (!option) {
       issues.push({
         level: "warning",
@@ -338,6 +341,19 @@ async function validateArgumentCompatibility(
         level: "error",
         field: `args.${key}`,
         message: `Argument ${option.primaryName} requires a value.`,
+      });
+      continue;
+    }
+    if (
+      option.compatibility.presentInBinary &&
+      option.valueType === "enum" &&
+      option.allowedValues.length &&
+      !option.allowedValues.includes(String(value))
+    ) {
+      issues.push({
+        level: "error",
+        field: `args.${key}`,
+        message: `Argument ${key} expects one of: ${option.allowedValues.join(", ")}.`,
       });
       continue;
     }

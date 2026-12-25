@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import test from "node:test";
 
 import {
+  lintLlamaArgumentDoc,
   engineDocContext,
   lintEngineArgumentDoc,
 } from "./docs-quality-lint.js";
@@ -348,4 +349,24 @@ test("directory listing skips helper files and linting reports per-file issues",
     ),
     JSON.stringify(result.issues),
   );
+});
+
+test("llama articles accept only presentation fields for a canonical argument", () => {
+  withDocsDirectory((directory) => {
+    const file = join(directory, "load-mode.md");
+    const fields = [
+      "schema: 1",
+      "primaryName: --load-mode",
+      "title: --load-mode",
+      "summary: Режим загрузки.",
+      "related: []",
+    ];
+    writeFileSync(file, docText(fields));
+    assert.deepEqual(lintLlamaArgumentDoc(file), []);
+    writeFileSync(
+      file,
+      docText([...fields, "estimation: exits", "allowedValues: [auto]"]),
+    );
+    assert.equal(lintLlamaArgumentDoc(file).length, 2);
+  });
 });

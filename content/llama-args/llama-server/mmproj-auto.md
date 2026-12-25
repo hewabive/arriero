@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--mmproj-auto"
 title: "--mmproj-auto"
 summary: "Управляет автоматическим использованием `mmproj`, найденного рядом с HF-моделью. По умолчанию включено; отрицательные формы `--no-mmproj` и `--no-mmproj-auto` запрещают projector."
-category: "Параметры llama-server"
-valueType: "flag"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--mmproj-auto"
-  - "--no-mmproj"
-  - "--no-mmproj-auto"
-allowedValues: []
-env:
-  - "LLAMA_ARG_MMPROJ_AUTO"
 related:
   - "--hf-repo"
   - "--mmproj"

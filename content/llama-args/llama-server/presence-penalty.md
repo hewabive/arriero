@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--presence-penalty"
 title: "--presence-penalty"
 summary: "Добавляет фиксированный штраф за сам факт появления токена в окне `--repeat-last-n`. `0.0` отключает presence penalty."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--presence-penalty"
-allowedValues: []
-env:
-  - "LLAMA_ARG_PRESENCE_PENALTY"
 related:
   - "--repeat-last-n"
   - "--repeat-penalty"

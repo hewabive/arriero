@@ -1,5 +1,5 @@
 import { Anchor, Code, Stack, Table, Text } from "@mantine/core";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, createContext, useContext } from "react";
 
 const hiddenEngineeringDocSections = new Set([
   "оригинальная справка",
@@ -254,6 +254,23 @@ function parseEngineeringMarkdown(
   return blocks;
 }
 
+const ArticleLinks = createContext<ReadonlyMap<string, string>>(new Map());
+
+function MarkdownLink({ href, label }: { href: string; label: string }) {
+  const links = useContext(ArticleLinks);
+  if (/^https?:\/\//i.test(href))
+    return (
+      <Anchor href={href} target="_blank" rel="noreferrer">
+        {label}
+      </Anchor>
+    );
+  const key = href.startsWith("#/args")
+    ? new URLSearchParams(href.split("?")[1]).get("arg")
+    : href.replace(/^\.\//, "").split("#")[0];
+  const local = key && links.get(key);
+  return local ? <Anchor href={local}>{label}</Anchor> : <>{label}</>;
+}
+
 function renderInlineMarkdown(text: string): ReactNode[] {
   const pattern =
     /(`[^`]+`|\[[^\]]+\]\([^)]+\)|<https?:\/\/[^>]+>|https?:\/\/[^\s)>]+|\*\*(?:[^*]|\*(?!\*))+?\*\*|(?<![\p{L}\p{N}*])\*(?!\s)[^*]*[^*\s]\*(?![\p{L}\p{N}*]))/gu;
@@ -282,14 +299,11 @@ function renderInlineMarkdown(text: string): ReactNode[] {
       );
     } else if (link) {
       nodes.push(
-        <Anchor
+        <MarkdownLink
           key={`link-${match.index}`}
-          href={link[2]}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {link[1]}
-        </Anchor>,
+          href={link[2]!}
+          label={link[1]!}
+        />,
       );
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push(
@@ -349,85 +363,90 @@ function renderMarkdownList(
   );
 }
 
-export function EngineeringMarkdown(props: { markdown: string }) {
+export function EngineeringMarkdown(props: {
+  markdown: string;
+  links: ReadonlyMap<string, string>;
+}) {
   const blocks = useMemo(
     () => parseEngineeringMarkdown(props.markdown),
     [props.markdown],
   );
 
   return (
-    <Stack className="argument-doc-rendered" gap="xs">
-      {blocks.map((block, index) => {
-        if (block.type === "heading") {
+    <ArticleLinks.Provider value={props.links}>
+      <Stack className="argument-doc-rendered" gap="xs">
+        {blocks.map((block, index) => {
+          if (block.type === "heading") {
+            return (
+              <Text
+                key={`${block.type}-${index}`}
+                fw={700}
+                mt={index === 0 ? 0 : "sm"}
+                size={block.level <= 2 ? "sm" : "xs"}
+              >
+                {renderInlineMarkdown(block.text)}
+              </Text>
+            );
+          }
+          if (block.type === "paragraph") {
+            return (
+              <Text
+                key={`${block.type}-${index}`}
+                className="text-wrap"
+                size="sm"
+              >
+                {renderInlineMarkdown(block.text)}
+              </Text>
+            );
+          }
+          if (block.type === "list") {
+            return renderMarkdownList(block.list, `${block.type}-${index}`);
+          }
+          if (block.type === "table") {
+            const [head, ...body] = block.rows;
+            return (
+              <Table.ScrollContainer
+                key={`${block.type}-${index}`}
+                minWidth={480}
+              >
+                <Table className="argument-doc-table" verticalSpacing={4}>
+                  {head && (
+                    <Table.Thead>
+                      <Table.Tr>
+                        {head.map((cell, cellIndex) => (
+                          <Table.Th key={cellIndex}>
+                            {renderInlineMarkdown(cell)}
+                          </Table.Th>
+                        ))}
+                      </Table.Tr>
+                    </Table.Thead>
+                  )}
+                  <Table.Tbody>
+                    {body.map((row, rowIndex) => (
+                      <Table.Tr key={rowIndex}>
+                        {row.map((cell, cellIndex) => (
+                          <Table.Td key={cellIndex}>
+                            {renderInlineMarkdown(cell)}
+                          </Table.Td>
+                        ))}
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+            );
+          }
           return (
-            <Text
+            <Code
               key={`${block.type}-${index}`}
-              fw={700}
-              mt={index === 0 ? 0 : "sm"}
-              size={block.level <= 2 ? "sm" : "xs"}
+              block
+              className="argument-doc-code"
             >
-              {renderInlineMarkdown(block.text)}
-            </Text>
+              {block.text}
+            </Code>
           );
-        }
-        if (block.type === "paragraph") {
-          return (
-            <Text
-              key={`${block.type}-${index}`}
-              className="text-wrap"
-              size="sm"
-            >
-              {renderInlineMarkdown(block.text)}
-            </Text>
-          );
-        }
-        if (block.type === "list") {
-          return renderMarkdownList(block.list, `${block.type}-${index}`);
-        }
-        if (block.type === "table") {
-          const [head, ...body] = block.rows;
-          return (
-            <Table.ScrollContainer
-              key={`${block.type}-${index}`}
-              minWidth={480}
-            >
-              <Table className="argument-doc-table" verticalSpacing={4}>
-                {head && (
-                  <Table.Thead>
-                    <Table.Tr>
-                      {head.map((cell, cellIndex) => (
-                        <Table.Th key={cellIndex}>
-                          {renderInlineMarkdown(cell)}
-                        </Table.Th>
-                      ))}
-                    </Table.Tr>
-                  </Table.Thead>
-                )}
-                <Table.Tbody>
-                  {body.map((row, rowIndex) => (
-                    <Table.Tr key={rowIndex}>
-                      {row.map((cell, cellIndex) => (
-                        <Table.Td key={cellIndex}>
-                          {renderInlineMarkdown(cell)}
-                        </Table.Td>
-                      ))}
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-          );
-        }
-        return (
-          <Code
-            key={`${block.type}-${index}`}
-            block
-            className="argument-doc-code"
-          >
-            {block.text}
-          </Code>
-        );
-      })}
-    </Stack>
+        })}
+      </Stack>
+    </ArticleLinks.Provider>
   );
 }

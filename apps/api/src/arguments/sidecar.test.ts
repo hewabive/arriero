@@ -283,6 +283,7 @@ test("vLLM catalog falls back when runtime help cannot initialize", async () => 
       "arriero",
       "vllm-fallback-catalog",
     ]);
+    assert.equal(catalog.source.kind, "fallback");
     assert.ok(catalog.source.hash.startsWith("fallback:"));
     assert.ok(
       catalog.options.some((option) => option.primaryName === "--device"),
@@ -317,6 +318,7 @@ test("SGLang catalog falls back when runtime help cannot initialize", async () =
       "arriero",
       "sglang-fallback-catalog",
     ]);
+    assert.equal(catalog.source.kind, "fallback");
     assert.ok(catalog.source.hash.startsWith("fallback:"));
     assert.ok(
       catalog.options.some(

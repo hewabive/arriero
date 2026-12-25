@@ -3,6 +3,7 @@ import {
   KTRANSFORMERS_RESERVED_ARG_KEYS,
   RPC_SERVER_SUPPORTED_FLAGS,
   argumentDefaultsForKind,
+  argumentDefaultFitsOption,
   engineDescriptor,
   ggufModelRole,
   ggufPoolingTypeLabel,
@@ -122,6 +123,7 @@ import {
   memoryDrawsFromRows,
   memoryRowsFromDraws,
 } from "./instance-form-memory";
+import { useActiveNode } from "../NodeContext";
 import {
   setDefaultActiveRows,
   setDefaultValueRows,
@@ -315,14 +317,26 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     );
     return entry?.path ?? "";
   }, [pathCatalogQuery.data?.data, selectedBinaryPathRefId]);
+  const { activeNodeId } = useActiveNode();
+  const argsCatalogKey = [
+    "llama-args",
+    activeNodeId,
+    kind,
+    selectedBinaryPathRefId,
+    selectedBinaryPath,
+  ];
   const argsCatalogQuery = useQuery({
-    queryKey: ["llama-args", selectedBinaryPath, kind],
-    queryFn: () => getLlamaArguments(selectedBinaryPath, { kind }),
+    queryKey: argsCatalogKey,
+    queryFn: () =>
+      getLlamaArguments(selectedBinaryPath, {
+        kind,
+        refId: selectedBinaryPathRefId,
+      }),
     enabled:
       props.opened &&
       Boolean(selectedBinaryPath) &&
       engineDescriptor(kind).preflight.argumentCatalogParser !== "none",
-    staleTime: 60_000,
+    staleTime: 0,
     retry: false,
   });
   const systemResourcesQuery = useQuery({
@@ -452,7 +466,12 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     const out: ArgumentOption[] = [];
     for (const item of instanceDefaultArgs) {
       const option = knownArgByName.get(item.key);
-      if (!option || seen.has(option.primaryName)) {
+      if (
+        !option ||
+        !isSelectableInstanceArgument(option) ||
+        !argumentDefaultFitsOption(item, option) ||
+        seen.has(option.primaryName)
+      ) {
         continue;
       }
       seen.add(option.primaryName);
@@ -601,12 +620,14 @@ export function useInstanceForm(props: InstanceFormModalProps) {
   const specDraftHfValue = rowValue(argRows, SPEC_DRAFT_HF_KEY);
   const specTypeValue = rowValue(argRows, SPEC_TYPE_KEY);
   const specTypeOption = knownArgByName.get(SPEC_TYPE_KEY);
-  const specTypeOptions = (specTypeOption?.allowedValues ?? []).map(
-    (value) => ({
-      value,
-      label: value,
-    }),
-  );
+  const specTypeOptions = (
+    specTypeOption && isSelectableInstanceArgument(specTypeOption)
+      ? specTypeOption.allowedValues
+      : []
+  ).map((value) => ({
+    value,
+    label: value,
+  }));
   const draftModel =
     draftModels.find((model) => model.path === specDraftModelValue) ?? null;
   const draftVocabHint =
@@ -1666,12 +1687,13 @@ export function useInstanceForm(props: InstanceFormModalProps) {
 
   const refreshArgsMutation = useMutation({
     mutationFn: () =>
-      getLlamaArguments(selectedBinaryPath, { kind, refresh: true }),
+      getLlamaArguments(selectedBinaryPath, {
+        kind,
+        refId: selectedBinaryPathRefId,
+        refresh: true,
+      }),
     onSuccess: (result) => {
-      queryClient.setQueryData(
-        ["llama-args", selectedBinaryPath, kind],
-        result,
-      );
+      queryClient.setQueryData(argsCatalogKey, result);
       notifications.show({
         title: "Argument catalog refreshed",
         message: `${result.data.options.length} options`,

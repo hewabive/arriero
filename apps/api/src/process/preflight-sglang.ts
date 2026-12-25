@@ -164,6 +164,15 @@ export async function validateSglangArgumentCompatibility(
     );
     return;
   }
+  if (catalog.source.kind === "fallback") {
+    issue(
+      issues,
+      "warning",
+      "args",
+      "SGLang help is unavailable. Argument compatibility is unverified.",
+    );
+    return;
+  }
   const byName = new Map(
     catalog.options.flatMap((option) =>
       [option.primaryName, ...option.names].map(

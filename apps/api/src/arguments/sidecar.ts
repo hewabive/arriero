@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 
+import { catalogFingerprint } from "../engine-installation/runtime-files.js";
 import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { type binaryStat } from "./binary-discovery.js";
@@ -20,6 +21,7 @@ const SidecarSchema = z.object({
   helpHash: z.string(),
   generatedAt: z.string(),
   parser: z.string(),
+  runtimeFingerprint: z.string().nullish(),
   options: ArgumentOptionSchema.array(),
 });
 
@@ -40,7 +42,11 @@ function parseSidecarPayload(raw: unknown) {
   }
   const legacy = LegacySidecarSchema.safeParse(raw);
   if (legacy.success) {
-    return { ...legacy.data, parser: LEGACY_SIDECAR_PARSER };
+    return {
+      ...legacy.data,
+      runtimeFingerprint: null,
+      parser: LEGACY_SIDECAR_PARSER,
+    };
   }
   return null;
 }
@@ -51,7 +57,10 @@ export function argumentCatalogSidecarPath(binaryPath: string) {
 
 export function readArgumentCatalogSidecar(
   binaryPath: string,
-  stat: ReturnType<typeof binaryStat>,
+  stat: Pick<
+    ReturnType<typeof binaryStat>,
+    "binarySize" | "binaryMtimeMs" | "binaryModifiedAt"
+  >,
 ): CachedArgumentCatalog | null {
   try {
     const data = parseSidecarPayload(
@@ -68,6 +77,7 @@ export function readArgumentCatalogSidecar(
     }
     return {
       binaryPath,
+      runtimeFingerprint: data.runtimeFingerprint ?? null,
       binarySize: data.binarySize,
       binaryMtimeMs: data.binaryMtimeMs,
       binaryModifiedAt: data.binaryModifiedAt,
@@ -85,6 +95,10 @@ export function writeArgumentCatalogSidecar(catalog: CachedArgumentCatalog) {
   const path = argumentCatalogSidecarPath(catalog.binaryPath);
   const payload = {
     version: SIDECAR_VERSION,
+    runtimeFingerprint:
+      catalog.runtimeFingerprint === undefined
+        ? catalogFingerprint(catalog.binaryPath, catalog.parserId)
+        : catalog.runtimeFingerprint,
     binarySize: catalog.binarySize,
     binaryMtimeMs: catalog.binaryMtimeMs,
     binaryModifiedAt: catalog.binaryModifiedAt,

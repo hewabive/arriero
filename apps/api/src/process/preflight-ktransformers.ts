@@ -17,6 +17,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { runtimeFingerprint } from "../engine-installation/runtime-files.js";
 import { getSystemResources } from "../system/resources.js";
 import { formatGib } from "../utils/format.js";
 import { numaIsApplicable, readNumaTopology } from "../numa/topology.js";
@@ -126,14 +127,6 @@ const runtimeProbeCache = new Map<
 >();
 const runtimeProbesInFlight = new Map<string, Promise<RuntimeProbeOutcome>>();
 
-function runtimeProbeCacheKey(python: string): string | null {
-  try {
-    return `${python}:${statSync(python).mtimeMs}`;
-  } catch {
-    return null;
-  }
-}
-
 async function probeRuntime(
   python: string,
   timeoutMs: number,
@@ -233,7 +226,7 @@ async function probeRuntimeCached(
   python: string,
   timeoutMs: number,
 ): Promise<RuntimeProbeOutcome> {
-  const key = runtimeProbeCacheKey(python);
+  const key = runtimeFingerprint(python, true);
   if (!key) {
     return probeRuntime(python, timeoutMs);
   }

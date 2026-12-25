@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--reasoning-preserve"
 title: "--reasoning-preserve"
 summary: "Управляет сохранением reasoning trace во всей chat history для совместимых Jinja templates. По умолчанию сохранение включено; отключается отрицательной формой флага."
-category: "Параметры llama-server"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--reasoning-preserve"
-  - "--no-reasoning-preserve"
-allowedValues: []
-env:
-  - "LLAMA_ARG_REASONING_PRESERVE"
 related:
   - "--reasoning"
   - "--reasoning-format"

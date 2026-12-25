@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--mcp-servers-json"
 title: "--mcp-servers-json"
 summary: "Передаёт Cursor-совместимые определения локальных stdio MCP-серверов прямо в CLI или env вместо отдельного файла."
-category: "Параметры llama-server"
-valueType: "string"
-estimation: "normal"
-valueHint: "JSON"
-aliases:
-  - "--mcp-servers-json"
-allowedValues: []
-env:
-  - "LLAMA_ARG_MCP_SERVERS_JSON"
 related:
   - "--mcp-servers-config"
   - "--tools"

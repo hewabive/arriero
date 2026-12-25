@@ -3,26 +3,6 @@ schema: 1
 primaryName: "--spec-draft-type-v"
 title: "--spec-draft-type-v"
 summary: "Задает тип данных V-части KV-cache для draft-модели или MTP draft-контекста. Используется отдельно от `--cache-type-v` основной модели."
-category: "Общие параметры"
-valueType: "enum"
-estimation: "normal"
-valueHint: "TYPE"
-aliases:
-  - "--spec-draft-type-v"
-  - "-ctvd"
-  - "--cache-type-v-draft"
-allowedValues:
-  - "f32"
-  - "f16"
-  - "bf16"
-  - "q8_0"
-  - "q4_0"
-  - "q4_1"
-  - "iq4_nl"
-  - "q5_0"
-  - "q5_1"
-env:
-  - "LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_V"
 related:
   - "--cache-type-v"
   - "--spec-draft-type-k"

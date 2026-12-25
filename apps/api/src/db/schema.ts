@@ -71,6 +71,7 @@ export const safetensorsCache = sqliteTable("safetensors_cache", {
 export const llamaArgumentCatalogs = sqliteTable("llama_argument_catalogs", {
   binaryPath: text("binary_path").primaryKey(),
   binarySize: text("binary_size").notNull(),
+  runtimeFingerprint: text("runtime_fingerprint"),
   binaryMtimeMs: text("binary_mtime_ms").notNull(),
   binaryModifiedAt: text("binary_modified_at").notNull(),
   helpHash: text("help_hash").notNull(),

@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--n-cpu-moe"
 title: "--n-cpu-moe"
 summary: "Оставляет MoE expert weights первых `N` блоков на CPU. `0` не добавляет overrides, отрицательные значения запрещены парсером."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "-ncmoe"
-  - "--n-cpu-moe"
-allowedValues: []
-env:
-  - "LLAMA_ARG_N_CPU_MOE"
 related:
   - "--cpu-moe"
   - "--moe-cache-mib"

@@ -11,14 +11,16 @@ import {
   getEngineArgumentDoc,
   getEngineArgumentReference,
   getLlamaArgumentDefaults,
-  getLlamaArgumentDoc,
   getLlamaArgumentDocsSyncReport,
-  getLlamaArgumentReference,
   updateLlamaArgumentDefaults,
 } from "../../api/client";
 import { displayEngineeringMarkdown } from "../components/EngineeringMarkdown";
 import { argumentDefaultFromOption } from "../utils/argument-defaults";
-import { readArgumentHelpRouteParams } from "../utils/argument-links";
+import { useActiveNode } from "../NodeContext";
+import {
+  articleLinks,
+  readArgumentHelpRouteParams,
+} from "../utils/argument-links";
 import {
   allFilterValue,
   canUseAsInstanceDefault,
@@ -48,25 +50,39 @@ export function useArgumentsView(engineId?: string) {
   >({});
   const [docsSyncEnabled, setDocsSyncEnabled] = useState(false);
 
+  const { activeNodeId } = useActiveNode();
+  const wrongNode =
+    routeParams.node !== null && routeParams.node !== activeNodeId;
+  const routeError = wrongNode
+    ? "This link belongs to another node. Switch to that node to open the pinned edition."
+    : routeParams.invalid
+      ? "Invalid installation link. Refresh the argument catalog."
+      : null;
   const argsCatalogQuery = useQuery({
-    queryKey: engineId
-      ? ["engine-args-reference", engineId]
-      : ["llama-args-reference"],
-    queryFn: () =>
-      engineId
-        ? getEngineArgumentReference(engineId)
-        : getLlamaArgumentReference(),
+    queryKey: [
+      "engine-args-reference",
+      engineId ?? "llama.cpp",
+      activeNodeId,
+      routeParams.target,
+      routeParams.edition,
+    ],
+    queryFn: () => getEngineArgumentReference(engineId, routeParams),
+    enabled: !routeError,
     retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
-  const argsCatalog = argsCatalogQuery.data?.data;
+  const argsCatalog =
+    routeError || argsCatalogQuery.isError
+      ? undefined
+      : argsCatalogQuery.data?.data;
+  const engineeringHelp = argsCatalog?.engineeringHelp;
+  const standalone = !routeParams.target && !routeParams.edition;
   const docsSyncQuery = useQuery({
     queryKey: ["llama-arg-docs-sync"],
     queryFn: () => getLlamaArgumentDocsSyncReport(),
-    enabled: docsSyncEnabled && !engineId,
+    enabled: docsSyncEnabled && !engineId && standalone && !routeError,
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -118,23 +134,42 @@ export function useArgumentsView(engineId?: string) {
   }, [category, options, search, showDeprecated, valueType]);
   const selectedOption =
     options.find((option) => option.primaryName === selectedName) ?? null;
+  const articleName =
+    selectedOption?.doc.primaryName ?? selectedOption?.primaryName;
   const selectedDocQuery = useQuery({
     queryKey: [
       "argument-doc",
-      engineId ?? "llama-server",
-      selectedOption?.primaryName,
+      activeNodeId,
+      engineId ?? "llama.cpp",
+      engineeringHelp?.target,
+      engineeringHelp?.edition,
+      articleName,
     ],
     queryFn: () =>
-      engineId
-        ? getEngineArgumentDoc(engineId, selectedOption!.primaryName)
-        : getLlamaArgumentDoc(selectedOption!.primaryName),
-    enabled: Boolean(selectedOption),
+      getEngineArgumentDoc(engineId, articleName!, engineeringHelp!),
+    enabled: !!(
+      articleName &&
+      engineeringHelp?.edition &&
+      selectedOption?.doc.exists
+    ),
     retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
-  const selectedDoc = selectedDocQuery.data?.data;
+  const selectedDoc = selectedDocQuery.isError
+    ? undefined
+    : selectedDocQuery.data?.data;
+  const links = useMemo(
+    () => articleLinks(options, engineeringHelp, activeNodeId),
+    [options, engineeringHelp, activeNodeId],
+  );
+  const related = selectedDoc?.frontmatter.related;
+  const relatedLinks = Array.isArray(related)
+    ? related.flatMap((name) => {
+        const href = typeof name === "string" ? links.get(name) : null;
+        return href ? [{ name: String(name), href }] : [];
+      })
+    : [];
   const argumentDefaultsQuery = useQuery({
     queryKey: ["llama-arg-defaults"],
     queryFn: getLlamaArgumentDefaults,
@@ -185,7 +220,7 @@ export function useArgumentsView(engineId?: string) {
     }
     setSearch(match.primaryName);
     setSelectedName(match.primaryName);
-  }, [options, routeParams.arg]);
+  }, [options, routeParams.arg, routeParams.edition]);
 
   useEffect(() => {
     if (filteredOptions.length === 0) {
@@ -315,6 +350,11 @@ export function useArgumentsView(engineId?: string) {
 
   return {
     search,
+    links,
+    relatedLinks,
+    engineeringHelp,
+    routeError,
+    standalone,
     setSearch,
     category,
     setCategory,

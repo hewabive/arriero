@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--context-shift"
 title: "--context-shift"
 summary: "Разрешает сдвиг контекста при бесконечной генерации, чтобы не останавливаться на заполнении `n_ctx`. По умолчанию выключено."
-category: "Параметры llama-server"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--context-shift"
-  - "--no-context-shift"
-allowedValues: []
-env:
-  - "LLAMA_ARG_CONTEXT_SHIFT"
 related:
   - "--keep"
   - "--ctx-size"

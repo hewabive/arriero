@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--checkpoint-min-step"
 title: "--checkpoint-min-step"
 summary: "Минимальное расстояние между context checkpoints в токенах. По умолчанию 8192; последний user turn и точки у конца prompt могут обходить этот интервал."
-category: "Параметры llama-server"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "-cms"
-  - "--checkpoint-min-step"
-allowedValues: []
-env:
-  - "LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT"
 related:
   - "--ctx-checkpoints"
   - "--cache-ram"

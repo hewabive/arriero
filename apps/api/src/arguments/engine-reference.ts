@@ -1,27 +1,17 @@
 import {
-  ArgumentCatalogSchema,
-  type ArgumentCatalog,
   type ArgumentOption,
   type ArgumentValueType,
   type EngineArgumentDeclaration,
-  type EngineArgumentExtract,
   type EngineArgumentValueType,
-  type LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
 
-import {
-  argumentDocFiles,
-  readArgumentEngineeringDoc,
-  withArgumentDocIndex,
-} from "./docs.js";
+import { argumentDocFiles } from "./docs.js";
 import {
   engineArgumentContentPaths,
   readEngineExtractMetadata,
   readStoredEngineExtract,
-  type StoredEngineExtract,
 } from "./engine-content.js";
 import { listEngineHelpSourceAdapters } from "./help-source-adapters.js";
-import { engineArgumentSurfaceHash, nowIso } from "./help-source.js";
 import { defaultArgumentControl } from "./registry.js";
 import { valueTypeFromChoices } from "./value-type.js";
 
@@ -32,30 +22,6 @@ export function listEngineArgumentReferences() {
       engineId: adapter.id,
       displayName: adapter.displayName,
     }));
-}
-
-function referenceEngine(engineId: string) {
-  const engine = listEngineArgumentReferences().find(
-    (item) => item.engineId === engineId,
-  );
-  if (!engine) {
-    throw new Error(`unknown engine argument reference: ${engineId}`);
-  }
-  return engine;
-}
-
-function requireStoredExtract(
-  engineId: string,
-): StoredEngineExtract & { extract: EngineArgumentExtract } {
-  const stored = readStoredEngineExtract(engineId);
-  if (!stored.extract) {
-    throw new Error(
-      stored.exists
-        ? `stored argument extract for ${engineId}: ${stored.error}`
-        : `stored argument extract not found for ${engineId}; run args:docs:source-sync -- --engine ${engineId} --write`,
-    );
-  }
-  return { ...stored, extract: stored.extract };
 }
 
 function allowedValuesOf(option: EngineArgumentDeclaration) {
@@ -170,76 +136,6 @@ export function toArgumentOption(
     },
     deprecated: /\bdeprecated\b/i.test(option.help),
   };
-}
-
-function withDocSummaries(options: ArgumentOption[], docsDirectory: string) {
-  return withArgumentDocIndex(options, docsDirectory).map((option) =>
-    option.doc.exists && option.doc.summary
-      ? {
-          ...option,
-          helpRu: option.doc.summary,
-          helpRuSource: "registry" as const,
-        }
-      : option,
-  );
-}
-
-const CATALOG_CACHE_TTL_MS = 5_000;
-
-const catalogCache = new Map<
-  string,
-  { catalog: ArgumentCatalog; expiresAt: number }
->();
-
-export function getEngineArgumentReferenceCatalog(
-  engineId: string,
-): ArgumentCatalog {
-  const now = Date.now();
-  const cached = catalogCache.get(engineId);
-  if (cached && cached.expiresAt > now) {
-    return cached.catalog;
-  }
-
-  const engine = referenceEngine(engineId);
-  const stored = requireStoredExtract(engineId);
-  const { docsDirectory } = engineArgumentContentPaths(engineId);
-  const options = withDocSummaries(
-    stored.extract.options.map((option) =>
-      toArgumentOption(option, engine.displayName),
-    ),
-    docsDirectory,
-  );
-  const generatedAt = stored.updatedAt ?? nowIso();
-
-  const catalog = ArgumentCatalogSchema.parse({
-    binaryPath: stored.path,
-    generatedAt,
-    source: {
-      kind: "help",
-      command: ["arriero", "engine-argument-extract", engineId],
-      hash: engineArgumentSurfaceHash(stored.extract),
-      binarySize: 0,
-      binaryModifiedAt: generatedAt,
-    },
-    cache: { hit: true, refreshed: false, stale: false },
-    options,
-  });
-  catalogCache.set(engineId, {
-    catalog,
-    expiresAt: now + CATALOG_CACHE_TTL_MS,
-  });
-  return catalog;
-}
-
-export function readEngineArgumentDoc(
-  engineId: string,
-  primaryName: string,
-): LlamaArgumentEngineeringDoc {
-  referenceEngine(engineId);
-  return readArgumentEngineeringDoc({
-    primaryName,
-    directory: engineArgumentContentPaths(engineId).docsDirectory,
-  });
 }
 
 export function engineArgumentReferenceSummaries() {

@@ -119,18 +119,14 @@ function fixture() {
   return { root, instance };
 }
 
-async function populateArgumentCatalogBeforeHangingProbe(instance: Instance) {
-  assert.equal(
-    (await validateInstancePreflight(instance, preflightOptions())).ok,
-    true,
-    "a passing preflight must cache the argument catalog while the real Python launcher is still in place",
-  );
-}
-
 function installHangingRuntimeProbe(pythonPath: string) {
-  writeFileSync(pythonPath, "#!/bin/sh\nwhile :; do :; done\n", {
-    mode: 0o755,
-  });
+  writeFileSync(
+    pythonPath,
+    '#!/bin/sh\n[ "$1" = "-c" ] || exit 0\nwhile :; do :; done\n',
+    {
+      mode: 0o755,
+    },
+  );
 }
 
 test("KTransformers preflight accepts a matched supported runtime", async () => {
@@ -544,7 +540,6 @@ test("KTransformers runtime probe timeout is configurable and diagnostic", async
   const { root, instance } = fixture();
   const python = join(root, "bin", "python");
   try {
-    await populateArgumentCatalogBeforeHangingProbe(instance);
     installHangingRuntimeProbe(python);
     const result = await validateInstancePreflight(instance, {
       ...preflightOptions(),
@@ -587,4 +582,32 @@ test("KTransformers preflight blocks a failing CPU-kernel smoke test", async () 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a replaced KTransformers environment rechecks the runtime with the same interpreter", async (t) => {
+  const { root, instance } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const freeze = join(root, "freeze.txt");
+  writeFileSync(freeze, "kt-kernel==0.6.3.post1\n");
+  writeFileSync(
+    join(root, "bin", "python"),
+    `#!/bin/sh
+if [ "$1" = "-c" ]; then
+  grep -q kt-kernel '${freeze}' || exit 132
+  echo 'ARRIERO_KT_RUNTIME=["3.12","0.6.3.post1","0.6.3.post1"]'
+fi
+`,
+    { mode: 0o755 },
+  );
+  assert.equal(
+    (await validateInstancePreflight(instance, preflightOptions())).ok,
+    true,
+  );
+  writeFileSync(freeze, "");
+  const result = await validateInstancePreflight(instance, preflightOptions());
+  assert.ok(
+    result.issues.some((issue) =>
+      issue.message.includes("CPU-kernel smoke test failed"),
+    ),
+  );
 });

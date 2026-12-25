@@ -1,4 +1,4 @@
-import { ArgumentOptionSchema } from "@arriero/core";
+import { argumentDefaultFitsOption, ArgumentOptionSchema } from "@arriero/core";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import {
   parseLlamaArgumentOptions,
 } from "./catalog.js";
 import { saveArgumentCatalog } from "./repository.js";
+import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
 
 function optionMap(help: string) {
   return new Map(
@@ -110,13 +111,81 @@ test("the docs-free catalog variant keeps compatibility and skips doc attachment
     );
     assert.equal(ctx?.compatibility.presentInBinary, true);
     assert.deepEqual(ctx?.compatibility.binaryNames, ["--ctx-size", "-c"]);
-    const withDocs = await getArgumentCatalogAsync(binaryPath);
+    const plain = await getArgumentCatalogAsync(binaryPath);
+    assert.deepEqual(plain.options, withoutDocs.options);
+    const withDocs = await getArgumentCatalogAsync(binaryPath, { docs: true });
     assert.equal(withDocs.cache.hit, true);
-    assert.equal(
-      withDocs.options.some((entry) => entry.doc.exists),
-      true,
+    assert.ok(
+      withDocs.options
+        .find((entry) => entry.primaryName === "--ctx-size")
+        ?.doc.path?.endsWith("ctx-size.md"),
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("runtime choices belong to the selected installation and never leak across versions", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "arriero-choices-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const defaults = {
+    key: "--load-mode",
+    value: "auto",
+    valueType: "string" as const,
+  };
+  for (const [name, help, expected, choices] of [
+    [
+      "old",
+      loadModeB10354,
+      "mmap",
+      ["none", "mmap", "mlock", "mmap+mlock", "dio"],
+    ],
+    [
+      "new",
+      loadModeB11539,
+      "auto",
+      ["auto", "none", "mmap", "mlock", "mmap+mlock", "dio"],
+    ],
+    [
+      "unknown",
+      "--load-mode MODE                 select loading mode",
+      null,
+      [],
+    ],
+  ] as const) {
+    const binary = join(dir, name);
+    writeFileSync(
+      binary,
+      `#!/bin/sh\ncat <<'HELP'\n${help}\n--n-gpu-layers N        layers (default: 0)\nHELP\n`,
+      { mode: 0o755 },
+    );
+    for (const docs of [false, true]) {
+      const catalog = await getArgumentCatalogAsync(binary, { docs });
+      const option = catalog.options.find(
+        (o) => o.primaryName === "--load-mode",
+      )!;
+      assert.deepEqual(option.allowedValues, choices);
+      assert.equal(option.defaultValue, expected);
+      assert.equal(option.control.kind, expected ? "select" : "text");
+      assert.equal(argumentDefaultFitsOption(defaults, option), name !== "old");
+      const layers = catalog.options.find(
+        (o) => o.primaryName === "--gpu-layers",
+      )!;
+      assert.deepEqual(layers.names, ["--n-gpu-layers"]);
+      assert.equal(layers.compatibility.binaryPrimaryName, "--n-gpu-layers");
+      assert.equal(
+        argumentDefaultFitsOption({ ...defaults, key: "-ngl" }, layers),
+        false,
+      );
+      const preset = catalog.options.find(
+        (o) => o.primaryName === "stop-timeout",
+      )!;
+      assert.equal(preset.control.presetSupport, "preset-only");
+      assert.equal(
+        argumentDefaultFitsOption({ ...defaults, key: "stop-timeout" }, preset),
+        false,
+      );
+    }
+  }
+  assert.equal(defaults.value, "auto");
 });

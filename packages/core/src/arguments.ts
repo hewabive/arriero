@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { HelpContextSchema } from "./engine-help.js";
 import { EngineHelpSourceSnapshotSchema } from "./engine-args.js";
 import {
   engineDescriptor,
@@ -76,6 +77,7 @@ export const LlamaArgumentCompatibilitySchema = z
 
 export const LlamaArgumentDocIndexSchema = z
   .object({
+    primaryName: z.string().optional(),
     exists: z.boolean().default(false),
     path: z.string().nullable().default(null),
     summary: z.string().nullable().default(null),
@@ -107,10 +109,11 @@ export const ArgumentOptionSchema = z.object({
 });
 
 export const ArgumentCatalogSchema = z.object({
+  engineeringHelp: HelpContextSchema.optional(),
   binaryPath: z.string(),
   generatedAt: z.string(),
   source: z.object({
-    kind: z.literal("help"),
+    kind: z.enum(["help", "fallback", "reference"]),
     command: z.array(z.string()),
     hash: z.string(),
     binarySize: z.number(),
@@ -162,6 +165,28 @@ export function argumentDefaultsSection(
   return engineId === null
     ? defaults.instance
     : (defaults.engines[engineId] ?? []);
+}
+
+export function argumentDefaultFitsOption(
+  item: ArgumentDefault,
+  option: ArgumentOption,
+) {
+  if (
+    !option.compatibility.presentInBinary ||
+    !option.compatibility.binaryNames.length
+  )
+    return false;
+  if (
+    item.key !== option.primaryName &&
+    !option.compatibility.binaryNames.includes(item.key)
+  )
+    return false;
+  if (!item.value || !option.allowedValues.length) return true;
+  const values =
+    option.valueType === "list"
+      ? item.value.split(",").map((value) => value.trim())
+      : [item.value];
+  return values.every((value) => option.allowedValues.includes(value));
 }
 
 export function argumentDefaultsForKind(

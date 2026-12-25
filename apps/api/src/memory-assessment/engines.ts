@@ -7,8 +7,7 @@ import {
   type InstanceMemoryLayout,
   type MemoryEstimateArgs,
 } from "@arriero/core";
-import { existsSync, readdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
 
 import { defaultBinaryPath } from "../arguments/binary-discovery.js";
 import {
@@ -21,7 +20,7 @@ import {
 import { resolveGgufShardPaths } from "../models/gguf.js";
 import { listMemoryPools } from "../resources/repository.js";
 import { canonicalJsonDigest as digest } from "../utils/canonical-json.js";
-import { sortedByKey } from "../utils/sort.js";
+import { runtimeFileIdentities } from "../engine-installation/runtime-files.js";
 import {
   artifactIdentities,
   cachedFingerprint,
@@ -151,25 +150,6 @@ function llamaArtifactIdentities(args: MemoryEstimateArgs): FileIdentity[] {
     .filter((entry): entry is FileIdentity => entry !== null);
 }
 
-function llamaRuntimeFileIdentities(binaryPath: string): FileIdentity[] {
-  const binary = fileIdentity(binaryPath);
-  if (!binary) return [];
-  const directory = dirname(binary.path);
-  let names: string[] = [];
-  try {
-    names = readdirSync(directory);
-  } catch {
-    return [binary];
-  }
-  const llamaLibrary =
-    /^(?:lib)?(?:ggml|llama|mtmd).*(?:\.so(?:\.\d+)*|\.dylib|\.dll)$/i;
-  const libraries = names
-    .filter((name) => llamaLibrary.test(name))
-    .map((name) => fileIdentity(resolve(directory, name)))
-    .filter((entry): entry is FileIdentity => entry !== null);
-  return sortedByKey([binary, ...libraries], (entry) => entry.path);
-}
-
 function llamaFingerprint(
   context: MemoryEstimateContext,
 ): MemoryAssessmentFingerprint {
@@ -188,7 +168,7 @@ function llamaFingerprint(
         configDigest,
         hardwareDigest: hardwareDigestFor(args, context.env),
         binary: fileIdentity(context.binaryPath),
-        runtimeFiles: llamaRuntimeFileIdentities(context.binaryPath),
+        runtimeFiles: runtimeFileIdentities(context.binaryPath, false),
         artifacts: llamaArtifactIdentities(args),
         currentBinaryPath,
       };
@@ -323,25 +303,6 @@ function validateVllmGpuReservation(
   };
 }
 
-function pythonRuntimeFileIdentities(binaryPath: string): FileIdentity[] {
-  const binary = fileIdentity(binaryPath);
-  if (!binary) return [];
-  const binDirectory = dirname(binary.path);
-  const environmentRoot = dirname(binDirectory);
-  const companions = [
-    resolve(binDirectory, "python"),
-    resolve(binDirectory, "python3"),
-    resolve(environmentRoot, "pyvenv.cfg"),
-    resolve(environmentRoot, "freeze.txt"),
-  ]
-    .map(fileIdentity)
-    .filter((entry): entry is FileIdentity => entry !== null);
-  return sortedByKey(
-    uniqueByPath([binary, ...companions]),
-    (entry) => entry.path,
-  );
-}
-
 function pythonModelArtifacts(context: MemoryEstimateContext): FileIdentity[] {
   const ktConfig =
     context.engineConfig?.type === "ktransformers"
@@ -370,7 +331,7 @@ function pythonEnvFingerprint(
       configDigest,
       hardwareDigest: hardwareDigestFor(context.args, context.env),
       binary: fileIdentity(context.binaryPath),
-      runtimeFiles: pythonRuntimeFileIdentities(context.binaryPath),
+      runtimeFiles: runtimeFileIdentities(context.binaryPath, true),
       artifacts: pythonModelArtifacts(context),
       currentBinaryPath: "",
     }),

@@ -7,10 +7,11 @@ and `.codex/skills/arg-help-sync` are thin wrappers over that document. Maintena
 package): `args:docs:source-sync` (compare / `--diff` / `--write` the generated help snapshot) and
 `args:docs:quality`.
 
-## Two layouts, two registries
+## Two article layouts
 
-- `llama-args/llama-server/*.md` — **the doc files are the registry** (`arguments/registry.ts`).
-  Frontmatter carries the full argument surface. The sync source of truth is the
+- `llama-args/llama-server/*.md` carries `schema`, `primaryName`, `title`, `summary` and `related`.
+  Keep runtime fields in `apps/api/src/arguments/llama-registry.json`. The API validates that registry
+  at startup. The installed binary supplies spellings, choices and defaults. The sync source is the
   `HELP_START`/`HELP_END` block in the configured llama.cpp checkout's `tools/server/README.md`,
   snapshotted into `llama-args/source/`. Only the stored snapshot hash is an automatic stale signal —
   individual doc files are not marked stale per commit.
@@ -29,9 +30,9 @@ no venv, no engine import, no GPU. One `help-source` adapter per engine
 hash covers the argument surface only (`origin` excluded), and an unavailable extractor degrades to a
 git commit-range signal instead of a fake in-sync.
 
-The committed extract doubles as the **reference catalog**: `arguments/engine-reference.ts` maps it to
-`ArgumentOption[]` (`GET /api/engine-args/:engineId/reference`), attaches the Russian help and serves
-it at `#/args/<engine>` — the llama Arguments page reused with the llama sync panel switched off.
+The committed extract supplies the bundled **reference catalog**. `arguments/engine-reference.ts`
+maps declarations to options. The [edition reader](../docs/ENGINE_HELP_EDITIONS.md) attaches Russian
+help and serves `GET /api/engine-args/:engineId/reference` for `#/args/<engine>`.
 Instance defaults save into the per-engine `engines.<id>` section of `argument-defaults.json`.
 Contract and measured coverage: `docs/ARGUMENT_SOURCE_EXTRACTION.md`.
 
@@ -39,5 +40,5 @@ Contract and measured coverage: `docs/ARGUMENT_SOURCE_EXTRACTION.md`.
 
 `ArgumentOption.defaultValue`: llama help parsing derives it from the `(default: …)` convention, the
 python reference maps the extract's literal `default`, and catalog read boundaries backfill it from
-stored help (`fillMissingDefaultValues`) so pre-field rows and sidecars need no regeneration.
+stored help (`fillMissingDefaultValues`). Cache reuse requires a matching runtime fingerprint.
 Consumers (`arguments/binary-defaults.ts`, the estimators) read the field, **never** the prose.

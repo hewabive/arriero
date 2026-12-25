@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--spec-draft-backend-sampling"
 title: "--spec-draft-backend-sampling"
 summary: "Включает или отключает backend-side sampling для MTP/Eagle3 draft-контекста. По умолчанию включено; отрицательная форма `--no-spec-draft-backend-sampling` возвращает sampling на CPU path."
-category: "Параметры speculative decoding"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--spec-draft-backend-sampling"
-  - "--no-spec-draft-backend-sampling"
-allowedValues: []
-env:
-  - "LLAMA_ARG_SPEC_DRAFT_BACKEND_SAMPLING"
-  - "LLAMA_ARG_NO_SPEC_DRAFT_BACKEND_SAMPLING"
 related:
   - "--backend-sampling"
   - "--spec-type"

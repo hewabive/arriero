@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--moe-cache-mib"
 title: "--moe-cache-mib"
 summary: "Выделяет на GPU кеш размером `N` MiB для MoE experts, оставленных в RAM через `--cpu-moe`/`--n-cpu-moe`/`-ot`: при генерации часто используемые experts читаются из VRAM, а не считаются на CPU. `0` (по умолчанию) выключает кеш; при нескольких GPU бюджет делится как слои."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--moe-cache-mib"
-allowedValues: []
-env:
-  - "LLAMA_ARG_MOE_CACHE_MIB"
 related:
   - "--cpu-moe"
   - "--n-cpu-moe"

@@ -1,14 +1,21 @@
 # Argument Help Workflow
 
-Engineering help for engine arguments lives in `content/llama-args/llama-server/*.md` (llama.cpp) and
-`content/engine-args/<engine>/args/*.md` (vLLM, SGLang/KTransformers).
+Bundled engineering help for engine arguments lives in `content/llama-args/llama-server/*.md` (llama.cpp) and
+`content/engine-args/<engine>/args/*.md` (vLLM and SGLang). See [local editions](ENGINE_HELP_EDITIONS.md)
+for installation matching and KTransformers coverage.
 
 One workflow, two readers. llama.cpp syncs against the generated help block its upstream publishes;
 the Python engines publish no such block, so they sync against a declaration extract read from the
 checkout — described in `docs/ARGUMENT_SOURCE_EXTRACTION.md`, driven by
 `args:docs:source-sync -- --engine <id>`. Snapshot, hash, diff and the `--write`-is-the-only-writer
-rule are identical. The per-engine step lists below are not: phantom help rows and the `estimation`
-frontmatter class are llama-only, and the engines have a per-engine authoring contract instead.
+rule are identical. The llama.cpp checklist also covers phantom rows and the runtime registry.
+
+The API validates `apps/api/src/arguments/llama-registry.json` independently of the articles.
+It owns canonical names, aliases, environment bindings, argument controls, preset rules and memory
+estimation classes. Reference choices describe the documented surface. The installed catalog takes
+spellings, defaults and choices from the selected binary and leaves uncertain sets open for input.
+An article supplies only `schema`, `primaryName`, `title`, `summary` and `related`. Its filename must
+match the canonical slug. Removing an article leaves the runtime catalog intact.
 
 ## Source Of Truth
 
@@ -47,7 +54,10 @@ that the snapshot matches the checkout read by the CLI, not that the checkout wa
 
 ## User Signal
 
-The `Arguments` page compares the stored snapshot hash with the current generated help block from the configured source repo.
+The standalone bundled llama.cpp reference on the `Arguments` page compares its snapshot hash
+with the current generated help block from the configured source repo. Open the source sync
+warning for details. References opened from a specific installation show version compatibility
+separately and skip this checkout comparison.
 
 - Hash matches: no action.
 - Hash differs: show one global warning that the argument reference may not match the current llama.cpp source.
@@ -84,7 +94,13 @@ Steps:
 1. Review the generated help diff (`--diff`). Identify only the arguments whose table rows were added, removed, or changed — do not review every argument just because the llama.cpp commit changed.
 2. Verify each added/changed row against the actual source, not just the README. The generated help block can run ahead of the code: a doc-regeneration commit can add rows to `tools/server/README.md` without a matching `common/arg.cpp` change, so the row describes a flag the built binary does not accept (a "phantom" arg). The plain `args:docs:source-sync` report lists rows whose flags appear nowhere in the checkout's `common/arg.cpp` as `phantomRows` — treat a non-empty list as the phantom procedure trigger (step 5). The check is literal, so it cannot see per-example gating (`set_examples`); for a row that looks server-inapplicable, confirm against the built `llama-server --help`. See `docs/CASE_PHANTOM_HELP_ARGS.md`.
 3. For each affected argument, edit the matching file in `content/llama-args/llama-server/*.md`. Then grep `content/llama-args/llama-server/` for mentions of each changed argument and fix cross-references in other docs whose claims the change invalidated — this is targeted repair, not a mass-edit.
-4. For a new argument, create a focused Russian Engineering help file using nearby argument docs as the style reference: practical behavior, safe defaults, interactions, diagnostics, and relevant source/issue links. To find the upstream PR behind an added or changed help row, run `git log -S "<new help text>" --oneline -- common/arg.cpp` in the configured llama.cpp checkout. Every doc must declare a frontmatter `estimation` class (`args:docs:quality` fails without it) — it feeds the memory-estimator gate (`apps/api/src/arguments/estimation.ts`): `normal` (estimable), `exits` (prints and exits before loading a model), `preset-rewrite` (built-in preset that rewrites launch arguments inside llama.cpp), `remote-selector` / `remote-mmproj` / `remote-draft` (fetches the main/mmproj/draft artifact remotely), `router` (loads a changing set of child models). Deciding this class for each new argument is part of writing its doc: a misclassified `normal` preset produces confidently wrong memory estimates.
+4. For a new argument, create a focused Russian Engineering help file using nearby argument docs as the style reference: practical behavior, safe defaults, interactions, diagnostics, and relevant source/issue links. To find the upstream PR behind an added or changed help row, run `git log -S "<new help text>" --oneline -- common/arg.cpp` in the configured llama.cpp checkout.
+   Add the corresponding canonical entry in `apps/api/src/arguments/llama-registry.json`. Set
+   `estimation` to `normal` for ordinary options, `exits` for early termination, `preset-rewrite`
+   for built-in presets that rewrite arguments, `remote-selector`, `remote-mmproj` or `remote-draft`
+   for remote artifacts, or `router` for a changing set of child models. Verify aliases, environment
+   bindings and preset support against the source before changing the registry. Keep older spellings
+   needed to recognize an installed version. Review runtime changes independently from article text.
 5. For a phantom arg (in the README help block but not in the source/binary), still write a doc, but add a `Статус в upstream` section: state it is not implemented in the current checkout, link the PR that introduced the README row, and note it will not appear in the arriero catalog (built from `--help`) until the feature lands. Do not present it as a working flag.
 6. For a removed argument, delete the matching doc only after confirming it was not renamed or moved.
 7. Once the docs match the new generated help, write the snapshot/hash with `--write`. Sync only
@@ -113,7 +129,7 @@ Steps:
 2. Read the current extract before editing. `## Оригинальная справка` has to match the entry's `help` character for character, and `--write` has not run yet, so generate the new one to a scratch path: `python3 scripts/extract-args/<engine>.py --repo runtime/sources/<engine> --out <scratch>.json`.
 3. Verify every changed entry against the checkout source, not the extract alone. The extract is a *declaration* of one commit; the argument catalog is still `--help` of the **installed** engine, so an argument can exist in the extract and not in the installed package — the same phenomenon as `docs/CASE_PHANTOM_HELP_ARGS.md`. Describe behaviour from the checkout and never assert "available in your build". The entry's `origin` points at the declaration (`path:Class.field`, relative to the checkout root); for SGLang the effective value is usually rewritten afterwards by the resolution pipeline `ServerArgs.resolve_once` runs (`__post_init__` only constructs and resolves nothing), whose handlers live under `python/sglang/srt/arg_groups/`, and that rewrite is the part worth documenting. To find the upstream PR behind a change, run `git log -S "<new help text>"` over the engine's declaration paths in the checkout.
 4. Edit the matching `content/engine-args/<engine>/args/<slug>.md`, then grep that engine's `args/` directory for the changed flag and repair cross-references whose claims the change invalidated — targeted repair, not a mass-edit. A changed default invalidates neighbours most often, because other docs state it as background fact.
-5. For a new argument, write the doc per `content/engine-args/<engine>/_agent-prompt.md` — the per-engine authoring contract covering structure, sections, style and `## Источники` conventions. Frontmatter is fixed and has **no `estimation` key**: that class is llama-only and the lint rejects it here.
+5. For a new argument, write the doc per `content/engine-args/<engine>/_agent-prompt.md` — the per-engine authoring contract covering structure, sections, style and `## Источники` conventions. The lint rejects runtime fields such as `estimation` in article frontmatter.
 6. For an argument whose help became `Deprecated. Use --x instead.`, rewrite the doc as a deprecation doc — do not delete it, and do not leave the superseded mechanism described as current. The flag still parses, but its old machinery is often gone from the code entirely, so state what replaced it and where the translation happens (`_handle_deprecated_args` for SGLang). Delete a doc only once the argument is absent from the extract.
 7. Once the docs match the new extract, write the snapshot with `--write`. Never hand-author the snapshot or metadata files.
 

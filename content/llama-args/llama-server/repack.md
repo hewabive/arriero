@@ -3,17 +3,6 @@ schema: 1
 primaryName: "--repack"
 title: "--repack"
 summary: "Управляет использованием extra buffer types для weight repacking. По умолчанию repacking включен; `--no-repack` отключает эти extra buffer types."
-category: "Общие параметры"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--repack"
-  - "-nr"
-  - "--no-repack"
-allowedValues: []
-env:
-  - "LLAMA_ARG_REPACK"
 related:
   - "--no-host"
   - "--override-tensor"

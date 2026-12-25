@@ -17,6 +17,10 @@ import { config } from "../config.js";
 import { runLoggedCommand } from "../jobs/exec.js";
 import { registerActiveJob } from "../jobs/registry.js";
 import { markJobStep } from "../jobs/steps.js";
+import {
+  captureBuildSource,
+  publishBuildIdentity,
+} from "../engine-installation/identity.js";
 import { buildLogFileName } from "../logs/log-names.js";
 import { listLlamaSourceRefs } from "../llama/source-repository.js";
 import { LLAMA_CPP_SOURCE_ID } from "../sources/registry.js";
@@ -201,6 +205,7 @@ class LlamaBuildRunner {
     writeHeader(logStream, job, env);
 
     try {
+      let source: Awaited<ReturnType<typeof captureBuildSource>> = null;
       for (const plannedStep of job.steps) {
         if (this.running?.jobId === jobId && this.running.canceled) {
           this.finish(jobId, "canceled", null, null, "canceled by user");
@@ -284,6 +289,9 @@ class LlamaBuildRunner {
         }
 
         let exitCode: number;
+        if (plannedStep.name === "build") {
+          source = await captureBuildSource(job.settings.repoPath);
+        }
         if (plannedStep.name === "clean-build-dir") {
           logStream.write(`$ ${plannedStep.command.join(" ")}\n`);
           cleanBuildDirectory(job.settings, logStream);
@@ -370,6 +378,15 @@ class LlamaBuildRunner {
       }
 
       const binaryPath = detectBinaryPath(job.settings);
+      if (binaryPath && source) {
+        try {
+          await publishBuildIdentity(binaryPath, job.settings.repoPath, source);
+        } catch (error) {
+          logStream.write(
+            `\n# unable to record build identity: ${(error as Error).message}\n`,
+          );
+        }
+      }
       this.finish(jobId, "succeeded", 0, binaryPath, null);
       const rpcStep = job.steps.find(
         (item) => item.name === "build-rpc-server",

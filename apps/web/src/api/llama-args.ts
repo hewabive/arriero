@@ -4,32 +4,21 @@ import type {
   InstanceKind,
   LlamaArgumentDocsSyncReport,
   LlamaArgumentHelpDiff,
-  LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
 
 import { buildQuery, request } from "./http.js";
 
 export async function getLlamaArguments(
   binaryPath?: string,
-  options?: { kind?: InstanceKind; refresh?: boolean },
+  options?: { kind?: InstanceKind; refresh?: boolean; refId?: string | null },
 ) {
   const query = buildQuery({
     binaryPath,
     kind: options?.kind,
+    refId: options?.refId ?? undefined,
     refresh: options?.refresh ? "true" : undefined,
   });
   return request<{ data: ArgumentCatalog }>(`/api/llama-args${query}`);
-}
-
-export async function getLlamaArgumentReference() {
-  return request<{ data: ArgumentCatalog }>("/api/llama-args/reference");
-}
-
-export async function getLlamaArgumentDoc(primaryName: string) {
-  const name = encodeURIComponent(primaryName);
-  return request<{ data: LlamaArgumentEngineeringDoc }>(
-    `/api/llama-args/docs/${name}`,
-  );
 }
 
 export async function getLlamaArgumentDocsSyncReport() {

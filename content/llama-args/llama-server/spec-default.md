@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--spec-default"
 title: "--spec-default"
 summary: "Включает встроенную ngram-mod speculative конфигурацию: match 24, min 48, max 64. Draft-модель этот флаг не задает."
-category: "Параметры llama-server"
-valueType: "flag"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--spec-default"
-allowedValues: []
-env: []
 related:
   - "--spec-type"
   - "--spec-ngram-mod-n-match"

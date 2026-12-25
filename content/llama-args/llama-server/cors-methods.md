@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--cors-methods"
 title: "--cors-methods"
 summary: "Задаёт содержимое `Access-Control-Allow-Methods` в ответах на browser CORS preflight. По умолчанию разрешены GET, POST, DELETE и OPTIONS."
-category: "Параметры llama-server"
-valueType: "list"
-estimation: "normal"
-valueHint: "METHODS"
-aliases:
-  - "--cors-methods"
-allowedValues: []
-env:
-  - "LLAMA_ARG_CORS_METHODS"
 related:
   - "--cors-origins"
   - "--cors-headers"

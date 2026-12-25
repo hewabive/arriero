@@ -1,12 +1,16 @@
-import type { ArgumentOption } from "@arriero/core";
+import type { ArgumentOption, HelpContext } from "@arriero/core";
 import { ActionIcon, Badge, Button, Group, Popover, Text } from "@mantine/core";
 import { ExternalLink, Info } from "lucide-react";
 
+import { useActiveNode } from "../NodeContext";
 import { argumentHelpHref } from "../utils/argument-links";
 
-export function ArgumentInfo(props: { option: ArgumentOption }) {
-  const { option } = props;
-  const canOpenEngineeringHelp = Boolean(option.doc.path);
+export function ArgumentInfo(props: {
+  option: ArgumentOption;
+  help: HelpContext | undefined;
+}) {
+  const { option, help } = props;
+  const { activeNodeId } = useActiveNode();
 
   return (
     <Popover width={340} position="bottom-end" withArrow shadow="md">
@@ -42,20 +46,33 @@ export function ArgumentInfo(props: { option: ArgumentOption }) {
         <Text c="dimmed" size="xs" mt={6}>
           {option.names.join(", ")}
         </Text>
-        {canOpenEngineeringHelp && (
-          <Button
-            component="a"
-            href={argumentHelpHref(option.primaryName)}
-            target="_blank"
-            rel="noreferrer"
-            variant="light"
-            size="xs"
-            mt="xs"
-            leftSection={<ExternalLink size={14} />}
-          >
-            Engineering help
-          </Button>
+        {help && !help.edition && (
+          <Text size="xs" c="dimmed" mt="xs">
+            {help.reason === "disabled"
+              ? "Engineering help is disabled."
+              : `No verified help for this installation (${help.reason}).`}
+          </Text>
         )}
+        {help &&
+          help.reason !== "disabled" &&
+          (option.doc.exists || !help.edition) && (
+            <Button
+              component="a"
+              href={argumentHelpHref(
+                option.doc.primaryName ?? option.primaryName,
+                help,
+                activeNodeId,
+              )}
+              target="_blank"
+              rel="noreferrer"
+              variant="light"
+              size="xs"
+              mt="xs"
+              leftSection={<ExternalLink size={14} />}
+            >
+              {help.edition ? "Engineering help" : "Browse reference"}
+            </Button>
+          )}
       </Popover.Dropdown>
     </Popover>
   );

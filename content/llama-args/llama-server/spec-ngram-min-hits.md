@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--spec-ngram-min-hits"
 title: "--spec-ngram-min-hits"
 summary: "Удаленный legacy-аргумент общего порога hits для ngram speculative decoding. Текущий `llama-server` отклоняет его; используйте variant-specific `--spec-ngram-*-min-hits` с учетом реального поведения каждого варианта."
-category: "Параметры speculative decoding"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--spec-ngram-min-hits"
-allowedValues: []
-env: []
 related:
   - "--spec-ngram-simple-min-hits"
   - "--spec-ngram-map-k-min-hits"

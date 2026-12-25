@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--draft"
 title: "--draft"
 summary: "Legacy-аргумент удален из llama.cpp: передача `--draft`, `--draft-n` или `--draft-max` завершает парсинг ошибкой. Для draft-модели используйте `--spec-draft-n-max`, для ngram-mod - `--spec-ngram-mod-n-max`."
-category: "Параметры speculative decoding"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--draft-n"
-  - "--draft-max"
-allowedValues: []
-env:
-  - "LLAMA_ARG_DRAFT_MAX"
 related:
   - "--spec-draft-n-max"
   - "--spec-ngram-mod-n-max"

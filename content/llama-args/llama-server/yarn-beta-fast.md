@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--yarn-beta-fast"
 title: "--yarn-beta-fast"
 summary: "Задает YaRN low correction dim, также называемый beta. Значение `-1` оставляет параметр из metadata модели."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--yarn-beta-fast"
-allowedValues: []
-env:
-  - "LLAMA_ARG_YARN_BETA_FAST"
 related:
   - "--rope-scaling"
   - "--yarn-beta-slow"

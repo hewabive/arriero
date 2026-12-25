@@ -93,7 +93,7 @@ function rowsToArgs(rows: ArgRow[]) {
 }
 
 function negativeArgumentName(option: ArgumentOption) {
-  return option.names.find(
+  return option.compatibility.binaryNames.find(
     (name) => name.startsWith("--no-") || name.startsWith("-no"),
   );
 }

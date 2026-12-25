@@ -49,7 +49,7 @@
 
 - `summary`: 1-2 практичных предложения, без шаблонных формулировок.
 - `related`: оставляй только реально связанные аргументы.
-- Не ломай `primaryName`, `aliases`, `category`, `valueType`, `valueHint`, `allowedValues`, `env`, если не нашел явную ошибку.
+- Сверяй `primaryName` с `apps/api/src/arguments/llama-registry.json`. Оставляй в статье только `schema`, `primaryName`, `title`, `summary` и `related`. Параметры запуска и оценки памяти хранятся в реестре.
 - Не добавляй `docStatus`, `reviewedHelpHash` и `reviewedLlamaCppCommit`: синхронизация теперь хранится в одном source snapshot.
 
 Текст документа пиши на русском языке. Английские цитаты из `--help` можно оставлять в блоке "Оригинальная справка llama.cpp".

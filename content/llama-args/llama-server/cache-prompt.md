@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--cache-prompt"
 title: "--cache-prompt"
 summary: "Включает reuse KV-cache для общего prefix между запросами в слоте. По умолчанию включено и может быть переопределено в JSON-запросе `cache_prompt`."
-category: "Параметры llama-server"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--cache-prompt"
-  - "--no-cache-prompt"
-allowedValues: []
-env:
-  - "LLAMA_ARG_CACHE_PROMPT"
 related:
   - "--cache-reuse"
   - "--cache-ram"

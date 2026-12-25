@@ -1,8 +1,21 @@
+import { InstanceInstallationsSchema } from "@arriero/core";
 import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { Hono } from "hono";
 
+import { createInstance } from "../instances/repository.js";
+import { ProcessSupervisor } from "../process/supervisor.js";
 import { instanceTestFixture } from "../instances/test-fixtures.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { registerInstanceRoutes } from "./instances.routes.js";
@@ -109,4 +122,67 @@ test("reasoning profile resolves per instance kind and 404s on unknown names", a
     "/api/instances/absent-reasoning/reasoning-profile",
   );
   assert.equal(missing.status, 404);
+});
+
+test("installation endpoint distinguishes an active launch from a replacement at the same path", async (t) => {
+  const app = new Hono();
+  registerInstanceRoutes(app);
+  const dir = mkdtempSync(join(tmpdir(), "arriero-installation-route-"));
+  const manager = new ProcessSupervisor(async (instance) => ({
+    instanceId: instance.name,
+    ok: true,
+    issues: [],
+    checkedAt: new Date().toISOString(),
+  }));
+  t.after(async () => {
+    await manager.shutdownAll(1000);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const path = join(dir, "llama-server");
+  writeFileSync(
+    path,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "version: 10354 (d2f83055d)"; exit 0; fi\n: > "$0.ready"\nexec sleep 30\n',
+    { mode: 0o755 },
+  );
+  const entry = createPathCatalogEntry({
+    kind: "binary",
+    name: "installation-route",
+    path,
+  });
+  const instance = createInstance({
+    kind: "llama-server",
+    name: "selected-identity",
+    binaryPathRefId: entry.id,
+    args: {},
+    env: {},
+    memory: [],
+    rpcWorkers: [],
+  });
+  async function read() {
+    const response = await app.request(
+      `/api/instances/${instance.name}/installation`,
+    );
+    assert.equal(response.status, 200);
+    const { data } = (await response.json()) as { data: unknown };
+    return InstanceInstallationsSchema.parse(data);
+  }
+  assert.equal((await read()).running, null);
+  await manager.start(instance);
+  const ready = path + ".ready";
+  for (let attempt = 0; attempt < 300 && !existsSync(ready); attempt++)
+    await delay(10);
+  assert.ok(existsSync(ready), "Original launcher did not start");
+  assert.equal((await read()).running?.version, "b10354");
+  writeFileSync(
+    path + ".new",
+    '#!/bin/sh\necho "version: 11539 (10a60cf30)"\n',
+    { mode: 0o755 },
+  );
+  renameSync(path + ".new", path);
+  const current = await read();
+  assert.equal(current.selected.version, "b11539");
+  assert.equal(current.running?.version, "b10354");
+  assert.notEqual(current.selected.fingerprint, current.running?.fingerprint);
+  await manager.shutdownAll(1000);
+  assert.equal((await read()).running, null);
 });

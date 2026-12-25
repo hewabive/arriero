@@ -1,4 +1,4 @@
-import type { ArgumentOption } from "@arriero/core";
+import type { ArgumentOption, HelpContext } from "@arriero/core";
 import {
   ActionIcon,
   Badge,
@@ -15,6 +15,7 @@ import { ArgumentValueControl } from "./ArgumentValueControl";
 
 export function ArgumentRow(props: {
   keyLabel: string;
+  help: HelpContext | undefined;
   option: ArgumentOption | null;
   value: string;
   isDefault: boolean;
@@ -83,7 +84,7 @@ export function ArgumentRow(props: {
           size="xs"
         />
       )}
-      {props.option && <ArgumentInfo option={props.option} />}
+      {props.option && <ArgumentInfo option={props.option} help={props.help} />}
     </Group>
   );
 }

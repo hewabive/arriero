@@ -65,12 +65,15 @@ export function InstanceFormArgumentsSection({
             isFetching={fm.argsCatalogQuery.isFetching}
             errorPlaceholder="Unable to read --help from this binary"
             data={fm.visibleKnownArgs.map((option) => {
-              const aliases = option.names.filter(
-                (name) => name !== option.primaryName,
-              );
-              const nameLabel = aliases.length
-                ? `${option.primaryName}, ${aliases.join(", ")}`
-                : option.primaryName;
+              const names = option.compatibility.binaryNames;
+              const nameLabel = [
+                option.compatibility.binaryPrimaryName,
+                ...names.filter(
+                  (name) => name !== option.compatibility.binaryPrimaryName,
+                ),
+              ]
+                .filter(Boolean)
+                .join(", ");
               return {
                 value: option.primaryName,
                 label: `${nameLabel}${option.valueHint ? ` ${option.valueHint}` : ""} · ${option.category}${option.compatibility.presentInBinary ? "" : " · not in binary"}`,
@@ -99,6 +102,12 @@ export function InstanceFormArgumentsSection({
           </ActionIcon>
         </Tooltip>
       </Group>
+      {fm.argsCatalogQuery.data?.data.source.kind === "fallback" && (
+        <Text c="orange" size="xs">
+          Could not read this installation’s help. The suggested arguments are
+          unverified.
+        </Text>
+      )}
       {fm.argsCatalogQuery.isError && (
         <Text c="red" size="xs">
           {(fm.argsCatalogQuery.error as Error).message}
@@ -106,6 +115,7 @@ export function InstanceFormArgumentsSection({
       )}
       {fm.defaultOverlay.map((option) => (
         <ArgumentRow
+          help={fm.argsCatalogQuery.data?.data.engineeringHelp}
           key={`default:${option.primaryName}`}
           keyLabel={option.primaryName}
           option={option}
@@ -135,6 +145,7 @@ export function InstanceFormArgumentsSection({
         if (option && !fm.showRawArgs) {
           return (
             <ArgumentRow
+              help={fm.argsCatalogQuery.data?.data.engineeringHelp}
               key={row.id}
               keyLabel={option.primaryName}
               option={option}

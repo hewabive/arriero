@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--no-host"
 title: "--no-host"
 summary: "Запрещает добавлять host buffer type от GPU-устройств в CPU fallback list. Это низкоуровневый флаг загрузки весов, полезный только для тонкой настройки buffer types."
-category: "Общие параметры"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--no-host"
-allowedValues: []
-env:
-  - "LLAMA_ARG_NO_HOST"
 related:
   - "--device"
   - "--gpu-layers"

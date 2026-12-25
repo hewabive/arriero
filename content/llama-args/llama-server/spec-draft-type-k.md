@@ -3,26 +3,6 @@ schema: 1
 primaryName: "--spec-draft-type-k"
 title: "--spec-draft-type-k"
 summary: "Задает тип данных K-части KV-cache для draft-модели или MTP draft-контекста. Квантованные типы уменьшают память draft-контекста, но могут менять скорость и acceptance."
-category: "Общие параметры"
-valueType: "enum"
-estimation: "normal"
-valueHint: "TYPE"
-aliases:
-  - "--spec-draft-type-k"
-  - "-ctkd"
-  - "--cache-type-k-draft"
-allowedValues:
-  - "f32"
-  - "f16"
-  - "bf16"
-  - "q8_0"
-  - "q4_0"
-  - "q4_1"
-  - "iq4_nl"
-  - "q5_0"
-  - "q5_1"
-env:
-  - "LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_K"
 related:
   - "--cache-type-k"
   - "--spec-draft-type-v"

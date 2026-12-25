@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--prefill-assistant"
 title: "--prefill-assistant"
 summary: "Разрешает использовать последний assistant message как prefill продолжения ответа. `--no-prefill-assistant` заставляет считать последний assistant message обычным завершенным сообщением."
-category: "Параметры llama-server"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--prefill-assistant"
-  - "--no-prefill-assistant"
-allowedValues: []
-env:
-  - "LLAMA_ARG_PREFILL_ASSISTANT"
 related:
   - "--chat-template"
   - "--jinja"

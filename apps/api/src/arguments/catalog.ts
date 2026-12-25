@@ -3,7 +3,6 @@ import type {
   ArgumentCatalog,
   ArgumentOption,
 } from "@arriero/core";
-import { ArgumentCatalogSchema } from "@arriero/core";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -13,11 +12,11 @@ import {
   saveArgumentCatalog,
   type CachedArgumentCatalog,
 } from "./repository.js";
-import { argumentDocsDirectory, withArgumentDocIndex } from "./docs.js";
+import { withArgumentDocIndex } from "./docs.js";
 import {
   defaultArgumentControl,
   loadArgumentRegistry,
-  registryNameMap,
+  registryEntryForName,
 } from "./registry.js";
 import {
   binaryStat,
@@ -28,7 +27,10 @@ import {
   readArgumentCatalogSidecar,
   writeArgumentCatalogSidecar,
 } from "./sidecar.js";
-import { parseLlamaArgumentOptions } from "./help-parser.js";
+import {
+  parseLlamaArgumentOptions,
+  parseLlamaHelpTable,
+} from "./help-parser.js";
 import { parseVllmArgumentOptions } from "./vllm-help-parser.js";
 import { parseSglangArgumentOptions } from "./sglang-help-parser.js";
 import {
@@ -121,6 +123,8 @@ function catalogMatchesBinary(
 ) {
   const primaryNames = cached.options.map((option) => option.primaryName);
   return (
+    stat.runtimeFingerprint !== null &&
+    cached.runtimeFingerprint === stat.runtimeFingerprint &&
     cached.binarySize === stat.binarySize &&
     cached.binaryMtimeMs === stat.binaryMtimeMs &&
     new Set(primaryNames).size === primaryNames.length
@@ -157,13 +161,6 @@ export function getCurrentCachedCatalog(
 function applyArgumentHelp(options: ArgumentOption[]) {
   return options.map((option) => {
     const category = categoryNameRu(option.category);
-    if (option.helpRuSource === "registry") {
-      return {
-        ...option,
-        category,
-      };
-    }
-
     const builtinHelp = helpRuOverlay[option.primaryName];
     if (builtinHelp) {
       return {
@@ -187,21 +184,13 @@ function mergeWithArgumentRegistry(
   binaryOptions: ArgumentOption[],
   registry: ReturnType<typeof loadArgumentRegistry>,
 ): ArgumentOption[] {
-  const registryByName = registryNameMap(registry);
-  const matchedRegistrySlugs = new Set<string>();
+  const matchedRegistryNames = new Set<string>();
   const merged: ArgumentOption[] = [];
 
   for (const binaryOption of binaryOptions) {
-    const registryEntry =
-      binaryOption.names
-        .map(
-          (name) =>
-            registryByName.get(name) ??
-            registryByName.get(name.replace(/^-+/, "")),
-        )
-        .find(Boolean) ??
-      registryByName.get(binaryOption.primaryName) ??
-      null;
+    const registryEntry = binaryOption.names
+      .map(registryEntryForName)
+      .find(Boolean);
 
     if (!registryEntry) {
       merged.push({
@@ -221,20 +210,31 @@ function mergeWithArgumentRegistry(
       continue;
     }
 
-    matchedRegistrySlugs.add(registryEntry.slug);
+    matchedRegistryNames.add(registryEntry.option.primaryName);
     const registryOption = registryEntry.option;
+    const allowedValues = binaryOption.allowedValues;
+    const unknownChoices =
+      !allowedValues.length &&
+      (registryOption.valueType === "enum" ||
+        (registryOption.valueType === "boolean" &&
+          binaryOption.valueHint !== null));
+    const valueType = unknownChoices ? "string" : registryOption.valueType;
+    const control = unknownChoices
+      ? defaultArgumentControl({
+          primaryName: registryOption.primaryName,
+          valueType,
+          allowedValues,
+        })
+      : registryOption.control;
     merged.push({
       ...binaryOption,
       primaryName: registryOption.primaryName,
-      names: registryOption.names,
       category: registryOption.category,
-      valueHint: registryOption.valueHint,
-      valueType: registryOption.valueType,
-      env: registryOption.env,
-      allowedValues: registryOption.allowedValues,
-      helpRu: registryOption.helpRu,
-      helpRuSource: registryOption.helpRuSource,
-      control: registryOption.control,
+      valueType,
+      control: {
+        ...control,
+        presetSupport: registryOption.control.presetSupport,
+      },
       compatibility: {
         metadataSource: "registry",
         presentInBinary: true,
@@ -246,7 +246,7 @@ function mergeWithArgumentRegistry(
   }
 
   for (const registryEntry of registry) {
-    if (matchedRegistrySlugs.has(registryEntry.slug)) {
+    if (matchedRegistryNames.has(registryEntry.option.primaryName)) {
       continue;
     }
     merged.push(registryEntry.option);
@@ -259,77 +259,41 @@ function mergeWithArgumentRegistry(
   );
 }
 
-function withArgumentDocsAndCompatibility(options: ArgumentOption[]) {
-  return withArgumentDocIndex(options);
-}
-
-function referenceCatalogHash(options: ArgumentOption[]) {
-  return createHash("sha256")
-    .update(
-      JSON.stringify(
-        options.map((option) => ({
-          primaryName: option.primaryName,
-          names: option.names,
-          category: option.category,
-          valueHint: option.valueHint,
-          valueType: option.valueType,
-          env: option.env,
-          allowedValues: option.allowedValues,
-          defaultValue: option.defaultValue,
-          help: option.help,
-          helpRu: option.helpRu,
-          control: option.control,
-        })),
-      ),
-    )
-    .digest("hex");
-}
-
-export function getLlamaArgumentReferenceCatalog(): ArgumentCatalog {
-  const options = withArgumentDocsAndCompatibility(
-    applyArgumentHelp(loadArgumentRegistry().map((entry) => entry.option)),
+export function llamaReferenceOptions(snapshot?: string) {
+  const registry = loadArgumentRegistry();
+  if (snapshot === undefined)
+    return applyArgumentHelp(registry.map((entry) => entry.option));
+  const presetKeys = registry.filter(
+    (entry) => !entry.option.primaryName.startsWith("-"),
   );
-  const generatedAt = nowIso();
-
-  return ArgumentCatalogSchema.parse({
-    binaryPath: argumentDocsDirectory,
-    generatedAt,
-    source: {
-      kind: "help",
-      command: ["arriero", "argument-registry"],
-      hash: referenceCatalogHash(options),
-      binarySize: 0,
-      binaryModifiedAt: generatedAt,
-    },
-    cache: {
-      hit: true,
-      refreshed: false,
-      stale: false,
-    },
-    options,
-  });
+  const options = mergeWithArgumentRegistry(
+    parseLlamaHelpTable(snapshot),
+    presetKeys,
+  );
+  return applyArgumentHelp(
+    options.map((option) =>
+      option.primaryName.startsWith("-")
+        ? {
+            ...option,
+            compatibility: {
+              metadataSource: "registry" as const,
+              presentInBinary: false,
+              binaryPrimaryName: null,
+              binaryNames: [],
+            },
+          }
+        : option,
+    ),
+  );
 }
 
 type MemoizedMergedCatalog = {
-  binarySize: number;
-  binaryMtimeMs: string;
+  runtimeFingerprint: string | null;
   parserId: ArgumentCatalogHelpParserId;
-  registry: ReturnType<typeof loadArgumentRegistry> | null;
   catalog: Omit<ArgumentCatalog, "cache">;
 };
 
 const mergedCatalogMemo = new Map<string, MemoizedMergedCatalog>();
-
-function sameRegistryEntries(
-  left: ReturnType<typeof loadArgumentRegistry>,
-  right: ReturnType<typeof loadArgumentRegistry>,
-) {
-  return (
-    left === right ||
-    (left.length === right.length &&
-      left.every((entry, index) => entry === right[index]))
-  );
-}
 
 function memoizedMergedCatalog(
   binaryPath: string,
@@ -339,11 +303,9 @@ function memoizedMergedCatalog(
   const memo = mergedCatalogMemo.get(binaryPath);
   if (
     !memo ||
-    memo.binarySize !== stat.binarySize ||
-    memo.binaryMtimeMs !== stat.binaryMtimeMs ||
-    memo.parserId !== parserId ||
-    (memo.registry !== null &&
-      !sameRegistryEntries(memo.registry, loadArgumentRegistry()))
+    stat.runtimeFingerprint === null ||
+    memo.runtimeFingerprint !== stat.runtimeFingerprint ||
+    memo.parserId !== parserId
   ) {
     return null;
   }
@@ -370,7 +332,7 @@ function toCatalog(input: {
     binaryPath: input.binaryPath,
     generatedAt: input.cached.generatedAt,
     source: {
-      kind: "help",
+      kind: input.cached.helpHash.startsWith("fallback:") ? "fallback" : "help",
       command: input.cached.helpHash.startsWith("fallback:")
         ? [
             "arriero",
@@ -386,10 +348,8 @@ function toCatalog(input: {
     options,
   };
   mergedCatalogMemo.set(input.binaryPath, {
-    binarySize: input.cached.binarySize,
-    binaryMtimeMs: input.cached.binaryMtimeMs,
+    runtimeFingerprint: input.cached.runtimeFingerprint ?? null,
     parserId: input.parserId,
-    registry,
     catalog,
   });
   return { ...catalog, cache: input.cache };
@@ -435,7 +395,14 @@ async function generateCatalogAsync(
     helpHash = fallback.helpHash;
     options = fallback.options;
   }
+  if (
+    binaryStat(binaryPath, parserId).runtimeFingerprint !==
+    stat.runtimeFingerprint
+  ) {
+    throw new Error("engine installation changed during help inspection");
+  }
   const saved = saveArgumentCatalog({
+    runtimeFingerprint: stat.runtimeFingerprint,
     binaryPath,
     binarySize: stat.binarySize,
     binaryMtimeMs: stat.binaryMtimeMs,
@@ -451,30 +418,39 @@ async function generateCatalogAsync(
 
 const catalogsInFlight = new Map<string, Promise<ArgumentCatalog>>();
 
-export function getArgumentCatalogAsync(
+export async function getArgumentCatalogAsync(
   binaryPathInput?: string,
   input?: {
     refresh?: boolean;
     parserId?: ArgumentCatalogHelpParserId;
-    docs?: boolean;
+    docs?: boolean | { directory: string };
   },
 ): Promise<ArgumentCatalog> {
   const binaryPath = resolve(binaryPathInput || defaultBinaryPath());
   const parserId = input?.parserId ?? "llama-help";
   const refresh = input?.refresh ?? false;
-  const docs = input?.docs ?? true;
-  const key = `${binaryPath}|${parserId}|${refresh ? "refresh" : "cached"}`;
+  const docs = input?.docs ?? false;
+  if (!existsSync(binaryPath)) {
+    throw new Error(`engine binary not found: ${binaryPath}`);
+  }
+  const stat = binaryStat(binaryPath, parserId);
+  const key = `${binaryPath}|${parserId}|${stat.runtimeFingerprint}|${refresh ? "refresh" : "cached"}`;
   let loading = catalogsInFlight.get(key);
   if (!loading) {
-    loading = loadArgumentCatalog(binaryPath, parserId, refresh).finally(() => {
-      catalogsInFlight.delete(key);
-    });
+    loading = loadArgumentCatalog(binaryPath, parserId, refresh, stat).finally(
+      () => {
+        catalogsInFlight.delete(key);
+      },
+    );
     catalogsInFlight.set(key, loading);
   }
   return docs && parserId === "llama-help"
     ? loading.then((catalog) => ({
         ...catalog,
-        options: withArgumentDocsAndCompatibility(catalog.options),
+        options: withArgumentDocIndex(
+          catalog.options,
+          typeof docs === "object" ? docs.directory : undefined,
+        ),
       }))
     : loading;
 }
@@ -483,11 +459,8 @@ async function loadArgumentCatalog(
   binaryPath: string,
   parserId: ArgumentCatalogHelpParserId,
   refresh: boolean,
+  stat: ReturnType<typeof binaryStat>,
 ): Promise<ArgumentCatalog> {
-  if (!existsSync(binaryPath)) {
-    throw new Error(`engine binary not found: ${binaryPath}`);
-  }
-  const stat = binaryStat(binaryPath);
   if (!refresh) {
     const memoized = memoizedMergedCatalog(binaryPath, stat, parserId);
     if (memoized) {

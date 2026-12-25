@@ -9,6 +9,7 @@ import {
 import { mkdirSync } from "node:fs";
 import { EventEmitter } from "node:events";
 
+import { identifyInstallation } from "../engine-installation/identity.js";
 import { config } from "../config.js";
 import {
   instanceCgroupDir,
@@ -163,6 +164,10 @@ export class ProcessSupervisor extends EventEmitter {
     this.assertRpcWorkersRunning(instance);
 
     const snapshot = buildLaunchSnapshot(instance);
+    snapshot.installation = await identifyInstallation(
+      instance.kind,
+      instance.binaryPath,
+    );
     const slotSavePath = managedSlotSavePath(instance);
     if (slotSavePath) {
       mkdirSync(slotSavePath, { recursive: true });

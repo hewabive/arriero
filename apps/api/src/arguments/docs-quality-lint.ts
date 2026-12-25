@@ -10,7 +10,7 @@ import {
   argumentDocSlug,
   parseArgumentDocFile,
 } from "./docs.js";
-import { LlamaArgumentEstimationSchema } from "./estimation.js";
+import { registryEntryForName } from "./registry.js";
 import { shorten } from "./help-source.js";
 
 export type DocQualityIssue = {
@@ -44,26 +44,8 @@ const requiredFrontmatter = [
   "primaryName",
   "title",
   "summary",
-  "category",
-  "valueType",
-  "estimation",
-  "aliases",
   "related",
 ];
-
-const obsoleteFrontmatter = [
-  "docStatus",
-  "reviewedHelpHash",
-  "reviewedLlamaCppCommit",
-];
-
-const validPresetSupport = new Set([
-  "supported",
-  "unsupported",
-  "preset-only",
-  "model-managed",
-  "router-managed",
-]);
 
 const engineRequiredFrontmatter = [
   "schema",
@@ -118,35 +100,34 @@ export function lintLlamaArgumentDoc(path: string): DocQualityIssue[] {
   }
 
   const summary = stringValue(parsed.frontmatter.summary);
-  const presetSupport = stringValue(parsed.frontmatter.presetSupport);
-
-  for (const key of obsoleteFrontmatter) {
-    if (key in parsed.frontmatter) {
+  const primaryName = stringValue(parsed.frontmatter.primaryName);
+  for (const key of Object.keys(parsed.frontmatter)) {
+    if (!requiredFrontmatter.includes(key)) {
       issues.push({
         path,
         severity: "error",
-        message: `obsolete frontmatter field: ${key}`,
+        message: `unexpected frontmatter field: ${key}`,
       });
     }
   }
-
-  if (presetSupport && !validPresetSupport.has(presetSupport)) {
-    issues.push({
-      path,
-      severity: "error",
-      message: `invalid presetSupport: ${presetSupport}`,
-    });
-  }
-
-  const estimation = stringValue(parsed.frontmatter.estimation);
   if (
-    estimation &&
-    !LlamaArgumentEstimationSchema.safeParse(estimation).success
+    registryEntryForName(primaryName)?.option.primaryName !== primaryName ||
+    basename(path) !== `${argumentDocSlug(primaryName)}.md`
   ) {
     issues.push({
       path,
       severity: "error",
-      message: `invalid estimation: ${estimation}`,
+      message: `expected canonical registry name and matching filename: ${primaryName}`,
+    });
+  }
+  if (
+    parsed.frontmatter.schema !== 1 ||
+    !Array.isArray(parsed.frontmatter.related)
+  ) {
+    issues.push({
+      path,
+      severity: "error",
+      message: "expected schema 1 and a related array",
     });
   }
 

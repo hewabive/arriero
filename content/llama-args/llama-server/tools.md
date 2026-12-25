@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--tools"
 title: "--tools"
 summary: "Включает экспериментальные server tools для Web UI/agents на endpoint `/tools`. Опасно в недоверенных окружениях, особенно с write и shell tools."
-category: "Параметры llama-server"
-valueType: "list"
-estimation: "normal"
-valueHint: "TOOL1,TOOL2,..."
-aliases:
-  - "--tools"
-allowedValues: []
-env:
-  - "LLAMA_ARG_TOOLS"
 related:
   - "--api-key"
   - "--cors-origins"

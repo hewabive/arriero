@@ -3,18 +3,6 @@ schema: 1
 primaryName: "--spec-draft-n-cpu-moe"
 title: "--spec-draft-n-cpu-moe"
 summary: "Оставляет MoE expert tensor первых N слоев draft-модели на CPU. Полезно для частичной экономии VRAM без полного CPU-размещения всех experts."
-category: "Параметры speculative decoding"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--spec-draft-n-cpu-moe"
-  - "--spec-draft-ncmoe"
-  - "-ncmoed"
-  - "--n-cpu-moe-draft"
-allowedValues: []
-env:
-  - "LLAMA_ARG_SPEC_DRAFT_N_CPU_MOE"
 related:
   - "--n-cpu-moe"
   - "--spec-draft-cpu-moe"

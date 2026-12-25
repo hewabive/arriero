@@ -7,6 +7,7 @@ import {
   Select,
   Stack,
   Switch,
+  Text,
   TextInput,
 } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,14 +125,36 @@ export function ArgumentsView() {
 
   return (
     <Stack gap="md" className="args-view">
-      <EngineSwitcher engineId={engineId} onChange={setSubpath} />
-      {fm.argsCatalogQuery.isError && (
+      <Group gap="sm">
+        <EngineSwitcher engineId={engineId} onChange={setSubpath} />
+        {fm.engineeringHelp?.edition && (
+          <Group gap="xs">
+            <Badge variant="outline">
+              {fm.engineeringHelp.provider} ·{" "}
+              {fm.engineeringHelp.version ?? "snapshot"} · revision{" "}
+              {fm.engineeringHelp.revision}
+            </Badge>
+            {fm.engineeringHelp.reason === "exact" ||
+            fm.engineeringHelp.reason === "compatible" ? (
+              <Badge color="teal">{fm.engineeringHelp.reason} match</Badge>
+            ) : (
+              <Text size="sm" c="yellow">
+                {fm.engineeringHelp.reason === "incompatible"
+                  ? "Reference only. This edition does not match the selected installation."
+                  : "Reference only. Compatibility with your installation is unverified."}
+              </Text>
+            )}
+          </Group>
+        )}
+      </Group>
+      {fm.routeError && <Alert color="orange">{fm.routeError}</Alert>}
+      {!fm.routeError && fm.argsCatalogQuery.isError && (
         <Alert color="red" icon={<AlertTriangle size={18} />} variant="light">
           {(fm.argsCatalogQuery.error as Error).message}
         </Alert>
       )}
 
-      {fm.argsCatalog && !engineId && (
+      {fm.argsCatalog && fm.standalone && !engineId && (
         <SourceSyncPanel
           report={fm.docsSyncQuery.data?.data}
           error={
@@ -140,7 +163,7 @@ export function ArgumentsView() {
         />
       )}
 
-      {engineId && (
+      {engineId && fm.standalone && !fm.routeError && (
         <EngineReferenceSummary key={engineId} engineId={engineId} />
       )}
 

@@ -2,32 +2,58 @@ import {
   ArgumentDefaultsSchema,
   engineDescriptor,
   InstanceKindSchema,
+  HelpSelectionChangeSchema,
+  HelpComponentSchema,
+  HelpTargetSchema,
+  HelpEditionIdSchema,
 } from "@arriero/core";
-import type { Hono } from "hono";
+import type { Hono, Context } from "hono";
 
-import {
-  getArgumentCatalogAsync,
-  getLlamaArgumentReferenceCatalog,
-} from "../arguments/catalog.js";
+import { getArgumentCatalogAsync } from "../arguments/catalog.js";
 import {
   getArgumentDefaults,
   saveArgumentDefaults,
 } from "../arguments/defaults-repository.js";
 import { generatedHelpChangedLines } from "../arguments/docs-source.js";
 import { getLlamaArgumentDocsSyncReport } from "../arguments/docs-sync.js";
-import {
-  engineArgumentReferenceSummaries,
-  getEngineArgumentReferenceCatalog,
-  readEngineArgumentDoc,
-} from "../arguments/engine-reference.js";
+import { engineArgumentReferenceSummaries } from "../arguments/engine-reference.js";
 import {
   getEngineHelpSourceAdapter,
   listEngineHelpSourceAdapters,
 } from "../arguments/help-source-adapters.js";
-import { readArgumentEngineeringDoc } from "../arguments/docs.js";
+import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
 import { parseJsonBody } from "./validation.js";
 
-export function registerArgumentRoutes(app: Hono) {
+function helpError(c: Context, error: unknown) {
+  return c.json(
+    { error: (error as Error).message },
+    error instanceof StaleHelpError ? 410 : 400,
+  );
+}
+
+function helpRequest(c: Context) {
+  const query = c.req.query();
+  const component = HelpComponentSchema.parse(
+    c.req.param("engineId") ?? "llama.cpp",
+  );
+  const edition =
+    query.edition === undefined
+      ? null
+      : HelpEditionIdSchema.parse(query.edition);
+  const target =
+    query.refId === undefined &&
+    query.kind === undefined &&
+    query.fingerprint === undefined
+      ? null
+      : HelpTargetSchema.parse({
+          kind: query.kind,
+          refId: query.refId,
+          fingerprint: query.fingerprint,
+        });
+  return { component, edition, target };
+}
+
+export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
   app.get("/api/llama-args", async (c) => {
     const kindParsed = InstanceKindSchema.safeParse(
       c.req.query("kind") ?? "llama-server",
@@ -40,51 +66,66 @@ export function registerArgumentRoutes(app: Hono) {
     }
     const parserId = engineDescriptor(kindParsed.data).preflight
       .argumentCatalogParser;
-    if (parserId === "none") {
+    if (parserId === "none" || kindParsed.data === "rpc-worker") {
       return c.json(
         { error: `no argument catalog for instance kind ${kindParsed.data}` },
         400,
       );
     }
     try {
+      const catalog = await getArgumentCatalogAsync(c.req.query("binaryPath"), {
+        refresh: c.req.query("refresh") === "true",
+        parserId,
+        docs: false,
+      });
       return c.json({
-        data: await getArgumentCatalogAsync(c.req.query("binaryPath"), {
-          refresh: c.req.query("refresh") === "true",
-          parserId,
-        }),
+        data: await help.forInstallation(
+          catalog,
+          kindParsed.data,
+          c.req.query("refId"),
+        ),
       });
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      return helpError(c, error);
     }
   });
 
-  app.get("/api/llama-args/reference", (c) => {
+  app.put("/api/engine-args/selection", async (c) => {
+    const change = await parseJsonBody(c, HelpSelectionChangeSchema);
     try {
-      return c.json({
-        data: getLlamaArgumentReferenceCatalog(),
-      });
+      return c.json({ data: await help.change(change) });
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      return helpError(c, error);
     }
   });
 
-  app.get("/api/llama-args/docs/:primaryName", (c) => {
+  async function reference(c: Context) {
     try {
-      const catalog = getLlamaArgumentReferenceCatalog();
-      const primaryName = decodeURIComponent(c.req.param("primaryName"));
-      const option =
-        catalog.options.find((item) => item.primaryName === primaryName) ??
-        null;
+      const { component, edition, target } = helpRequest(c);
+      return c.json({ data: await help.reference(component, edition, target) });
+    } catch (error) {
+      return helpError(c, error);
+    }
+  }
+
+  function article(c: Context) {
+    try {
+      const { component, edition, target } = helpRequest(c);
       return c.json({
-        data: readArgumentEngineeringDoc({
-          primaryName,
-          option,
-        }),
+        data: help.article(
+          component,
+          edition,
+          target,
+          c.req.param("primaryName")!,
+        ),
       });
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      return helpError(c, error);
     }
-  });
+  }
+
+  app.get("/api/llama-args/reference", reference);
+  app.get("/api/llama-args/docs/:primaryName", article);
 
   app.get("/api/llama-args/docs-sync", async (c) => {
     try {
@@ -140,28 +181,8 @@ export function registerArgumentRoutes(app: Hono) {
     return c.json({ data: engineArgumentReferenceSummaries() });
   });
 
-  app.get("/api/engine-args/:engineId/reference", (c) => {
-    try {
-      return c.json({
-        data: getEngineArgumentReferenceCatalog(c.req.param("engineId")),
-      });
-    } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
-    }
-  });
-
-  app.get("/api/engine-args/:engineId/docs/:primaryName", (c) => {
-    try {
-      return c.json({
-        data: readEngineArgumentDoc(
-          c.req.param("engineId"),
-          decodeURIComponent(c.req.param("primaryName")),
-        ),
-      });
-    } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
-    }
-  });
+  app.get("/api/engine-args/:engineId/reference", reference);
+  app.get("/api/engine-args/:engineId/docs/:primaryName", article);
 
   app.get("/api/llama-args/defaults", (c) => {
     return c.json({ data: getArgumentDefaults() });

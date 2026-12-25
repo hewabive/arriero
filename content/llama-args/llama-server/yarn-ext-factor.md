@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--yarn-ext-factor"
 title: "--yarn-ext-factor"
 summary: "Настраивает YaRN extrapolation mix factor. Значение по умолчанию `-1` означает auto: для `--rope-scaling yarn` llama.cpp использует `1.0`, для остальных режимов `0.0`."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--yarn-ext-factor"
-allowedValues: []
-env:
-  - "LLAMA_ARG_YARN_EXT_FACTOR"
 related:
   - "--rope-scaling"
   - "--rope-scale"

@@ -101,13 +101,18 @@ matters: kept until the refetch lands, the old node's data would stay on screen 
 the new node is unreachable (the node proxy answers 502) while actions already go to the new node.
 The refetch waits for the commit because `resetQueries` would refetch the outgoing view's queries
 with their old parameters — the previous node's selected instance — against the new node. Query keys
-therefore do not embed the node id — a new node-scoped query behaves correctly on switch with no
+normally omit the node id — a new node-scoped query behaves correctly on switch with no
 extra work, at the cost that two nodes' data never coexist in the cache. A query whose fetch does
 not follow the active node — `selfRequest` or `requestOn` — is built with
 `NodeContext.tsx:selfQueryOptions`, which sets the `self` tag (typed by the `Register` augmentation
 beside it): an untagged `auth-state` would lose its data on every switch, flip `canUseAdmin` and
 unmount the admin UI. `NodesView.tsx`'s update-job and restart polling addresses an explicitly
 chosen peer regardless of the active node, keys by that `nodeId` and is built the same way.
+
+The [engineering help reader](ENGINE_HELP_EDITIONS.md) also includes the node ID in its catalog
+and article query keys. Deep links carry the originating node, target fingerprint and edition.
+The view blocks a link on another node even if the launcher paths are identical. Article reads
+use the edition returned by the reference catalog, including when browsing from a legacy link.
 
 View state is reset too: `App.tsx` renders the node-scoped views inside a fragment keyed by the
 active node id, so a switch remounts them and drops their drafts, selections, stream buffers and the

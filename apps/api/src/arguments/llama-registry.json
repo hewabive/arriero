@@ -1,0 +1,2123 @@
+[
+  {
+    "primaryName": "--adaptive-decay",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--adaptive-target",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--agent",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-ag", "-no-ag", "--no-agent"],
+    "env": ["LLAMA_ARG_AGENT"]
+  },
+  {
+    "primaryName": "--alias",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "STRING",
+    "aliases": ["-a"],
+    "env": ["LLAMA_ARG_ALIAS"]
+  },
+  {
+    "primaryName": "--api-key-file",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "env": ["LLAMA_ARG_API_KEY_FILE"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--api-key",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "KEY",
+    "env": ["LLAMA_API_KEY"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--api-prefix",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "PREFIX",
+    "env": ["LLAMA_ARG_API_PREFIX"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--backend-sampling",
+    "category": "Параметры сэмплинга",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["-bs"],
+    "env": ["LLAMA_ARG_BACKEND_SAMPLING"]
+  },
+  {
+    "primaryName": "--batch-size",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-b"],
+    "env": ["LLAMA_ARG_BATCH"]
+  },
+  {
+    "primaryName": "--cache-idle-slots",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-cache-idle-slots"],
+    "env": ["LLAMA_ARG_CACHE_IDLE_SLOTS"]
+  },
+  {
+    "primaryName": "--cache-list",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "exits",
+    "aliases": ["-cl"]
+  },
+  {
+    "primaryName": "--cache-prompt",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-cache-prompt"],
+    "env": ["LLAMA_ARG_CACHE_PROMPT"]
+  },
+  {
+    "primaryName": "--cache-ram",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-cram"],
+    "env": ["LLAMA_ARG_CACHE_RAM"]
+  },
+  {
+    "primaryName": "--cache-reuse",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_CACHE_REUSE"]
+  },
+  {
+    "primaryName": "--cache-type-k",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "TYPE",
+    "aliases": ["-ctk"],
+    "allowedValues": [
+      "f32",
+      "f16",
+      "bf16",
+      "q8_0",
+      "q4_0",
+      "q4_1",
+      "iq4_nl",
+      "q5_0",
+      "q5_1"
+    ],
+    "env": ["LLAMA_ARG_CACHE_TYPE_K"]
+  },
+  {
+    "primaryName": "--cache-type-v",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "TYPE",
+    "aliases": ["-ctv"],
+    "allowedValues": [
+      "f32",
+      "f16",
+      "bf16",
+      "q8_0",
+      "q4_0",
+      "q4_1",
+      "iq4_nl",
+      "q5_0",
+      "q5_1"
+    ],
+    "env": ["LLAMA_ARG_CACHE_TYPE_V"]
+  },
+  {
+    "primaryName": "--chat-template-file",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "JINJA_TEMPLATE_FILE",
+    "env": ["LLAMA_ARG_CHAT_TEMPLATE_FILE"]
+  },
+  {
+    "primaryName": "--chat-template-kwargs",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "STRING",
+    "env": ["LLAMA_ARG_CHAT_TEMPLATE_KWARGS"]
+  },
+  {
+    "primaryName": "--chat-template",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "JINJA_TEMPLATE",
+    "env": ["LLAMA_ARG_CHAT_TEMPLATE"]
+  },
+  {
+    "primaryName": "--check-tensors",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--checkpoint-min-step",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-cms"],
+    "env": ["LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT"]
+  },
+  {
+    "primaryName": "--completion-bash",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "exits"
+  },
+  {
+    "primaryName": "--cont-batching",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-cb", "-nocb", "--no-cont-batching"],
+    "env": ["LLAMA_ARG_CONT_BATCHING"]
+  },
+  {
+    "primaryName": "--context-shift",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-context-shift"],
+    "env": ["LLAMA_ARG_CONTEXT_SHIFT"]
+  },
+  {
+    "primaryName": "--control-vector-layer-range",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "START END"
+  },
+  {
+    "primaryName": "--control-vector-scaled",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "FNAME:SCALE,..."
+  },
+  {
+    "primaryName": "--control-vector",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "FNAME"
+  },
+  {
+    "primaryName": "--cors-credentials",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-cors-credentials"],
+    "env": ["LLAMA_ARG_CORS_CREDENTIALS"]
+  },
+  {
+    "primaryName": "--cors-headers",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "HEADERS",
+    "env": ["LLAMA_ARG_CORS_HEADERS"]
+  },
+  {
+    "primaryName": "--cors-methods",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "METHODS",
+    "env": ["LLAMA_ARG_CORS_METHODS"]
+  },
+  {
+    "primaryName": "--cors-origins",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "ORIGINS",
+    "env": ["LLAMA_ARG_CORS_ORIGINS"]
+  },
+  {
+    "primaryName": "--cpu-mask-batch",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "M",
+    "aliases": ["-Cb"]
+  },
+  {
+    "primaryName": "--cpu-mask",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "M",
+    "aliases": ["-C"]
+  },
+  {
+    "primaryName": "--cpu-moe",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["-cmoe"],
+    "env": ["LLAMA_ARG_CPU_MOE"]
+  },
+  {
+    "primaryName": "--cpu-range-batch",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "lo-hi",
+    "aliases": ["-Crb"]
+  },
+  {
+    "primaryName": "--cpu-range",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "lo-hi",
+    "aliases": ["-Cr"]
+  },
+  {
+    "primaryName": "--cpu-strict-batch",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>"
+  },
+  {
+    "primaryName": "--cpu-strict",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>"
+  },
+  {
+    "primaryName": "--ctx-checkpoints",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ctxcp", "--swa-checkpoints"],
+    "env": ["LLAMA_ARG_CTX_CHECKPOINTS"]
+  },
+  {
+    "primaryName": "--ctx-size",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-c"],
+    "env": ["LLAMA_ARG_CTX_SIZE"],
+    "presetSupport": "supported"
+  },
+  {
+    "primaryName": "--defrag-thold",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-dt"],
+    "env": ["LLAMA_ARG_DEFRAG_THOLD"]
+  },
+  {
+    "primaryName": "--device",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "<dev1,dev2,..>",
+    "aliases": ["-dev"],
+    "env": ["LLAMA_ARG_DEVICE"]
+  },
+  {
+    "primaryName": "--docker-repo",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "remote-selector",
+    "valueHint": "[<repo>/]<model>[:quant]",
+    "aliases": ["-dr"],
+    "env": ["LLAMA_ARG_DOCKER_REPO"]
+  },
+  {
+    "primaryName": "--draft-min",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--draft-n-min"],
+    "env": ["LLAMA_ARG_DRAFT_MIN"]
+  },
+  {
+    "primaryName": "--draft",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--draft-n", "--draft-max"],
+    "env": ["LLAMA_ARG_DRAFT_MAX"]
+  },
+  {
+    "primaryName": "--dry-allowed-length",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--dry-base",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--dry-multiplier",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--dry-penalty-last-n",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--dry-sequence-breaker",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "STRING"
+  },
+  {
+    "primaryName": "--dynatemp-exp",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--dynatemp-range",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--embd-gemma-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--embd-normalize",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--embedding",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["--embeddings"],
+    "env": ["LLAMA_ARG_EMBEDDINGS"]
+  },
+  {
+    "primaryName": "--escape",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-e", "--no-escape"]
+  },
+  {
+    "primaryName": "--fim-qwen-1.5b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fim-qwen-14b-spec",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fim-qwen-30b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fim-qwen-3b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fim-qwen-7b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fim-qwen-7b-spec",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--fit-ctx",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-fitc"],
+    "env": ["LLAMA_ARG_FIT_CTX"]
+  },
+  {
+    "primaryName": "--fit-target",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "MiB0,MiB1,MiB2,...",
+    "aliases": ["-fitt"],
+    "env": ["LLAMA_ARG_FIT_TARGET"]
+  },
+  {
+    "primaryName": "--fit",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "[on|off]",
+    "aliases": ["-fit"],
+    "allowedValues": ["on", "off"],
+    "env": ["LLAMA_ARG_FIT"]
+  },
+  {
+    "primaryName": "--flash-attn",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "[on|off|auto]",
+    "aliases": ["-fa"],
+    "allowedValues": ["on", "off", "auto"],
+    "env": ["LLAMA_ARG_FLASH_ATTN"]
+  },
+  {
+    "primaryName": "--frequency-penalty",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_FREQUENCY_PENALTY"]
+  },
+  {
+    "primaryName": "--gpt-oss-120b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--gpt-oss-20b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--gpu-layers",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ngl", "--n-gpu-layers"],
+    "env": ["LLAMA_ARG_N_GPU_LAYERS"]
+  },
+  {
+    "primaryName": "--grammar-file",
+    "category": "Параметры сэмплинга",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME"
+  },
+  {
+    "primaryName": "--grammar",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "GRAMMAR"
+  },
+  {
+    "primaryName": "--help",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "exits",
+    "aliases": ["-h", "--usage"]
+  },
+  {
+    "primaryName": "--hf-file",
+    "category": "Общие параметры",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FILE",
+    "aliases": ["-hff"],
+    "env": ["LLAMA_ARG_HF_FILE"]
+  },
+  {
+    "primaryName": "--hf-repo",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "remote-selector",
+    "valueHint": "<user>/<model>[:quant]",
+    "aliases": ["-hf", "-hfr"],
+    "env": ["LLAMA_ARG_HF_REPO"]
+  },
+  {
+    "primaryName": "--hf-token",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "TOKEN",
+    "aliases": ["-hft"],
+    "env": ["HF_TOKEN"]
+  },
+  {
+    "primaryName": "--host",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "HOST",
+    "env": ["LLAMA_ARG_HOST"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--ignore-eos",
+    "category": "Параметры сэмплинга",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--image-max-tokens",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_IMAGE_MAX_TOKENS"]
+  },
+  {
+    "primaryName": "--image-min-tokens",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_IMAGE_MIN_TOKENS"]
+  },
+  {
+    "primaryName": "--jinja",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-jinja"],
+    "env": ["LLAMA_ARG_JINJA"]
+  },
+  {
+    "primaryName": "--json-schema-file",
+    "category": "Параметры сэмплинга",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FILE",
+    "aliases": ["-jf"]
+  },
+  {
+    "primaryName": "--json-schema",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "SCHEMA",
+    "aliases": ["-j"]
+  },
+  {
+    "primaryName": "--keep",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--kv-offload",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-kvo", "-nkvo", "--no-kv-offload"],
+    "env": ["LLAMA_ARG_KV_OFFLOAD"]
+  },
+  {
+    "primaryName": "--kv-unified-per-slot",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_KV_UNIFIED_PER_SLOT"]
+  },
+  {
+    "primaryName": "--kv-unified",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-kvu", "-no-kvu", "--no-kv-unified"],
+    "env": ["LLAMA_ARG_KV_UNIFIED"]
+  },
+  {
+    "primaryName": "--lazy-mode",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "MODE",
+    "aliases": ["-lzm"],
+    "allowedValues": ["on", "auto", "off"],
+    "env": ["LLAMA_ARG_LAZY_MODE"]
+  },
+  {
+    "primaryName": "--list-devices",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "exits"
+  },
+  {
+    "primaryName": "--load-mode",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "MODE",
+    "aliases": ["-lm"],
+    "allowedValues": ["auto", "none", "mmap", "mlock", "mmap+mlock", "dio"],
+    "env": ["LLAMA_ARG_LOAD_MODE"]
+  },
+  {
+    "primaryName": "load-on-startup",
+    "category": "Пресеты",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "allowedValues": ["true", "false"],
+    "env": ["__PRESET_LOAD_ON_STARTUP"],
+    "presetSupport": "preset-only",
+    "controlKind": "toggle"
+  },
+  {
+    "primaryName": "--log-colors",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "[on|off|auto]",
+    "allowedValues": ["on", "off", "auto"],
+    "env": ["LLAMA_ARG_LOG_COLORS"]
+  },
+  {
+    "primaryName": "--log-disable",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--log-file",
+    "category": "Общие параметры",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "env": ["LLAMA_ARG_LOG_FILE"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--log-jsonl",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-log-jsonl"],
+    "env": ["LLAMA_ARG_LOG_JSONL"]
+  },
+  {
+    "primaryName": "--log-prefix",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-log-prefix"],
+    "env": ["LLAMA_ARG_LOG_PREFIX"]
+  },
+  {
+    "primaryName": "--log-prompts-dir",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH"
+  },
+  {
+    "primaryName": "--log-timestamps",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-log-timestamps"],
+    "env": ["LLAMA_ARG_LOG_TIMESTAMPS"]
+  },
+  {
+    "primaryName": "--logit-bias",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "TOKEN_ID(+/-)BIAS",
+    "aliases": ["-l"]
+  },
+  {
+    "primaryName": "--lookup-cache-dynamic",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "aliases": ["-lcd"]
+  },
+  {
+    "primaryName": "--lookup-cache-static",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "aliases": ["-lcs"]
+  },
+  {
+    "primaryName": "--lora-init-without-apply",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--lora-scaled",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "FNAME:SCALE,..."
+  },
+  {
+    "primaryName": "--lora",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "FNAME"
+  },
+  {
+    "primaryName": "--main-gpu",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "INDEX",
+    "aliases": ["-mg"],
+    "env": ["LLAMA_ARG_MAIN_GPU"]
+  },
+  {
+    "primaryName": "--mcp-servers-config",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH",
+    "env": ["LLAMA_ARG_MCP_SERVERS_CONFIG"]
+  },
+  {
+    "primaryName": "--mcp-servers-json",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "JSON",
+    "env": ["LLAMA_ARG_MCP_SERVERS_JSON"]
+  },
+  {
+    "primaryName": "--media-path",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH",
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--metrics",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_ENDPOINT_METRICS"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--min-p",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_MIN_P"]
+  },
+  {
+    "primaryName": "--mirostat-ent",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--mirostat-lr",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--mirostat",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--mmproj-auto",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["--no-mmproj", "--no-mmproj-auto"],
+    "env": ["LLAMA_ARG_MMPROJ_AUTO"]
+  },
+  {
+    "primaryName": "--mmproj-device",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "DEVICE",
+    "aliases": ["-mmdev"],
+    "env": ["MTMD_BACKEND_DEVICE"]
+  },
+  {
+    "primaryName": "--mmproj-offload",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["--no-mmproj-offload"],
+    "env": ["LLAMA_ARG_MMPROJ_OFFLOAD"]
+  },
+  {
+    "primaryName": "--mmproj-url",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "remote-mmproj",
+    "valueHint": "URL",
+    "aliases": ["-mmu"],
+    "env": ["LLAMA_ARG_MMPROJ_URL"]
+  },
+  {
+    "primaryName": "--mmproj",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FILE",
+    "aliases": ["-mm"],
+    "env": ["LLAMA_ARG_MMPROJ"],
+    "presetSupport": "model-managed"
+  },
+  {
+    "primaryName": "--model-url",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "remote-selector",
+    "valueHint": "MODEL_URL",
+    "aliases": ["-mu"],
+    "env": ["LLAMA_ARG_MODEL_URL"]
+  },
+  {
+    "primaryName": "--model",
+    "category": "Общие параметры",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "aliases": ["-m"],
+    "env": ["LLAMA_ARG_MODEL"],
+    "presetSupport": "model-managed"
+  },
+  {
+    "primaryName": "--models-autoload",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-models-autoload"],
+    "env": ["LLAMA_ARG_MODELS_AUTOLOAD"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--models-dir",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "router",
+    "valueHint": "PATH",
+    "env": ["LLAMA_ARG_MODELS_DIR"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--models-max",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_MODELS_MAX"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--models-preset",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "router",
+    "valueHint": "PATH",
+    "env": ["LLAMA_ARG_MODELS_PRESET"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--moe-cache-mib",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_MOE_CACHE_MIB"]
+  },
+  {
+    "primaryName": "--mtmd-batch-max-tokens",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_MTMD_BATCH_MAX_TOKENS"]
+  },
+  {
+    "primaryName": "--n-cpu-ffn",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ncffn"],
+    "env": ["LLAMA_ARG_N_CPU_FFN"]
+  },
+  {
+    "primaryName": "--n-cpu-moe",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ncmoe"],
+    "env": ["LLAMA_ARG_N_CPU_MOE"]
+  },
+  {
+    "primaryName": "--no-host",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_NO_HOST"]
+  },
+  {
+    "primaryName": "--numa",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "TYPE",
+    "allowedValues": ["distribute", "isolate", "numactl"],
+    "env": ["LLAMA_ARG_NUMA"]
+  },
+  {
+    "primaryName": "--offline",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_OFFLINE"]
+  },
+  {
+    "primaryName": "--op-offload",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-op-offload"]
+  },
+  {
+    "primaryName": "--override-kv",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "KEY=TYPE:VALUE,..."
+  },
+  {
+    "primaryName": "--override-tensor",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "<tensor name pattern>=<buffer type>,...",
+    "aliases": ["-ot"],
+    "env": ["LLAMA_ARG_OVERRIDE_TENSOR"]
+  },
+  {
+    "primaryName": "--parallel",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-np"],
+    "env": ["LLAMA_ARG_N_PARALLEL"]
+  },
+  {
+    "primaryName": "--path",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH",
+    "env": ["LLAMA_ARG_STATIC_PATH"]
+  },
+  {
+    "primaryName": "--perf",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-perf"],
+    "env": ["LLAMA_ARG_PERF"]
+  },
+  {
+    "primaryName": "--poll-batch",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>"
+  },
+  {
+    "primaryName": "--poll",
+    "category": "Общие параметры",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "<0...100>"
+  },
+  {
+    "primaryName": "--pooling",
+    "category": "Параметры llama-server",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "{none,mean,cls,last,rank}",
+    "allowedValues": ["none", "mean", "cls", "last", "rank"],
+    "env": ["LLAMA_ARG_POOLING"]
+  },
+  {
+    "primaryName": "--port",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "PORT",
+    "env": ["LLAMA_ARG_PORT"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--predict",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-n", "--n-predict"],
+    "env": ["LLAMA_ARG_N_PREDICT"]
+  },
+  {
+    "primaryName": "--prefill-assistant",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-prefill-assistant"],
+    "env": ["LLAMA_ARG_PREFILL_ASSISTANT"]
+  },
+  {
+    "primaryName": "--presence-penalty",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_PRESENCE_PENALTY"]
+  },
+  {
+    "primaryName": "--prio-batch",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--prio",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--props",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_ENDPOINT_PROPS"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--reasoning-budget-message",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "MESSAGE",
+    "env": ["LLAMA_ARG_THINK_BUDGET_MESSAGE"]
+  },
+  {
+    "primaryName": "--reasoning-budget",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_THINK_BUDGET"]
+  },
+  {
+    "primaryName": "--reasoning-effort",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "LEVEL",
+    "env": ["LLAMA_ARG_REASONING_EFFORT"]
+  },
+  {
+    "primaryName": "--reasoning-format",
+    "category": "Параметры llama-server",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "FORMAT",
+    "allowedValues": ["none", "auto", "deepseek", "deepseek-legacy"],
+    "env": ["LLAMA_ARG_THINK"]
+  },
+  {
+    "primaryName": "--reasoning-preserve",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-reasoning-preserve"],
+    "env": ["LLAMA_ARG_REASONING_PRESERVE"]
+  },
+  {
+    "primaryName": "--reasoning",
+    "category": "Параметры llama-server",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "[on|off|auto]",
+    "aliases": ["-rea"],
+    "allowedValues": ["on", "off", "auto"],
+    "env": ["LLAMA_ARG_REASONING"]
+  },
+  {
+    "primaryName": "--repack",
+    "category": "Общие параметры",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["-nr", "--no-repack"],
+    "env": ["LLAMA_ARG_REPACK"]
+  },
+  {
+    "primaryName": "--repeat-last-n",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--repeat-penalty",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_REPEAT_PENALTY"]
+  },
+  {
+    "primaryName": "--rerank",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["--reranking"],
+    "env": ["LLAMA_ARG_RERANKING"]
+  },
+  {
+    "primaryName": "--reuse-port",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_REUSE_PORT"]
+  },
+  {
+    "primaryName": "--reverse-prompt",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "PROMPT",
+    "aliases": ["-r"]
+  },
+  {
+    "primaryName": "--rope-freq-base",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_ROPE_FREQ_BASE"]
+  },
+  {
+    "primaryName": "--rope-freq-scale",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_ROPE_FREQ_SCALE"]
+  },
+  {
+    "primaryName": "--rope-scale",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_ROPE_SCALE"]
+  },
+  {
+    "primaryName": "--rope-scaling",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "{none,linear,yarn}",
+    "allowedValues": ["none", "linear", "yarn"],
+    "env": ["LLAMA_ARG_ROPE_SCALING_TYPE"]
+  },
+  {
+    "primaryName": "--rpc",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "SERVERS",
+    "env": ["LLAMA_ARG_RPC"]
+  },
+  {
+    "primaryName": "--sampler-seq",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "SEQUENCE",
+    "aliases": ["--sampling-seq"]
+  },
+  {
+    "primaryName": "--samplers",
+    "category": "Параметры сэмплинга",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "SAMPLERS"
+  },
+  {
+    "primaryName": "--seed",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "SEED",
+    "aliases": ["-s"]
+  },
+  {
+    "primaryName": "--skip-chat-parsing",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-skip-chat-parsing"],
+    "env": ["LLAMA_ARG_SKIP_CHAT_PARSING"]
+  },
+  {
+    "primaryName": "--sleep-idle-seconds",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "SECONDS"
+  },
+  {
+    "primaryName": "--slot-prompt-similarity",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "SIMILARITY",
+    "aliases": ["-sps"]
+  },
+  {
+    "primaryName": "--slot-save-path",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH"
+  },
+  {
+    "primaryName": "--slots",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-slots"],
+    "env": ["LLAMA_ARG_ENDPOINT_SLOTS"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--spec-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--spec-draft-backend-sampling",
+    "category": "Параметры speculative decoding",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-spec-draft-backend-sampling"],
+    "env": [
+      "LLAMA_ARG_SPEC_DRAFT_BACKEND_SAMPLING",
+      "LLAMA_ARG_NO_SPEC_DRAFT_BACKEND_SAMPLING"
+    ]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-mask-batch",
+    "category": "Параметры speculative decoding",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "M",
+    "aliases": ["-Cbd", "--cpu-mask-batch-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-mask",
+    "category": "Параметры speculative decoding",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "M",
+    "aliases": ["-Cd", "--cpu-mask-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-moe",
+    "category": "Параметры speculative decoding",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["-cmoed", "--cpu-moe-draft"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_CPU_MOE"]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-range",
+    "category": "Параметры speculative decoding",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "lo-hi",
+    "aliases": ["-Crd", "--cpu-range-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-strict-batch",
+    "category": "Параметры speculative decoding",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>",
+    "aliases": ["--cpu-strict-batch-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-cpu-strict",
+    "category": "Параметры speculative decoding",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>",
+    "aliases": ["--cpu-strict-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-device",
+    "category": "Параметры speculative decoding",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "<dev1,dev2,..>",
+    "aliases": ["-devd", "--device-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-hf",
+    "category": "Параметры speculative decoding",
+    "valueType": "string",
+    "estimation": "remote-draft",
+    "valueHint": "<user>/<model>[:quant]",
+    "aliases": ["-hfd", "-hfrd", "--hf-repo-draft"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_HF_REPO"]
+  },
+  {
+    "primaryName": "--spec-draft-model",
+    "category": "Параметры speculative decoding",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "aliases": ["-md", "--model-draft"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_MODEL"]
+  },
+  {
+    "primaryName": "--spec-draft-n-cpu-moe",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--spec-draft-ncmoe", "-ncmoed", "--n-cpu-moe-draft"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_N_CPU_MOE"]
+  },
+  {
+    "primaryName": "--spec-draft-n-max",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_SPEC_DRAFT_N_MAX"]
+  },
+  {
+    "primaryName": "--spec-draft-n-min",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_SPEC_DRAFT_N_MIN"]
+  },
+  {
+    "primaryName": "--spec-draft-ngl",
+    "category": "Параметры speculative decoding",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ngld", "--gpu-layers-draft", "--n-gpu-layers-draft"],
+    "env": ["LLAMA_ARG_N_GPU_LAYERS_DRAFT"]
+  },
+  {
+    "primaryName": "--spec-draft-override-tensor",
+    "category": "Параметры speculative decoding",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "<tensor name pattern>=<buffer type>,...",
+    "aliases": ["-otd", "--override-tensor-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-p-min",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "P",
+    "aliases": ["--draft-p-min"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_P_MIN"]
+  },
+  {
+    "primaryName": "--spec-draft-p-split",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "P",
+    "aliases": ["--draft-p-split"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_P_SPLIT"]
+  },
+  {
+    "primaryName": "--spec-draft-poll-batch",
+    "category": "Параметры speculative decoding",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>",
+    "aliases": ["--poll-batch-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-poll",
+    "category": "Параметры speculative decoding",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "valueHint": "<0|1>",
+    "aliases": ["--poll-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-prio-batch",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--prio-batch-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-prio",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--prio-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-sampling",
+    "category": "Параметры speculative decoding",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "{greedy,probabilistic}",
+    "allowedValues": ["greedy", "probabilistic"],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_SAMPLING"]
+  },
+  {
+    "primaryName": "--spec-draft-threads-batch",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-tbd", "--threads-batch-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-threads",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-td", "--threads-draft"]
+  },
+  {
+    "primaryName": "--spec-draft-type-k",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "TYPE",
+    "aliases": ["-ctkd", "--cache-type-k-draft"],
+    "allowedValues": [
+      "f32",
+      "f16",
+      "bf16",
+      "q8_0",
+      "q4_0",
+      "q4_1",
+      "iq4_nl",
+      "q5_0",
+      "q5_1"
+    ],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_K"]
+  },
+  {
+    "primaryName": "--spec-draft-type-v",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "TYPE",
+    "aliases": ["-ctvd", "--cache-type-v-draft"],
+    "allowedValues": [
+      "f32",
+      "f16",
+      "bf16",
+      "q8_0",
+      "q4_0",
+      "q4_1",
+      "iq4_nl",
+      "q5_0",
+      "q5_1"
+    ],
+    "env": ["LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_V"]
+  },
+  {
+    "primaryName": "--spec-ngram-map-k-min-hits",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-map-k-size-m",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-map-k-size-n",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-map-k4v-min-hits",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-map-k4v-size-m",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-map-k4v-size-n",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-min-hits",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-mod-n-match",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-mod-n-max",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-mod-n-min",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-simple-min-hits",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-simple-size-m",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-simple-size-n",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-size-m",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-ngram-size-n",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--spec-synth-len",
+    "category": "Параметры speculative decoding",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "L",
+    "env": ["LLAMA_ARG_SPEC_SYNTH_LEN"]
+  },
+  {
+    "primaryName": "--spec-synth-rates",
+    "category": "Параметры speculative decoding",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "P0,P1,...",
+    "env": ["LLAMA_ARG_SPEC_SYNTH_RATES"]
+  },
+  {
+    "primaryName": "--spec-type",
+    "category": "Параметры speculative decoding",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache",
+    "allowedValues": [
+      "none",
+      "draft-simple",
+      "draft-eagle3",
+      "draft-mtp",
+      "draft-dflash",
+      "draft-dspark",
+      "ngram-simple",
+      "ngram-map-k",
+      "ngram-map-k4v",
+      "ngram-mod",
+      "ngram-cache"
+    ],
+    "env": ["LLAMA_ARG_SPEC_TYPE"]
+  },
+  {
+    "primaryName": "--special",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["-sp"]
+  },
+  {
+    "primaryName": "--split-mode",
+    "category": "Общие параметры",
+    "valueType": "enum",
+    "estimation": "normal",
+    "valueHint": "{none,layer,row,tensor}",
+    "aliases": ["-sm"],
+    "allowedValues": ["none", "layer", "row", "tensor"],
+    "env": ["LLAMA_ARG_SPLIT_MODE"]
+  },
+  {
+    "primaryName": "--spm-infill",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "normal"
+  },
+  {
+    "primaryName": "--sse-ping-interval",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_SSE_PING_INTERVAL"]
+  },
+  {
+    "primaryName": "--ssl-cert-file",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "env": ["LLAMA_ARG_SSL_CERT_FILE"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--ssl-key-file",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "FNAME",
+    "env": ["LLAMA_ARG_SSL_KEY_FILE"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "stop-timeout",
+    "category": "Пресеты",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "SECONDS",
+    "env": ["__PRESET_STOP_TIMEOUT"],
+    "presetSupport": "preset-only"
+  },
+  {
+    "primaryName": "--swa-full",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal",
+    "env": ["LLAMA_ARG_SWA_FULL"]
+  },
+  {
+    "primaryName": "--tags",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "STRING",
+    "env": ["LLAMA_ARG_TAGS"]
+  },
+  {
+    "primaryName": "--temp",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--temperature"],
+    "env": ["LLAMA_ARG_TEMPERATURE"]
+  },
+  {
+    "primaryName": "--tensor-split",
+    "category": "Общие параметры",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "N0,N1,N2,...",
+    "aliases": ["-ts"],
+    "env": ["LLAMA_ARG_TENSOR_SPLIT"]
+  },
+  {
+    "primaryName": "--threads-batch",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-tb"]
+  },
+  {
+    "primaryName": "--threads-http",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_THREADS_HTTP"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--threads",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-t"],
+    "env": ["LLAMA_ARG_THREADS"]
+  },
+  {
+    "primaryName": "--timeout",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-to"],
+    "env": ["LLAMA_ARG_TIMEOUT"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--tools-runtime",
+    "category": "Параметры llama-server",
+    "valueType": "string",
+    "estimation": "normal",
+    "valueHint": "OPTION",
+    "env": ["LLAMA_ARG_TOOLS_RUNTIME"]
+  },
+  {
+    "primaryName": "--tools",
+    "category": "Параметры llama-server",
+    "valueType": "list",
+    "estimation": "normal",
+    "valueHint": "TOOL1,TOOL2,...",
+    "env": ["LLAMA_ARG_TOOLS"]
+  },
+  {
+    "primaryName": "--top-k",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_TOP_K"]
+  },
+  {
+    "primaryName": "--top-nsigma",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--top-n-sigma"]
+  },
+  {
+    "primaryName": "--top-p",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_TOP_P"]
+  },
+  {
+    "primaryName": "--typical",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["--typical-p"]
+  },
+  {
+    "primaryName": "--ubatch-size",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-ub"],
+    "env": ["LLAMA_ARG_UBATCH"]
+  },
+  {
+    "primaryName": "--ui-config-file",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "PATH",
+    "aliases": ["--webui-config-file"],
+    "env": ["LLAMA_ARG_UI_CONFIG_FILE"]
+  },
+  {
+    "primaryName": "--ui-config",
+    "category": "Параметры llama-server",
+    "valueType": "json",
+    "estimation": "normal",
+    "valueHint": "JSON",
+    "aliases": ["--webui-config"],
+    "env": ["LLAMA_ARG_UI_CONFIG"]
+  },
+  {
+    "primaryName": "--ui-mcp-proxy",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": [
+      "--webui-mcp-proxy",
+      "--no-ui-mcp-proxy",
+      "--no-webui-mcp-proxy"
+    ],
+    "env": ["LLAMA_ARG_UI_MCP_PROXY"]
+  },
+  {
+    "primaryName": "--ui",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--webui", "--no-ui", "--no-webui"],
+    "env": ["LLAMA_ARG_UI"],
+    "presetSupport": "router-managed"
+  },
+  {
+    "primaryName": "--verbose",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "normal",
+    "aliases": ["-v", "--log-verbose"]
+  },
+  {
+    "primaryName": "--verbosity",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "aliases": ["-lv", "--log-verbosity"],
+    "env": ["LLAMA_ARG_LOG_VERBOSITY"]
+  },
+  {
+    "primaryName": "--version",
+    "category": "Общие параметры",
+    "valueType": "flag",
+    "estimation": "exits"
+  },
+  {
+    "primaryName": "--video-ffmpeg-dir",
+    "category": "Параметры llama-server",
+    "valueType": "path",
+    "estimation": "normal",
+    "valueHint": "DIR",
+    "env": ["LLAMA_ARG_VIDEO_FFMPEG_DIR"]
+  },
+  {
+    "primaryName": "--video-fps",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_VIDEO_FPS"]
+  },
+  {
+    "primaryName": "--video-timestamp-interval",
+    "category": "Параметры llama-server",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_VIDEO_TIMESTAMP_INTERVAL"]
+  },
+  {
+    "primaryName": "--vision-gemma-12b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--vision-gemma-4b-default",
+    "category": "Параметры llama-server",
+    "valueType": "flag",
+    "estimation": "preset-rewrite"
+  },
+  {
+    "primaryName": "--warmup",
+    "category": "Параметры llama-server",
+    "valueType": "boolean",
+    "estimation": "normal",
+    "aliases": ["--no-warmup"]
+  },
+  {
+    "primaryName": "--xtc-probability",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--xtc-threshold",
+    "category": "Параметры сэмплинга",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N"
+  },
+  {
+    "primaryName": "--yarn-attn-factor",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_YARN_ATTN_FACTOR"]
+  },
+  {
+    "primaryName": "--yarn-beta-fast",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_YARN_BETA_FAST"]
+  },
+  {
+    "primaryName": "--yarn-beta-slow",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_YARN_BETA_SLOW"]
+  },
+  {
+    "primaryName": "--yarn-ext-factor",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_YARN_EXT_FACTOR"]
+  },
+  {
+    "primaryName": "--yarn-orig-ctx",
+    "category": "Общие параметры",
+    "valueType": "number",
+    "estimation": "normal",
+    "valueHint": "N",
+    "env": ["LLAMA_ARG_YARN_ORIG_CTX"]
+  }
+]

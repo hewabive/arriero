@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--n-cpu-ffn"
 title: "--n-cpu-ffn"
 summary: "Оставляет dense FFN weights первых `N` блоков на CPU, чтобы частично разгрузить VRAM у dense-модели. Для MoE expert weights нужен отдельный `--n-cpu-moe`."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "-ncffn"
-  - "--n-cpu-ffn"
-allowedValues: []
-env:
-  - "LLAMA_ARG_N_CPU_FFN"
 related:
   - "--n-cpu-moe"
   - "--cpu-moe"

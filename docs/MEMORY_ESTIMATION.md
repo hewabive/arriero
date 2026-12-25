@@ -395,10 +395,9 @@ The evaluation runs inside every instance health summary, which the proxy
 reconcile loop and the web UI poll continuously, so it degrades instead of
 throwing: an unreadable/invalid stored receipt and a missing current default
 binary both surface as `update-required` rather than failing the endpoint. The
-computed fingerprint is cached for ~10 s per (config digest, binary) key and
-the parsed argument registry for ~5 s — config changes take effect immediately
-(they change the key); pure file-mtime or hardware changes appear within the
-TTL.
+computed fingerprint is cached for ~10 s per (config digest, binary) key.
+Config changes take effect immediately. File and hardware changes appear within
+the TTL. The runtime argument registry is validated once per API process.
 
 ### Automatic assessment
 
@@ -482,10 +481,9 @@ obsolete result.
   unsupported GGML tensor type, removed/non-inference llama.cpp arguments,
   invalid context/batch/slot geometry, a separate speculative implementation
   without its required local draft sidecar, or an unknown instance.
-  The router/preset/exit/remote gates are registry-driven: each argument doc's
-  frontmatter `estimation` class (required by `args:docs:quality`, see
-  `docs/ARGUMENT_HELP_WORKFLOW.md`) feeds them, so a newly documented preset or
-  remote alias is classified in the same edit that adds its doc. Only removed
+  The router, preset, exit and remote gates use the required `estimation`
+  class in `apps/api/src/arguments/llama-registry.json`. The same registry
+  resolves environment aliases independently of engineering help. Only removed
   arguments (absent from `--help` and the registry) stay a hand list in
   `apps/api/src/arguments/estimation.ts`.
 

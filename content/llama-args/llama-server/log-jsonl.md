@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--log-jsonl"
 title: "--log-jsonl"
 summary: "Переключает common logger на JSONL в stdout и файле логов. Удобен для сборщиков структурированных логов; по умолчанию выключен."
-category: "Общие параметры"
-valueType: "boolean"
-estimation: "normal"
-valueHint: null
-aliases:
-  - "--no-log-jsonl"
-allowedValues: []
-env:
-  - "LLAMA_ARG_LOG_JSONL"
 related:
   - "--log-file"
   - "--log-colors"

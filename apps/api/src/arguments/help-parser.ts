@@ -125,11 +125,23 @@ function allowedValues(valueHint: string | null, help: string) {
   }
 
   const bracket = valueHint.match(/^\[(.+)\]$/);
-  if (bracket) {
+  if (bracket && bracket[1]!.includes("|")) {
     return bracket[1]!
       .split("|")
       .map((item) => item.trim())
       .filter(Boolean);
+  }
+
+  if (/^[a-z][a-z0-9-]*(?:,[a-z][a-z0-9-]*)+$/.test(valueHint)) {
+    return valueHint.split(",");
+  }
+
+  const bullets = [...help.matchAll(/(?:^|\s)-\s+([\w.+-]+):(?=\s|$)/g)].map(
+    (match) => match[1]!,
+  );
+  if (bullets.length >= 2 && !bullets.every((value) => /^\d+$/.test(value))) {
+    const observed = helpDefaultValue(help);
+    return observed && !bullets.includes(observed) ? [] : bullets;
   }
 
   const allowedLine = help.match(/allowed values:\s*([A-Za-z0-9_,.\s-]+)/i);
@@ -159,6 +171,7 @@ function inferValueType(input: {
     return hasNegation || help.includes("whether to ") ? "boolean" : "flag";
   }
 
+  if (/comma[- ]separated list/i.test(help)) return "list";
   const fromChoices = valueTypeFromChoices(input.allowedValues);
   if (fromChoices) {
     return fromChoices;
@@ -271,6 +284,24 @@ function toOption(parsed: ParsedHelpOption): ArgumentOption | null {
       /\bdeprecated\b/i.test(parsed.help) ||
       /\bdeprecated\b/i.test(parsed.optionText),
   };
+}
+
+export function parseLlamaHelpTable(block: string) {
+  const options: ArgumentOption[] = [];
+  let category = "common params";
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith("### ")) category = line.slice(4).trim();
+    const row = /^\|\s*`([^`]+)`\s*\|(.*)\|\s*$/.exec(line);
+    if (!row) continue;
+    const option = toOption({
+      category,
+      optionText: row[1]!.replaceAll("\\|", "|"),
+      help: row[2]!.replaceAll("\\|", "|").replaceAll("<br/>", " ").trim(),
+    });
+    if (option) options.push(option);
+  }
+  if (!options.length) throw new Error("Missing llama.cpp argument table");
+  return options;
 }
 
 export function parseLlamaArgumentOptions(helpOutput: string) {

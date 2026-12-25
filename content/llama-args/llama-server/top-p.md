@@ -3,15 +3,6 @@ schema: 1
 primaryName: "--top-p"
 title: "--top-p"
 summary: "Включает nucleus sampling: оставляет минимальный набор самых вероятных токенов с суммарной вероятностью не ниже P. `1.0` и выше отключают фильтр; HTTP-запрос может заменить дефолт полем `top_p`."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--top-p"
-allowedValues: []
-env:
-  - "LLAMA_ARG_TOP_P"
 related:
   - "--top-k"
   - "--min-p"

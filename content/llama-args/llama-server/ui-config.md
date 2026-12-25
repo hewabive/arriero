@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--ui-config"
 title: "--ui-config"
 summary: "JSON-строка с настройками Web UI по умолчанию. Сервер парсит JSON при загрузке модели и публикует его в `/props` как `ui_settings`."
-category: "Параметры llama-server"
-valueType: "json"
-estimation: "normal"
-valueHint: "JSON"
-aliases:
-  - "--ui-config"
-  - "--webui-config"
-allowedValues: []
-env:
-  - "LLAMA_ARG_UI_CONFIG"
 related:
   - "--ui"
   - "--ui-config-file"

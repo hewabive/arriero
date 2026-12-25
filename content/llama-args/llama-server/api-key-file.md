@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--api-key-file"
 title: "--api-key-file"
 summary: "Читает API-ключи из файла, по одному ключу на строку. Удобно для secret-файлов и rotation без записи секрета в argv."
-category: "Параметры llama-server"
-valueType: "path"
-estimation: "normal"
-valueHint: "FNAME"
-presetSupport: "router-managed"
-aliases:
-  - "--api-key-file"
-allowedValues: []
-env:
-  - "LLAMA_ARG_API_KEY_FILE"
 related:
   - "--api-key"
   - "--host"

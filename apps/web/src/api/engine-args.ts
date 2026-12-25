@@ -1,10 +1,11 @@
 import type {
   ArgumentCatalog,
+  HelpContext,
   EngineHelpSourceSync,
   LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
 
-import { request } from "./http.js";
+import { buildQuery, request } from "./http.js";
 
 export type EngineArgumentReferenceSummary = {
   engineId: string;
@@ -22,18 +23,31 @@ export async function listEngineArgumentReferences() {
   );
 }
 
-export async function getEngineArgumentReference(engineId: string) {
+type HelpRead = Pick<HelpContext, "edition" | "target">;
+
+function helpPath(engineId: string | undefined, part: string, help: HelpRead) {
+  const prefix = engineId
+    ? `/api/engine-args/${encodeURIComponent(engineId)}`
+    : "/api/llama-args";
+  return `${prefix}/${part}${buildQuery({ edition: help.edition ?? undefined, ...help.target })}`;
+}
+
+export async function getEngineArgumentReference(
+  engineId: string | undefined,
+  help: HelpRead,
+) {
   return request<{ data: ArgumentCatalog }>(
-    `/api/engine-args/${encodeURIComponent(engineId)}/reference`,
+    helpPath(engineId, "reference", help),
   );
 }
 
 export async function getEngineArgumentDoc(
-  engineId: string,
+  engineId: string | undefined,
   primaryName: string,
+  help: HelpRead,
 ) {
   return request<{ data: LlamaArgumentEngineeringDoc }>(
-    `/api/engine-args/${encodeURIComponent(engineId)}/docs/${encodeURIComponent(primaryName)}`,
+    helpPath(engineId, `docs/${encodeURIComponent(primaryName)}`, help),
   );
 }
 

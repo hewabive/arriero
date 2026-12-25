@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { Instance } from "@arriero/core";
+import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
 
 import {
   validateInstancePreflight,
@@ -567,5 +568,28 @@ test("validateInstancePreflight accepts GPU layers when an NVIDIA device is visi
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("preflight rejects auto loading only when excluded by this binary", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "arriero-load-mode-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binaryPath = join(dir, "llama-server");
+  for (const help of [
+    loadModeB10354,
+    loadModeB11539,
+    "--load-mode MODE       choose mode",
+  ]) {
+    writeHelpBinary(binaryPath, help);
+    const result = await validateInstancePreflight(
+      instance({ binaryPath, cwd: dir, args: { "--load-mode": "auto" } }),
+    );
+    assert.equal(
+      result.issues.some(
+        (issue) =>
+          issue.level === "error" && issue.field === "args.--load-mode",
+      ),
+      help === loadModeB10354,
+    );
   }
 });

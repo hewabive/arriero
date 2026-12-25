@@ -3,19 +3,6 @@ schema: 1
 primaryName: "--reasoning"
 title: "--reasoning"
 summary: "Управляет тем, будет ли chat template просить модель генерировать reasoning/thinking. `auto` использует поддержку template, `on` принудительно включает template kwarg, `off` отключает."
-category: "Параметры llama-server"
-valueType: "enum"
-estimation: "normal"
-valueHint: "[on|off|auto]"
-aliases:
-  - "-rea"
-  - "--reasoning"
-allowedValues:
-  - "on"
-  - "off"
-  - "auto"
-env:
-  - "LLAMA_ARG_REASONING"
 related:
   - "--reasoning-format"
   - "--reasoning-budget"

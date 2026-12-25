@@ -1,6 +1,7 @@
 import type { ArgumentDefault, ArgumentOption } from "@arriero/core";
 import {
   ActionIcon,
+  Anchor,
   Alert,
   Badge,
   Code,
@@ -265,17 +266,32 @@ export function ArgumentDetailPanel({ fm }: { fm: ArgumentsViewController }) {
                 type="auto"
                 offsetScrollbars
               >
-                <EngineeringMarkdown markdown={fm.visibleEngineeringMarkdown} />
+                <EngineeringMarkdown
+                  markdown={fm.visibleEngineeringMarkdown}
+                  links={fm.links}
+                />
+                {fm.relatedLinks.length > 0 && (
+                  <Group gap="sm" mt="md">
+                    <Text size="sm" c="dimmed">
+                      Related arguments
+                    </Text>
+                    {fm.relatedLinks.map(({ name, href }) => (
+                      <Anchor key={name} size="sm" href={href}>
+                        {name}
+                      </Anchor>
+                    ))}
+                  </Group>
+                )}
               </ScrollArea>
-            ) : (
+            ) : fm.selectedDocQuery.isError ||
+              fm.selectedDocQuery.isFetching ? null : (
               <Paper withBorder p="sm" radius="sm">
                 <Stack gap={4}>
                   <Text fw={600} size="sm">
                     Documentation file is missing
                   </Text>
                   <Text c="dimmed" size="sm">
-                    Create this Markdown file and refresh the page. Agents can
-                    work on it independently from the application code.
+                    This edition has no article for the selected argument.
                   </Text>
                 </Stack>
               </Paper>

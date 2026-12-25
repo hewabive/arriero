@@ -1,0 +1,519 @@
+import {
+  ArgumentCatalogSchema,
+  HelpManifestSchema,
+  HelpReleaseIndexSchema,
+  LlamaArgumentEngineeringDocSchema,
+  helpEntrypoint,
+  proposeHelpEdition,
+  type EngineArgumentExtract,
+  type EngineInstallationIdentity,
+  type HelpEdition,
+  type HelpManifest,
+  type HelpTarget,
+} from "@arriero/core";
+import { Hono } from "hono";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+
+import { engineArgumentSurfaceHash } from "../arguments/help-source.js";
+import { createPathCatalogEntry } from "../path-catalog/repository.js";
+import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
+import { registerArgumentRoutes } from "../routes/arguments.routes.js";
+import { canonicalJsonDigest } from "../utils/canonical-json.js";
+import { localEdition, payloadDigest } from "./editions.js";
+import { HelpRepository } from "./repository.js";
+
+function temp(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "help-editions-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function edition(overrides: Partial<HelpManifest> = {}): HelpEdition {
+  const manifest = HelpManifestSchema.parse({
+    schema: 1,
+    reader: 1,
+    component: "vllm",
+    distribution: "vllm",
+    entrypoint: "vllm serve",
+    target: { version: "1.0" },
+    compatible: [],
+    revision: 1,
+    sourceCommit: "a".repeat(40),
+    extractorRevision: "extract-1",
+    sourceHash: "c".repeat(64),
+    payloadDigest: "d".repeat(64),
+    ...overrides,
+  });
+  return { id: canonicalJsonDigest(manifest), manifest };
+}
+
+const identity: EngineInstallationIdentity = {
+  kind: "vllm",
+  entrypoint: "/env/bin/vllm",
+  distribution: "vllm",
+  version: "1.0",
+  commit: null,
+  tag: null,
+  dirty: null,
+  evidence: "environment",
+  dependencies: {},
+  fingerprint: "a".repeat(64),
+};
+
+test("proposal orders supported releases by pin, exactness and revision independently of input order", () => {
+  const old = edition();
+  const fix = edition({ revision: 2 });
+  const compatible = edition({
+    target: { version: "2.0" },
+    compatible: [{ version: "1.0" }],
+    revision: 10,
+  });
+  const future = edition({ reader: 2, revision: 20 });
+  const { releases } = HelpReleaseIndexSchema.parse({
+    schema: 1,
+    releases: [future, compatible, old, fix].map((e) => ({
+      ...e,
+      packageCommit: "b".repeat(40),
+    })),
+  });
+  assert.equal(
+    HelpReleaseIndexSchema.safeParse({
+      schema: 1,
+      releases: [...releases, releases[0]],
+    }).success,
+    false,
+  );
+  for (const choices of [releases, [...releases].reverse()]) {
+    const best = proposeHelpEdition(identity, choices);
+    assert.equal(best.edition?.id, fix.id);
+    assert.equal(best.edition?.packageCommit, "b".repeat(40));
+    assert.equal(best.reason, "exact");
+    assert.equal(
+      proposeHelpEdition(identity, choices, old.id).edition?.id,
+      old.id,
+    );
+    assert.equal(
+      proposeHelpEdition(identity, choices, compatible.id).reason,
+      "compatible",
+    );
+    for (const pin of [future.id, "0".repeat(64)]) {
+      assert.deepEqual(proposeHelpEdition(identity, choices, pin), {
+        edition: null,
+        reason: "unavailable-pin",
+      });
+    }
+  }
+  assert.equal(
+    proposeHelpEdition(identity, [
+      old,
+      edition({ payloadDigest: "e".repeat(64) }),
+    ]).reason,
+    "conflict",
+  );
+  assert.equal(proposeHelpEdition(identity, [compatible]).reason, "compatible");
+  assert.equal(
+    proposeHelpEdition({ ...identity, version: "3.0" }, [compatible]).reason,
+    "incompatible",
+  );
+  assert.equal(
+    proposeHelpEdition({ ...identity, dirty: true }, [old]).reason,
+    "dirty",
+  );
+  assert.equal(
+    proposeHelpEdition({ ...identity, evidence: "unknown" }, [old]).reason,
+    "unknown",
+  );
+});
+
+test("a build must agree with the commit and KTransformers needs explicit package coverage", () => {
+  const llama = edition({
+    component: "llama.cpp",
+    distribution: "llama.cpp",
+    entrypoint: "llama-server",
+    target: { version: "b12", commit: "a".repeat(40) },
+  });
+  const build = {
+    ...identity,
+    kind: "llama-server" as const,
+    distribution: "llama.cpp" as const,
+    version: "b12",
+    commit: "a".repeat(9),
+  };
+  assert.equal(proposeHelpEdition(build, [llama]).reason, "exact");
+  const ambiguous = edition({
+    ...llama.manifest,
+    target: { version: "b12", commit: "a".repeat(39) + "f" },
+    revision: 2,
+  });
+  assert.equal(
+    proposeHelpEdition(build, [llama, ambiguous]).reason,
+    "conflict",
+  );
+  assert.equal(
+    proposeHelpEdition({ ...build, commit: "b".repeat(9) }, [llama]).edition,
+    null,
+  );
+  const sglang = edition({
+    component: "sglang",
+    distribution: "sglang",
+    entrypoint: helpEntrypoint("sglang"),
+  });
+  const kt = {
+    ...identity,
+    kind: "ktransformers" as const,
+    distribution: "sglang-kt" as const,
+    dependencies: { "kt-kernel": "1.0" },
+  };
+  assert.equal(proposeHelpEdition(kt, [sglang]).edition, null);
+  assert.equal(
+    HelpManifestSchema.safeParse({
+      ...sglang.manifest,
+      distribution: "sglang-kt",
+    }).success,
+    false,
+  );
+  const specific = edition({
+    ...sglang.manifest,
+    distribution: "sglang-kt",
+    target: { version: "1.0", kernelVersion: "1.0" },
+  });
+  assert.equal(proposeHelpEdition(kt, [specific]).reason, "exact");
+  assert.equal(
+    proposeHelpEdition({ ...kt, dependencies: { "kt-kernel": "0.9" } }, [
+      specific,
+    ]).edition,
+    null,
+  );
+});
+
+function stage(root: string, version: string, revision: number, text: string) {
+  const extract: EngineArgumentExtract = {
+    schema: 1,
+    engine: "vllm",
+    entrypoint: "vllm serve",
+    sourceFiles: ["args.py"],
+    options: ["--dtype", "--port"].map((flag) => ({
+      flags: [flag],
+      group: "Runtime",
+      help: "help",
+      choices: null,
+      type: "str",
+      default: null,
+      action: null,
+      hidden: false,
+      origin: "args.py",
+    })),
+  };
+  const files = new Map<string, Buffer>([
+    ["source/extract.json", Buffer.from(JSON.stringify(extract))],
+  ]);
+  for (const flag of ["dtype", "port"]) {
+    files.set(
+      `args/${flag}.md`,
+      Buffer.from(`---
+schema: 1
+engine: vllm
+primaryName: --${flag}
+title: --${flag}
+summary: ${text}
+related: ${flag === "dtype" ? "[--port]" : "[]"}
+---
+# --${flag}
+
+${text} [Port](port.md)
+`),
+    );
+  }
+  const digest = payloadDigest(files);
+  assert.equal(digest, payloadDigest(new Map([...files].reverse())));
+  const release = edition({
+    target: { version },
+    revision,
+    sourceHash: engineArgumentSurfaceHash(extract),
+    payloadDigest: digest,
+  });
+  const directory = join(root, "vllm", "editions", release.id);
+  for (const dir of ["source", "args"])
+    mkdirSync(join(directory, dir), { recursive: true });
+  for (const [name, data] of files) writeFileSync(join(directory, name), data);
+  writeFileSync(
+    join(directory, "manifest.json"),
+    JSON.stringify(release.manifest),
+  );
+  return { ...release, directory };
+}
+
+function install(root: string, version: string) {
+  const bin = join(root, "bin", "vllm");
+  mkdirSync(join(root, "bin"), { recursive: true });
+  writeFileSync(
+    bin,
+    '#!/bin/sh\necho "usage: vllm serve [options]"\necho "Options:"\necho "  --dtype TYPE          original binary help"\n',
+    { mode: 0o755 },
+  );
+  const info = join(root, "lib/python3.12/site-packages/vllm-test.dist-info");
+  mkdirSync(info, { recursive: true });
+  const metadata = join(info, "METADATA");
+  writeFileSync(metadata, `Name: vllm\nVersion: ${version}\n`);
+  const entry = createPathCatalogEntry({
+    kind: "binary",
+    name: root.split("/").at(-1)!,
+    path: bin,
+    engineKind: "vllm",
+  });
+  return {
+    url:
+      "/api/llama-args?" +
+      new URLSearchParams({ binaryPath: bin, kind: "vllm", refId: entry.id }),
+    metadata,
+  };
+}
+
+function node(root: string, contentRoot = join(root, "empty-content")) {
+  const app = new Hono();
+  registerArgumentRoutes(app, new HelpRepository(root, contentRoot));
+  const catalog = async (url: string) => {
+    const response = await app.request(url);
+    const body = (await response.json()) as { data: unknown };
+    assert.equal(response.status, 200, JSON.stringify(body).slice(0, 150));
+    return ArgumentCatalogSchema.parse(body.data);
+  };
+  const change = async (
+    target: HelpTarget,
+    action: string,
+    edition?: string,
+    status = 200,
+  ) => {
+    const response = await app.request("/api/engine-args/selection", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, action, edition }),
+    });
+    assert.equal(response.status, status, await response.text());
+  };
+  return { app, catalog, change };
+}
+
+test("node-local activation, side-by-side vLLM, correction, rollback, restart and stale links work offline", async (t) => {
+  const root = temp(t);
+  const first = install(join(root, "vllm-a"), "1.0");
+  const second = install(join(root, "vllm-b"), "2.0");
+  const host = join(root, "node-a");
+  const a = node(host);
+  const b = node(join(root, "node-b"));
+  const initial = await a.catalog(first.url);
+  assert.equal(initial.engineeringHelp?.reason, "missing");
+  const target = initial.engineeringHelp!.target!;
+  const target2 = (await a.catalog(second.url)).engineeringHelp!.target!;
+  const v1 = stage(host, "1.0", 1, "first");
+  const v2 = stage(host, "2.0", 1, "second");
+  await a.change(target, "select", v2.id, 400);
+  await a.change(target, "select", v1.id);
+  await a.change(target2, "select", v2.id);
+  const firstRead = await a.catalog(first.url);
+  assert.equal(firstRead.options[0]?.doc.summary, "first");
+  assert.equal(firstRead.options[0]?.help, initial.options[0]?.help);
+  assert.equal(firstRead.options.length, initial.options.length);
+  assert.equal((await b.catalog(first.url)).engineeringHelp?.reason, "missing");
+  const fix = stage(host, "1.0", 2, "corrected");
+  assert.equal((await a.catalog(first.url)).engineeringHelp?.edition, v1.id);
+  await a.change(target, "select", fix.id);
+  const corrected = await a.catalog(first.url);
+  assert.equal(corrected.options[0]?.doc.summary, "corrected");
+  assert.equal(corrected.source.hash, initial.source.hash);
+  assert.equal((await a.catalog(second.url)).options[0]?.doc.summary, "second");
+  const query = new URLSearchParams({ ...target, edition: fix.id });
+  const article = `/api/engine-args/vllm/docs/--dtype?${query}`;
+  const ref = await a.catalog(`/api/engine-args/vllm/reference?${query}`);
+  assert.equal(ref.engineeringHelp?.reason, "exact");
+  assert.equal(ref.options.length, 2);
+  const manual = await a.catalog(
+    `/api/engine-args/vllm/reference?edition=${v2.id}`,
+  );
+  assert.equal(manual.engineeringHelp?.reason, "manual");
+  const mismatched = await a.catalog(
+    `/api/engine-args/vllm/reference?${new URLSearchParams({ ...target, edition: v2.id })}`,
+  );
+  assert.equal(mismatched.engineeringHelp?.reason, "incompatible");
+  await a.change(target, "rollback");
+  const restart = node(host);
+  assert.equal(
+    (await restart.catalog(first.url)).engineeringHelp?.edition,
+    v1.id,
+  );
+  const response = (await (await restart.app.request(article)).json()) as {
+    data: unknown;
+  };
+  const doc = LlamaArgumentEngineeringDocSchema.parse(response.data);
+  assert.ok(doc.markdown.includes("corrected"));
+  assert.deepEqual(doc.frontmatter.related, ["--port"]);
+  assert.equal((await b.app.request(article)).status, 410);
+  rmSync(fix.directory, { recursive: true });
+  assert.equal((await restart.app.request(article)).status, 410);
+  await restart.change(target, "disable");
+  assert.equal(
+    (await restart.catalog(first.url)).engineeringHelp?.reason,
+    "disabled",
+  );
+  const disabled = new URLSearchParams({ ...target, edition: v1.id });
+  assert.equal(
+    (
+      await restart.app.request(
+        `/api/engine-args/vllm/docs/--dtype?${disabled}`,
+      )
+    ).status,
+    410,
+  );
+  assert.equal(
+    (await restart.app.request(`/api/engine-args/vllm/reference?${disabled}`))
+      .status,
+    410,
+  );
+  await restart.change(target, "enable");
+  assert.equal(
+    (await restart.catalog(first.url)).engineeringHelp?.edition,
+    v1.id,
+  );
+  writeFileSync(first.metadata, "Name: vllm\nVersion: 2.0\n");
+  assert.equal(
+    (await restart.catalog(first.url)).engineeringHelp?.reason,
+    "incompatible",
+  );
+  await restart.change(target, "select", v1.id, 410);
+  rmSync(first.metadata);
+  assert.equal(
+    (await restart.catalog(first.url)).engineeringHelp?.reason,
+    "unknown",
+  );
+});
+
+test("changed payloads and symlinks cannot reuse validated editions", (t) => {
+  const root = temp(t);
+  const v1 = stage(root, "1.0", 1, "first");
+  const read = () => localEdition("vllm", join(root, "vllm"), v1.id);
+  assert.equal(read()?.articles.size, 2);
+  const path = join(v1.directory, "args/dtype.md");
+  writeFileSync(path, "tampered");
+  assert.throws(read, /mismatch/);
+  rmSync(path);
+  symlinkSync("port.md", path);
+  assert.throws(read, /payload/);
+});
+
+test("a same-size prose edit replaces the bundled edition without changing the runtime catalog", async (t) => {
+  const root = temp(t);
+  const bundled = stage(join(root, "fixture"), "0.31.0", 1, "first");
+  const content = join(root, "content");
+  const tree = join(content, "engine-args", "vllm");
+  cpSync(bundled.directory, tree, { recursive: true });
+  rmSync(join(tree, "manifest.json"));
+  writeFileSync(
+    join(tree, "source/help-source.json"),
+    JSON.stringify({
+      commit: "db9527a46873454610df6dbedf79a36d6bf1a7f6",
+      hash: bundled.manifest.sourceHash,
+    }),
+  );
+  const { url } = install(join(root, "vllm-bundled"), "0.31.0");
+  const { app, catalog, change } = node(root, content);
+  const before = await catalog(url);
+  const help = before.engineeringHelp!;
+  assert.equal(help.reason, "exact");
+  assert.equal(help.provider, "bundled");
+  assert.equal(before.options[0]?.doc.summary, "first");
+  const path = join(tree, "args/dtype.md");
+  const raw = readFileSync(path, "utf8");
+  writeFileSync(path, raw.replaceAll("first", "other"));
+  const after = await catalog(url);
+  assert.notEqual(after.engineeringHelp?.edition, help.edition);
+  assert.equal(after.options[0]?.doc.summary, "other");
+  assert.equal(after.source.hash, before.source.hash);
+  assert.equal(
+    (
+      await app.request(
+        `/api/engine-args/vllm/docs/--dtype?edition=${help.edition}`,
+      )
+    ).status,
+    410,
+  );
+  const local = stage(root, "0.31.0", 2, "local");
+  await change(help.target!, "select", local.id);
+  assert.equal((await catalog(url)).options[0]?.doc.summary, "local");
+  await change(help.target!, "rollback");
+  assert.equal(
+    (await catalog(url)).engineeringHelp?.edition,
+    after.engineeringHelp?.edition,
+  );
+  writeFileSync(path, "bad article");
+  const invalid = await catalog(url);
+  assert.equal(invalid.engineeringHelp?.reason, "invalid");
+  assert.equal(invalid.options[0]?.doc.exists, false);
+  assert.equal(invalid.options[0]?.help, before.options[0]?.help);
+});
+
+test("llama.cpp references take flags, defaults and choices from their own generated table", async (t) => {
+  const root = temp(t);
+  const { catalog } = node(root);
+  for (const [version, help, expected] of [
+    ["b10354", loadModeB10354, "mmap"],
+    ["b11539", loadModeB11539, "auto"],
+  ] as const) {
+    const description = help
+      .slice(help.indexOf("model loading mode"))
+      .replace(/\n +/g, "<br/>");
+    const source = Buffer.from(
+      `<!-- HELP_START -->\n| \`-lm, --load-mode MODE\` | ${description} |\n<!-- HELP_END -->\n`,
+    );
+    const files = new Map([
+      ["source/server-help.generated.md", source],
+      [
+        "args/load-mode.md",
+        Buffer.from(
+          `---\nschema: 1\nprimaryName: --load-mode\nrelated: []\n---\n# --load-mode\n\n${version}\n`,
+        ),
+      ],
+    ]);
+    const release = edition({
+      component: "llama.cpp",
+      distribution: "llama.cpp",
+      entrypoint: "llama-server",
+      target: { version },
+      sourceHash: createHash("sha256").update(source).digest("hex"),
+      payloadDigest: payloadDigest(files),
+    });
+    const dest = join(root, "llama.cpp", "editions", release.id);
+    for (const folder of ["args", "source"])
+      mkdirSync(join(dest, folder), { recursive: true });
+    for (const [name, bytes] of files) writeFileSync(join(dest, name), bytes);
+    writeFileSync(
+      join(dest, "manifest.json"),
+      JSON.stringify(release.manifest),
+    );
+    const reference = await catalog(
+      "/api/llama-args/reference?edition=" + release.id,
+    );
+    const flags = reference.options.filter((option) =>
+      option.primaryName.startsWith("-"),
+    );
+    assert.equal(flags.length, 1);
+    const mode = flags[0]!;
+    assert.equal(mode.compatibility.presentInBinary, false);
+    assert.equal(mode.doc.summary, version);
+    assert.equal(mode.defaultValue, expected);
+    assert.equal(mode.allowedValues.includes("auto"), expected === "auto");
+    assert.deepEqual(mode.names, ["-lm", "--load-mode"]);
+  }
+});

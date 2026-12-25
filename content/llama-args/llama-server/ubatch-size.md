@@ -3,16 +3,6 @@ schema: 1
 primaryName: "--ubatch-size"
 title: "--ubatch-size"
 summary: "Физический maximum micro-batch size для backend-вычисления. Обычно это первый параметр, который уменьшают при OOM на prompt processing."
-category: "Общие параметры"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "-ub"
-  - "--ubatch-size"
-allowedValues: []
-env:
-  - "LLAMA_ARG_UBATCH"
 related:
   - "--batch-size"
   - "--ctx-size"

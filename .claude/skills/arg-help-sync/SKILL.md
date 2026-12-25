@@ -7,7 +7,7 @@ description: Use when arriero reports that a stored argument-help snapshot diffe
 
 Follow the full procedure in `docs/ARGUMENT_HELP_WORKFLOW.md` — it is the single source of truth for this task. Read it before making changes.
 
-It carries two step lists, and they differ: llama.cpp has phantom help rows and a required `estimation` frontmatter class, while the Python engines have neither (`estimation` is rejected by the lint there) and instead follow a per-engine authoring contract at `content/engine-args/<engine>/_agent-prompt.md`. Read the list for the engine you are syncing, not the other one.
+Follow the engine's own step list. For llama.cpp check phantom help rows and maintain the required `estimation` class in `apps/api/src/arguments/llama-registry.json`. All engines keep runtime metadata out of article frontmatter. Python authoring contracts live at `content/engine-args/<engine>/_agent-prompt.md`.
 
 In short: review the source diff, edit only the affected Engineering help files, then write the new snapshot/hash and validate.
 

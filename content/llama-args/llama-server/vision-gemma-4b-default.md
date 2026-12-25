@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--vision-gemma-4b-default"
 title: "--vision-gemma-4b-default"
 summary: "Встроенный пресет для Gemma 3 4B IT QAT vision. Задает HF repo, порт 8014, auto context и включает Jinja."
-category: "Параметры llama-server"
-valueType: "flag"
-estimation: "preset-rewrite"
-valueHint: null
-aliases:
-  - "--vision-gemma-4b-default"
-allowedValues: []
-env: []
 related:
   - "--hf-repo"
   - "--hf-file"

@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--control-vector"
 title: "--control-vector"
 summary: "Загружает control vector GGUF со strength `1.0` и применяет его к слоям модели. Несколько файлов можно передать CSV-списком."
-category: "Общие параметры"
-valueType: "list"
-estimation: "normal"
-valueHint: "FNAME"
-aliases:
-  - "--control-vector"
-allowedValues: []
-env: []
 related:
   - "--control-vector-scaled"
   - "--control-vector-layer-range"

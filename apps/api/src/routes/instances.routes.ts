@@ -1,4 +1,6 @@
 import {
+  isActiveProcessStatus,
+  type InstanceInstallations,
   MemoryAssessmentBindRequestSchema,
   InstanceCreateSchema,
   InstancePreflightPreviewSchema,
@@ -39,6 +41,8 @@ import {
 } from "../process/log-summary.js";
 import { tailInstanceLog } from "../process/logs.js";
 import { validateInstanceStartPreflight } from "../process/preflight.js";
+import { identifyInstallation } from "../engine-installation/identity.js";
+import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
 import { latestProcessRun } from "../process/runs-repository.js";
 import { instanceReasoningProfile } from "../instances/reasoning-profile.js";
 import { stopStaleProcess } from "../process/stale.js";
@@ -166,6 +170,24 @@ export function registerInstanceRoutes(app: Hono) {
       return c.json({ error: "instance not found" }, 404);
     }
     return c.json({ data: instance });
+  });
+
+  app.get("/api/instances/:id/installation", async (c) => {
+    const instance = getInstance(c.req.param("id"));
+    if (!instance) return c.json({ error: "instance not found" }, 404);
+    const selected = await identifyInstallation(
+      instance.kind,
+      instance.binaryPath,
+    );
+    const run = latestProcessRun(instance.name);
+    const data: InstanceInstallations = {
+      selected,
+      running:
+        run && !run.stoppedAt && isActiveProcessStatus(run.status)
+          ? (parseLaunchSnapshot(run.launchSnapshot)?.installation ?? null)
+          : null,
+    };
+    return c.json({ data });
   });
 
   app.get("/api/instances/:id/runtime", (c) => {

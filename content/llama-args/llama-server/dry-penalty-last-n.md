@@ -3,14 +3,6 @@ schema: 1
 primaryName: "--dry-penalty-last-n"
 title: "--dry-penalty-last-n"
 summary: "Ограничивает, сколько последних токенов DRY сканирует в поиске повторов. По умолчанию `64`; `0` отключает DRY penalty по истории, отрицательные значения отклоняются."
-category: "Параметры сэмплинга"
-valueType: "number"
-estimation: "normal"
-valueHint: "N"
-aliases:
-  - "--dry-penalty-last-n"
-allowedValues: []
-env: []
 related:
   - "--dry-multiplier"
   - "--dry-base"

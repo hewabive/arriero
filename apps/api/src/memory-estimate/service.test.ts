@@ -4,6 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { getArgumentCatalogAsync } from "../arguments/catalog.js";
+import {
+  getArgumentDefaults,
+  saveArgumentDefaults,
+} from "../arguments/defaults-repository.js";
+import { assessmentEngine } from "../memory-assessment/engines.js";
+import { createPathCatalogEntry } from "../path-catalog/repository.js";
+import { buildLaunchSnapshot } from "../process/launch-snapshot.js";
+import { validateInstancePreflight } from "../process/preflight.js";
+import { loadModeB10354 } from "../test/llama-help.js";
 import {
   auxiliaryGgufPaths,
   estimateMemory,
@@ -675,5 +685,82 @@ test("estimateMemory reports an unknown instance", async () => {
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.match(result.reason, /instance not found/);
+  }
+});
+
+test("article changes affect only presentation for a launch, preflight, estimate and assessment", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "arriero-doc-invariance-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binaryPath = join(dir, "llama-server");
+  const model = join(dir, "model.gguf");
+  writeSyntheticModel(model);
+  writeFileSync(
+    binaryPath,
+    `#!/bin/sh
+cat <<'HELP'
+--model FNAME            model
+--fit [on|off]           fit
+${loadModeB10354}
+HELP
+`,
+    { mode: 0o755 },
+  );
+  const entry = createPathCatalogEntry({
+    kind: "binary",
+    path: binaryPath,
+    name: "article-test",
+  });
+  const instance = {
+    kind: "llama-server" as const,
+    name: "article-test",
+    binaryPath,
+    binaryPathRefId: entry.id,
+    cwd: dir,
+    status: "stopped" as const,
+    pid: null,
+    memory: [],
+    rpcWorkers: [],
+    positionalArgs: [],
+    env: { LLAMA_ARG_NO_KV_UNIFIED: "1" },
+    args: { "--model": model, "--fit": "off", "--load-mode": "mmap" },
+  };
+  const defaults = saveArgumentDefaults({
+    instance: [{ key: "--load-mode", value: "auto", valueType: "string" }],
+    engines: {},
+    updatedAt: null,
+  });
+  const article = join(dir, "load-mode.md");
+  const snapshot = async () => {
+    const catalog = await getArgumentCatalogAsync(binaryPath, {
+      docs: { directory: dir },
+    });
+    const mode = catalog.options.find((o) => o.primaryName === "--load-mode")!;
+    const memory = await estimateMemory(instance);
+    assert.equal(memory.ok, true);
+    assert.deepEqual(getArgumentDefaults(), defaults);
+    return {
+      doc: mode.doc,
+      runtime: {
+        argv: buildLaunchSnapshot(instance).cliArgs,
+        issues: (await validateInstancePreflight(instance)).issues,
+        controls: catalog.options.map(({ doc, ...option }) => option),
+        memory,
+        fingerprint: assessmentEngine(instance.kind)!.buildFingerprint(
+          instance,
+        ),
+      },
+    };
+  };
+  const absent = await snapshot();
+  assert.equal(absent.doc.exists, false);
+  for (const text of [
+    "---\nprimaryName: --load-mode\nsummary: Normal\n---\n",
+    "---\nmalformed: [",
+    "---\nprimaryName: --load-mode\nsummary: Replaced\nestimation: exits\nallowedValues: [auto]\nvalueType: flag\n---\n",
+  ]) {
+    writeFileSync(article, text);
+    const present = await snapshot();
+    assert.ok(present.doc.exists);
+    assert.deepEqual(present.runtime, absent.runtime);
   }
 });

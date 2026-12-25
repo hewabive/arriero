@@ -2,6 +2,7 @@ import { ArgumentOptionSchema, type ArgumentOption } from "@arriero/core";
 import { eq } from "drizzle-orm";
 import { existsSync } from "node:fs";
 
+import { catalogFingerprint } from "../engine-installation/runtime-files.js";
 import { db } from "../db/index.js";
 import { llamaArgumentCatalogs } from "../db/schema.js";
 import { fillMissingDefaultValues } from "./help-parser.js";
@@ -12,6 +13,7 @@ export type CachedArgumentCatalog = {
   binaryPath: string;
   binarySize: number;
   binaryMtimeMs: string;
+  runtimeFingerprint?: string | null;
   binaryModifiedAt: string;
   helpHash: string;
   options: ArgumentOption[];
@@ -24,6 +26,7 @@ function toCatalog(row: CatalogRow): CachedArgumentCatalog {
     binaryPath: row.binaryPath,
     binarySize: Number(row.binarySize),
     binaryMtimeMs: row.binaryMtimeMs,
+    runtimeFingerprint: row.runtimeFingerprint,
     binaryModifiedAt: row.binaryModifiedAt,
     helpHash: row.helpHash,
     options: fillMissingDefaultValues(
@@ -54,6 +57,10 @@ export function saveArgumentCatalog(
   const values = {
     binarySize: String(input.binarySize),
     binaryMtimeMs: input.binaryMtimeMs,
+    runtimeFingerprint:
+      input.runtimeFingerprint === undefined
+        ? catalogFingerprint(input.binaryPath, input.parserId)
+        : input.runtimeFingerprint,
     binaryModifiedAt: input.binaryModifiedAt,
     helpHash: input.helpHash,
     optionsJson: JSON.stringify(input.options),
