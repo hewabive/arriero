@@ -1,4 +1,7 @@
 import {
+  HelpSourceSchema,
+  HelpInstallationSchema,
+  HelpCopySchema,
   HelpJobSchema,
   HelpStatusSchema,
   HelpSourcesSchema,
@@ -498,4 +501,159 @@ test("component jobs exclude competing writers, cancel through the registry, and
     false,
   );
   assert.equal((await job(app, operation)).check?.release?.id, a.id);
+});
+
+test("an operator sees the target, pending revision and last job and can remove only unused local editions", async (t) => {
+  const { app, root, target, publish, index, help } = await fixture(t);
+  const base = "/api/components/help/vllm";
+  async function get(path: string) {
+    const response = await app.request(base + path);
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { data: unknown }).data;
+  }
+  const installations = async () =>
+    HelpInstallationSchema.array().parse(await get("/installations"));
+  const current = async () =>
+    (await installations()).find((row) => row.refId === target.refId)!;
+  const copies = async () =>
+    HelpCopySchema.array().parse(await get("/editions"));
+  const remove = (id: string) =>
+    app.request(base + "/editions/" + id, { method: "DELETE" });
+  const one = publish(1);
+  index(one);
+  const initial = await current();
+  assert.equal(initial.identity?.version, "1.0");
+  assert.deepEqual(initial.status?.context.target, target);
+  const check = await job(app, { action: "check", target });
+  const op = { target, edition: one.id, review: check.review! };
+  assert.equal((await current()).status?.check?.release?.id, one.id);
+  await job(app, { ...op, action: "download" });
+  assert.deepEqual((await copies())[0]?.protectedBy, []);
+  await job(app, { ...op, action: "activate" });
+  assert.equal(
+    HelpJobSchema.parse(await get("/latest")).operation.action,
+    "activate",
+  );
+  assert.equal((await current()).lastCheckedAt, check.check?.checkedAt);
+  assert.equal((await current()).status?.check, null);
+  assert.deepEqual((await copies())[0]?.protectedBy, ["active"]);
+  assert.equal((await remove(one.id)).status, 409);
+  await assert.rejects(
+    help.change({ target, action: "disable", expected: initial.expected! }),
+    /Refresh/,
+  );
+  const two = publish(2);
+  index(one, two);
+  const second = await job(app, { action: "check", target });
+  const updated = { target, edition: two.id, review: second.review! };
+  await job(app, { ...updated, action: "download" });
+  await job(app, { ...updated, action: "activate" });
+  assert.equal((await current()).status?.previous, one.id);
+  assert.equal((await remove(one.id)).status, 409);
+  const three = publish(3);
+  index(one, two, three);
+  const latest = await job(app, { action: "check", target });
+  const pending = { target, edition: three.id, review: latest.review! };
+  await job(app, { ...pending, action: "download" });
+  assert.equal((await copies()).length, 3);
+  const settings = helpSettings("vllm");
+  saveHelpSettings("vllm", {
+    ...settings,
+    pins: [{ distribution: "vllm", version: "1.0", edition: three.id }],
+  });
+  assert.equal((await remove(three.id)).status, 409);
+  saveHelpSettings("vllm", settings);
+  const broken = join(root, "selections", "0".repeat(64) + ".json");
+  writeFileSync(broken, "{");
+  assert.equal((await remove(three.id)).status, 409);
+  rmSync(broken);
+  assert.equal((await remove(three.id)).status, 200);
+  assert.equal((await remove(three.id)).status, 410);
+  assert.equal((await remove("bad-id")).status, 400);
+  assert.equal((await copies()).length, 2);
+  assert.equal((await current()).status?.downloaded, false);
+  assert.equal((await current()).status?.context.edition, two.id);
+  await assert.rejects(help.reference("vllm", three.id, target), /Refresh/);
+  await help.change({
+    target,
+    action: "rollback",
+    expected: (await current()).expected!,
+  });
+  assert.equal((await current()).status?.context.edition, one.id);
+});
+
+test("source revisions guard edits across tabs and component disablement suspends lookups", async (t) => {
+  const { app, target, publish, index, check, run } = await fixture(t);
+  const base = "/api/components/help";
+  const a = publish(1);
+  index(a);
+  await run({ action: "download", ...(await check(a)) });
+  const response = await app.request(base);
+  const sources = HelpSourceSchema.array().parse(
+    ((await response.json()) as { data: unknown }).data,
+  );
+  const source = sources.find((s) => s.component === "vllm")!;
+  const update = (enabled: boolean) =>
+    app.request(base + "/vllm", {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        "if-match": JSON.stringify(source.revision),
+      },
+      body: JSON.stringify({ ...source.settings, enabled }),
+    });
+  assert.equal((await update(false)).status, 200);
+  assert.equal((await update(true)).status, 412);
+  const editions = await app.request(base + "/vllm/editions");
+  assert.deepEqual(await editions.json(), { data: [] });
+  const listed = await app.request(base + "/vllm/installations");
+  const entries = HelpInstallationSchema.array().parse(
+    ((await listed.json()) as { data: unknown }).data,
+  );
+  assert.equal(
+    entries.find((row) => row.refId === target.refId)?.identity,
+    null,
+  );
+  assert.equal((await app.request(base + "/bogus/installations")).status, 400);
+  saveHelpSettings("vllm", source.settings);
+  assert.equal((await run({ action: "check", target })).downloaded, true);
+});
+
+test("local selection uses a fresh installation preview after the origin is detached", async (t) => {
+  const { target, delivery, app, publish, index, check, run } =
+    await fixture(t);
+  const release = publish(1);
+  index(release);
+  await run({ action: "download", ...(await check(release)) });
+  const preview = async () =>
+    (await delivery.installations("vllm")).find(
+      (item) => item.refId === target.refId,
+    )!;
+  const before = await preview();
+  saveHelpSettings("vllm", { ...helpSettings("vllm"), origin: null });
+  const select = (expected: string) =>
+    app.request("/api/engine-args/selection", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "select",
+        target,
+        expected,
+        edition: release.id,
+      }),
+    });
+  assert.equal((await select(before.expected!)).status, 410);
+  const valid = await preview();
+  assert.equal((await select(valid.expected!)).status, 200);
+  assert.equal((await preview()).status?.context.edition, release.id);
+  assert.equal((await select(valid.expected!)).status, 410);
+  saveHelpSettings("vllm", { ...helpSettings("vllm"), enabled: false });
+  const refs = await app.request("/api/engine-args/references");
+  const data = (await refs.json()) as {
+    data: Array<{ engineId: string; total: number | null }>;
+  };
+  assert.equal(
+    data.data.find((entry) => entry.engineId === "vllm")?.total,
+    null,
+  );
 });

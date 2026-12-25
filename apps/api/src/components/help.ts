@@ -1,5 +1,9 @@
 import {
   HelpComponentSchema,
+  HelpEditionIdSchema,
+  helpComponent,
+  pathCatalogBinaryEngineKind,
+  type HelpInstallation,
   HelpReviewSchema,
   HelpReleaseIndexSchema,
   proposeHelpEdition,
@@ -12,12 +16,14 @@ import {
 import {
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
 
 import { config } from "../config.js";
 import {
@@ -30,7 +36,12 @@ import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import { stagingPrefix, withGitStage, type GitDataSource } from "./git.js";
-import { helpPin } from "./repository.js";
+import { listPathCatalogEntries } from "../path-catalog/repository.js";
+import { mapWithConcurrency } from "../utils/concurrency.js";
+import { runtimeFingerprint } from "../engine-installation/runtime-files.js";
+import { ConfigBusyError } from "../config-git/state.js";
+import { withComponentLock } from "./lock.js";
+import { helpPin, helpSettings } from "./repository.js";
 
 type Snapshot = Awaited<ReturnType<HelpRepository["inspect"]>>;
 type Log = (message: string) => void;
@@ -162,6 +173,97 @@ function status(
 
 export class HelpDelivery {
   constructor(private readonly help = new HelpRepository()) {}
+
+  copies(component: HelpComponent) {
+    return this.help.copies(component);
+  }
+
+  async installations(component: HelpComponent) {
+    const entries = listPathCatalogEntries("binary").flatMap(
+      ({ id: refId, name, path, engineKind }) => {
+        const kind = pathCatalogBinaryEngineKind({ path, engineKind });
+        if (kind === "rpc-worker" || helpComponent(kind) !== component)
+          return [];
+        return [{ refId, name, path, kind }];
+      },
+    );
+    return mapWithConcurrency(
+      entries,
+      3,
+      async (entry): Promise<HelpInstallation> => {
+        const { refId, kind, path } = entry;
+        const item: HelpInstallation = {
+          ...entry,
+          identity: null,
+          enabled: false,
+          expected: null,
+          status: null,
+          lastCheckedAt: null,
+          error: null,
+        };
+        if (!helpSettings(component).enabled) return item;
+        try {
+          const fingerprint = runtimeFingerprint(
+            resolve(path),
+            component !== "llama.cpp",
+          );
+          if (!fingerprint) return { ...item, error: "Launcher unavailable" };
+          const target = { refId, kind, fingerprint };
+          const snapshot = await this.help.inspect(target);
+          const root = sourceRoot(this.help.runtime, component);
+          const check = cachedReview(root, target);
+          return {
+            ...entry,
+            identity: snapshot.identity,
+            enabled: snapshot.state.enabled,
+            expected: snapshot.expected,
+            lastCheckedAt: check?.checkedAt ?? null,
+            status: status(root, snapshot, check),
+            error: null,
+          };
+        } catch (err) {
+          logger.warn(
+            { err, component, refId },
+            "Cannot inspect help installation",
+          );
+          return {
+            ...item,
+            error:
+              err instanceof Error ? err.message : "Installation unavailable",
+          };
+        }
+      },
+    );
+  }
+
+  remove(component: HelpComponent, edition: string) {
+    const id = HelpEditionIdSchema.parse(edition);
+    return withComponentLock(component, async () => {
+      if (!helpSettings(component).enabled)
+        throw new ConfigBusyError("Help is disabled");
+      const root = sourceRoot(this.help.runtime, component);
+      const directory = join(root, "editions", id);
+      const { ids, invalid } = this.help.protection(component);
+      if (invalid || ids.has(id))
+        throw new ConfigBusyError(
+          "The edition is protected by a selection or pin",
+        );
+      if (
+        !checkedDirectory(join(root, "editions")) ||
+        !checkedDirectory(directory)
+      )
+        throw new StaleHelpError();
+      const stage = mkdtempSync(join(root, stagingPrefix));
+      try {
+        renameSync(directory, join(stage, id));
+      } finally {
+        await rm(stage, { recursive: true, force: true }).catch((err) =>
+          logger.warn({ err, stage }, "Edition cleanup deferred to restart"),
+        );
+      }
+      return id;
+    });
+  }
 
   async status(target: HelpTarget) {
     const snapshot = await this.help.inspect(target);

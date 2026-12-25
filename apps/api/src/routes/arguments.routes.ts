@@ -21,6 +21,7 @@ import {
   getEngineHelpSourceAdapter,
   listEngineHelpSourceAdapters,
 } from "../arguments/help-source-adapters.js";
+import { helpSettings } from "../components/repository.js";
 import { ConfigBusyError } from "../config-git/busy.js";
 import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
 import { parseJsonBody } from "./validation.js";
@@ -183,7 +184,12 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
   });
 
   app.get("/api/engine-args/references", (c) => {
-    return c.json({ data: engineArgumentReferenceSummaries() });
+    return c.json({
+      data: engineArgumentReferenceSummaries((id) => {
+        const component = HelpComponentSchema.safeParse(id);
+        return !component.success || helpSettings(component.data).enabled;
+      }),
+    });
   });
 
   app.get("/api/engine-args/:engineId/reference", reference);

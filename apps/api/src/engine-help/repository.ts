@@ -8,6 +8,7 @@ import {
   type EngineInstallationIdentity,
   type HelpComponent,
   type HelpContext,
+  type HelpCopy,
   type HelpSelectionChange,
   type HelpTarget,
   type LlamaArgumentEngineeringDoc,
@@ -149,24 +150,76 @@ export class HelpRepository {
     return stateSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   }
 
-  reconcile(component: HelpComponent) {
-    const settings = helpSettings(component);
-    if (!settings.enabled) return;
-    const ids = new Set(settings.pins.map((pin) => pin.edition));
+  protection(component: HelpComponent) {
+    const ids = new Map<string, HelpCopy["protectedBy"]>();
+    const mark = (id: string, reason: HelpCopy["protectedBy"][number]) => {
+      const reasons = ids.get(id) ?? [];
+      if (!reasons.includes(reason)) reasons.push(reason);
+      ids.set(id, reasons);
+    };
+    for (const pin of helpSettings(component).pins) mark(pin.edition, "pin");
+    let invalid = false;
+    checkedDirectory(this.runtime);
+    checkedDirectory(join(this.runtime, component));
     const selections = join(this.runtime, component, "selections");
     if (checkedDirectory(selections)) {
       for (const file of readdirSync(selections)) {
         if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
         try {
           const { active, previous } = this.state(join(selections, file));
-          if (active) ids.add(active);
-          if (previous) ids.add(previous);
+          if (active) mark(active, "active");
+          if (previous) mark(previous, "previous");
         } catch (err) {
+          invalid = true;
           logger.warn({ err, component, file }, "Invalid local help selection");
         }
       }
     }
-    for (const id of ids) {
+    return { ids, invalid };
+  }
+
+  copies(component: HelpComponent): HelpCopy[] {
+    if (!helpSettings(component).enabled) return [];
+    const { ids, invalid } = this.protection(component);
+    const copies: HelpCopy[] = [];
+    try {
+      const bundled = bundledEdition(component, this.contentRoot);
+      if (bundled)
+        copies.push({
+          id: bundled.id,
+          manifest: bundled.manifest,
+          provider: "bundled",
+          protectedBy: ids.get(bundled.id) ?? [],
+        });
+    } catch (err) {
+      logger.warn({ err, component }, "Cannot list bundled help");
+    }
+    const root = join(this.runtime, component);
+    const editions = join(root, "editions");
+    if (checkedDirectory(editions)) {
+      for (const id of readdirSync(editions).sort()) {
+        if (!HelpEditionIdSchema.safeParse(id).success) continue;
+        let manifest = null;
+        try {
+          manifest = localEdition(component, root, id)?.manifest ?? null;
+        } catch (err) {
+          logger.warn(
+            { err, component, id },
+            "Invalid downloaded help edition",
+          );
+        }
+        const protectedBy = [...(ids.get(id) ?? [])];
+        if (invalid) protectedBy.push("invalid-selection");
+        copies.push({ id, manifest, provider: "local", protectedBy });
+      }
+    }
+    return copies;
+  }
+
+  reconcile(component: HelpComponent) {
+    if (!helpSettings(component).enabled) return;
+    const { ids } = this.protection(component);
+    for (const id of ids.keys()) {
       try {
         if (!this.edition(component, id))
           logger.warn(
@@ -358,7 +411,8 @@ export class HelpRepository {
       settings,
       expected,
     } = await this.inspect(target);
-    if (review && review.expected !== expected) throw new StaleHelpError();
+    const guard = review?.expected ?? input.expected;
+    if (guard && guard !== expected) throw new StaleHelpError();
     if (input.action === "select" && settings.origin && !review)
       throw new Error("Activate a checked edition through the component job");
     const next = { ...current, generation: newId() };

@@ -1,5 +1,6 @@
 import {
   HelpComponentSchema,
+  HelpEditionIdSchema,
   HelpOperationSchema,
   HelpSettingsSchema,
   HelpTargetSchema,
@@ -8,9 +9,15 @@ import type { Hono } from "hono";
 import { z } from "zod";
 
 import { HelpDelivery } from "../components/help.js";
-import { cancelHelpJob, getHelpJob, startHelpJob } from "../components/jobs.js";
+import {
+  cancelHelpJob,
+  getHelpJob,
+  latestHelpJob,
+  startHelpJob,
+} from "../components/jobs.js";
 import { helpSettings, saveHelpSettings } from "../components/repository.js";
 import { StaleHelpError } from "../engine-help/repository.js";
+import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import { parseJsonBody } from "./validation.js";
 
 export function registerComponentRoutes(
@@ -19,10 +26,10 @@ export function registerComponentRoutes(
 ) {
   app.get("/api/components/help", (c) =>
     c.json({
-      data: HelpComponentSchema.options.map((component) => ({
-        component,
-        settings: helpSettings(component),
-      })),
+      data: HelpComponentSchema.options.map((component) => {
+        const settings = helpSettings(component);
+        return { component, settings, revision: canonicalJsonDigest(settings) };
+      }),
     }),
   );
   app.put("/api/components/help/:component", async (c) => {
@@ -30,6 +37,16 @@ export function registerComponentRoutes(
     if (!component.success)
       return c.json({ error: "Unknown help component" }, 400);
     const settings = await parseJsonBody(c, HelpSettingsSchema);
+    const expected = c.req.header("If-Match");
+    if (
+      expected &&
+      expected !==
+        JSON.stringify(canonicalJsonDigest(helpSettings(component.data)))
+    )
+      return c.json(
+        { error: "Source settings changed. Refresh before saving." },
+        412,
+      );
     try {
       return c.json({ data: saveHelpSettings(component.data, settings) });
     } catch (error) {
@@ -37,6 +54,37 @@ export function registerComponentRoutes(
         return c.json({ error: error.message }, 400);
       throw error;
     }
+  });
+  app.get("/api/components/help/:component/installations", async (c) => {
+    const component = HelpComponentSchema.safeParse(c.req.param("component"));
+    if (!component.success)
+      return c.json({ error: "Unknown help component" }, 400);
+    return c.json({ data: await delivery.installations(component.data) });
+  });
+  app.get("/api/components/help/:component/editions", (c) => {
+    const component = HelpComponentSchema.safeParse(c.req.param("component"));
+    if (!component.success)
+      return c.json({ error: "Unknown help component" }, 400);
+    return c.json({ data: delivery.copies(component.data) });
+  });
+  app.delete("/api/components/help/:component/editions/:edition", async (c) => {
+    const component = HelpComponentSchema.safeParse(c.req.param("component"));
+    const id = HelpEditionIdSchema.safeParse(c.req.param("edition"));
+    if (!component.success || !id.success)
+      return c.json({ error: "Invalid help edition" }, 400);
+    try {
+      return c.json({ data: await delivery.remove(component.data, id.data) });
+    } catch (error) {
+      if (error instanceof StaleHelpError)
+        return c.json({ error: error.message }, 410);
+      throw error;
+    }
+  });
+  app.get("/api/components/help/:component/latest", (c) => {
+    const component = HelpComponentSchema.safeParse(c.req.param("component"));
+    if (!component.success)
+      return c.json({ error: "Unknown help component" }, 400);
+    return c.json({ data: latestHelpJob(component.data) });
   });
   app.get("/api/components/help/status", async (c) => {
     const target = HelpTargetSchema.safeParse(c.req.query());

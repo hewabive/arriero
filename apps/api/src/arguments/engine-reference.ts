@@ -138,8 +138,19 @@ export function toArgumentOption(
   };
 }
 
-export function engineArgumentReferenceSummaries() {
+export function engineArgumentReferenceSummaries(
+  enabled: (id: string) => boolean,
+) {
   return listEngineArgumentReferences().map((engine) => {
+    if (!enabled(engine.engineId))
+      return {
+        ...engine,
+        entrypoint: null,
+        commit: null,
+        updatedAt: null,
+        total: null,
+        documented: 0,
+      };
     const metadata = readEngineExtractMetadata(engine.engineId);
     const stored = readStoredEngineExtract(engine.engineId);
     return {

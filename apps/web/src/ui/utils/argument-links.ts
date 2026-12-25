@@ -6,11 +6,12 @@ import {
 } from "@arriero/core";
 
 export function argumentHelpHref(
-  primaryName: string,
-  help: HelpContext,
+  primaryName: string | null,
+  help: Pick<HelpContext, "component" | "edition" | "target">,
   node: string,
 ) {
-  const params = new URLSearchParams({ arg: primaryName, node });
+  const params = new URLSearchParams({ node });
+  if (primaryName) params.set("arg", primaryName);
   if (help.edition) params.set("edition", help.edition);
   if (help.target) {
     params.set("kind", help.target.kind);

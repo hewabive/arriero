@@ -32,6 +32,7 @@ export type AppRoute =
   | "presets"
   | "paths"
   | "args"
+  | "components"
   | "build"
   | "environments"
   | "source-sync"
@@ -300,8 +301,23 @@ const navSections: NavSection[] = [
         label: "Arguments",
         title: "Arguments",
         description:
-          "Engine arguments with engineering help, defaults and source sync",
+          "Browse engineering help editions and configure argument defaults",
         keywords: ["flags", "help", "llama.cpp", "vllm", "sglang"],
+      },
+      {
+        route: "components",
+        label: "Components",
+        title: "Components",
+        description:
+          "Manage engineering help for the engines installed on this node",
+        keywords: [
+          "help",
+          "editions",
+          "git",
+          "documentation",
+          "updates",
+          "rollback",
+        ],
       },
       {
         route: "build",

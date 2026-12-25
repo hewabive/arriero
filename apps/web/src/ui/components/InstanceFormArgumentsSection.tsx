@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Anchor,
   Box,
   Button,
   Group,
@@ -10,6 +11,8 @@ import {
 } from "@mantine/core";
 import { Plus, RefreshCw } from "lucide-react";
 
+import { useActiveNode } from "../NodeContext";
+import { argumentHelpHref } from "../utils/argument-links";
 import { ArgumentPicker } from "./ArgumentPicker";
 import { ArgumentRow } from "./ArgumentRow";
 import {
@@ -27,12 +30,26 @@ export function InstanceFormArgumentsSection({
 }: {
   fm: InstanceFormController;
 }) {
+  const { activeNodeId } = useActiveNode();
+  const help = fm.argsCatalogQuery.data?.data.engineeringHelp;
   return (
     <Stack gap="xs">
       <Group justify="space-between">
-        <Text fw={600} size="sm">
-          Arguments
-        </Text>
+        <Group gap="sm">
+          <Text fw={600} size="sm">
+            Arguments
+          </Text>
+          {help?.edition && (
+            <Anchor
+              size="xs"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={argumentHelpHref(null, help, activeNodeId)}
+            >
+              Open help · {help.version ?? "snapshot"} · r{help.revision}
+            </Anchor>
+          )}
+        </Group>
         <Group gap="xs">
           <Switch
             size="sm"

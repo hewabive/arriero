@@ -49,6 +49,7 @@ import { countInstanceStatuses } from "./utils/instance-status";
 import { countLabel } from "./utils/plural";
 import { type LaunchMonitor, isLaunchTerminalStatus } from "./utils/launch";
 import { ApiLabView } from "./views/ApiLabView";
+import { ComponentsView } from "./views/ComponentsView";
 import { ArgumentsView } from "./views/ArgumentsView";
 import { BenchmarkView } from "./views/BenchmarkView";
 import { BuildView } from "./views/BuildView";
@@ -485,6 +486,7 @@ export function App() {
             )}
 
             {canUseAdmin && route === "args" && <ArgumentsView />}
+            {canUseAdmin && route === "components" && <ComponentsView />}
 
             {canUseAdmin && route === "benchmark" && <BenchmarkView />}
 

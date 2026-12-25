@@ -1,5 +1,6 @@
 import {
   HelpSourcesSchema,
+  matchingHelpPins,
   configGitPortableFilePath,
   type HelpComponent,
   type HelpSettings,
@@ -48,15 +49,7 @@ export function helpPin(
   settings: HelpSettings,
   identity: EngineInstallationIdentity,
 ) {
-  const matches = settings.pins.filter(
-    (pin) =>
-      pin.distribution === identity.distribution &&
-      ("version" in pin
-        ? pin.version === identity.version
-        : !!identity.commit &&
-          identity.commit.length >= 7 &&
-          pin.commit.startsWith(identity.commit)),
-  );
+  const matches = matchingHelpPins(settings, identity);
   if (new Set(matches.map((pin) => pin.edition)).size > 1)
     throw new Error("Conflicting version and commit pins");
   return matches[0]?.edition ?? null;

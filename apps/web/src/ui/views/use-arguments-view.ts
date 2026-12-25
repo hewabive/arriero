@@ -11,7 +11,6 @@ import {
   getEngineArgumentDoc,
   getEngineArgumentReference,
   getLlamaArgumentDefaults,
-  getLlamaArgumentDocsSyncReport,
   updateLlamaArgumentDefaults,
 } from "../../api/client";
 import { displayEngineeringMarkdown } from "../components/EngineeringMarkdown";
@@ -48,7 +47,6 @@ export function useArgumentsView(engineId?: string) {
   const [defaultValueDrafts, setDefaultValueDrafts] = useState<
     Record<string, string>
   >({});
-  const [docsSyncEnabled, setDocsSyncEnabled] = useState(false);
 
   const { activeNodeId } = useActiveNode();
   const wrongNode =
@@ -79,15 +77,6 @@ export function useArgumentsView(engineId?: string) {
       : argsCatalogQuery.data?.data;
   const engineeringHelp = argsCatalog?.engineeringHelp;
   const standalone = !routeParams.target && !routeParams.edition;
-  const docsSyncQuery = useQuery({
-    queryKey: ["llama-arg-docs-sync"],
-    queryFn: () => getLlamaArgumentDocsSyncReport(),
-    enabled: docsSyncEnabled && !engineId && standalone && !routeError,
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
   const options = argsCatalog?.options ?? [];
   const categories = useMemo(
     () =>
@@ -190,15 +179,6 @@ export function useArgumentsView(engineId?: string) {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
-
-  useEffect(() => {
-    if (!argsCatalog || docsSyncEnabled || engineId) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setDocsSyncEnabled(true), 1_000);
-    return () => window.clearTimeout(timeout);
-  }, [argsCatalog, docsSyncEnabled, engineId]);
 
   useEffect(() => {
     const routeArg = routeParams.arg;
@@ -353,6 +333,7 @@ export function useArgumentsView(engineId?: string) {
     links,
     relatedLinks,
     engineeringHelp,
+    routeParams,
     routeError,
     standalone,
     setSearch,
@@ -366,7 +347,6 @@ export function useArgumentsView(engineId?: string) {
     setDefaultValueDrafts,
     argsCatalogQuery,
     argsCatalog,
-    docsSyncQuery,
     options,
     categories,
     valueTypes,

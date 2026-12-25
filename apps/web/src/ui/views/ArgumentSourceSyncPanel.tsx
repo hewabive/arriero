@@ -1,5 +1,5 @@
 import type { LlamaArgumentDocsSyncReport } from "@arriero/core";
-import { Alert, Anchor, Code, Stack, Text } from "@mantine/core";
+import { Alert, Code, Stack, Text } from "@mantine/core";
 import { AlertTriangle } from "lucide-react";
 
 export function SourceSyncPanel(props: {
@@ -12,8 +12,7 @@ export function SourceSyncPanel(props: {
   if (props.error) {
     return (
       <Alert color="red" icon={<AlertTriangle size={16} />} variant="light">
-        Не удалось проверить актуальность справки по аргументам:{" "}
-        {props.error.message}
+        Could not compare the bundled snapshot. {props.error.message}
       </Alert>
     );
   }
@@ -55,10 +54,8 @@ export function SourceSyncPanel(props: {
       <Stack gap="xs" mt="xs">
         {sourceUnavailable && (
           <Alert color="red" icon={<AlertTriangle size={16} />} variant="light">
-            Не удалось проверить актуальность справки по аргументам. Если список
-            аргументов выглядит неверно, проверьте путь к llama.cpp в настройках
-            и сверяйте спорные параметры через <Code>llama-server --help</Code>{" "}
-            текущего бинарника.
+            The llama.cpp checkout is unavailable. Check the source path and use
+            <Code>llama-server --help</Code> to verify the installed binary.
             {report.source.error && (
               <Text mt={4} size="sm">
                 {report.source.error}
@@ -69,9 +66,7 @@ export function SourceSyncPanel(props: {
 
         {helpUnavailable && (
           <Alert color="red" icon={<AlertTriangle size={16} />} variant="light">
-            Не удалось сравнить сохраненный справочник аргументов с текущим
-            llama.cpp. Если вы видите странное описание аргумента, сверяйте его
-            через <Code>llama-server --help</Code> текущего бинарника.
+            The local checkout and the bundled snapshot could not be compared.
             {(report.helpSource.current.error ||
               report.helpSource.stored.error) && (
               <Text mt={4} size="sm">
@@ -89,9 +84,8 @@ export function SourceSyncPanel(props: {
             variant="light"
           >
             <Text size="sm">
-              Справка по аргументам не соответствует текущей версии llama.cpp.
-              Подробный diff — на странице{" "}
-              <Anchor href="#/source-sync">Source Sync</Anchor>.
+              The bundled snapshot differs from this checkout. Review the
+              argument help diff below.
             </Text>
           </Alert>
         )}
@@ -103,9 +97,8 @@ export function SourceSyncPanel(props: {
             variant="light"
           >
             <Text size="sm">
-              В сгенерированном help-блоке llama.cpp есть строки без
-              соответствующего аргумента в <Code>common/arg.cpp</Code> — такие
-              флаги бинарник не принимает:
+              These rows in the generated reference have no matching flag in{" "}
+              <Code>common/arg.cpp</Code>.
             </Text>
             <Stack gap={2} mt={4}>
               {phantomRows.map((row) => (
@@ -121,9 +114,7 @@ export function SourceSyncPanel(props: {
             icon={<AlertTriangle size={16} />}
             variant="light"
           >
-            Проверка справки использует локально измененный checkout llama.cpp.
-            Если изменения не ваши или описание аргументов выглядит неожиданно,
-            дождитесь завершения обновления и перезагрузите страницу.
+            The comparison includes local changes to the llama.cpp checkout.
           </Alert>
         )}
       </Stack>

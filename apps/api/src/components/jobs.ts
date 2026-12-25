@@ -1,4 +1,9 @@
-import { helpComponent, type HelpJob, type HelpOperation } from "@arriero/core";
+import {
+  helpComponent,
+  type HelpComponent,
+  type HelpJob,
+  type HelpOperation,
+} from "@arriero/core";
 import { ConfigBusyError } from "../config-git/busy.js";
 import { redactGitOutput } from "../git/process.js";
 import { getActiveJob, registerActiveJob } from "../jobs/registry.js";
@@ -75,4 +80,8 @@ export function cancelHelpJob(id: string) {
   const active = getActiveJob(domain, job.component);
   if (active?.jobId === id) active.cancel();
   return job;
+}
+
+export function latestHelpJob(component: HelpComponent) {
+  return jobs.list(32).find((job) => job.component === component) ?? null;
 }

@@ -1,5 +1,7 @@
+import { HelpComponentSchema, type HelpComponent } from "@arriero/core";
 import {
   Alert,
+  Anchor,
   Badge,
   Group,
   Paper,
@@ -21,9 +23,15 @@ import { countLabel } from "../utils/plural";
 import { formatLocalDateTime } from "../utils/time";
 import { ArgumentDetailPanel } from "./ArgumentDetailPanel";
 import { ArgumentReferenceList } from "./ArgumentReferenceList";
-import { SourceSyncPanel } from "./ArgumentSourceSyncPanel";
 import { allFilterValue } from "./arguments-view-helpers";
-import { useArgumentsView } from "./use-arguments-view";
+import {
+  useArgumentsView,
+  type ArgumentsViewController,
+} from "./use-arguments-view";
+import { useActiveNode } from "../NodeContext";
+import { argumentHelpHref } from "../utils/argument-links";
+import { useHelpCopies } from "./use-help-component";
+import { editionLabel } from "./help-labels";
 
 function EngineReferenceSummary({ engineId }: { engineId: string }) {
   const queryClient = useQueryClient();
@@ -118,35 +126,99 @@ function EngineSwitcher(props: {
   );
 }
 
+function EditionPicker({
+  component,
+  fm,
+}: {
+  component: HelpComponent;
+  fm: ArgumentsViewController;
+}) {
+  const { activeNodeId } = useActiveNode();
+  const copies = useHelpCopies(component, !fm.routeError);
+  const { target, edition, arg } = fm.routeParams;
+  const choices = new Map<string, string>();
+  for (const copy of copies.data?.data ?? []) {
+    if (!copy.manifest) continue;
+    choices.set(
+      copy.id,
+      `${copy.provider === "local" ? "Local" : "Bundled"} · ${editionLabel(copy.manifest)} · ${copy.id.slice(0, 7)}`,
+    );
+  }
+  if (edition && !choices.has(edition))
+    choices.set(edition, `Edition ${edition.slice(0, 10)}`);
+  return (
+    <>
+      {(choices.size > 0 || target) && (
+        <TouchSelect
+          aria-label="Help edition"
+          w={290}
+          maw="100%"
+          data={[
+            { value: "default", label: "Standalone reference" },
+            ...Array.from(choices, ([value, label]) => ({ value, label })),
+          ]}
+          value={edition ?? "default"}
+          allowDeselect={false}
+          onChange={(value) => {
+            if (!value) return;
+            const standalone = value === "default";
+            window.location.hash = argumentHelpHref(
+              arg,
+              {
+                component,
+                edition: standalone ? null : value,
+                target: standalone ? null : target,
+              },
+              activeNodeId,
+            );
+          }}
+        />
+      )}
+      <Anchor size="sm" href={"#/components/" + component}>
+        Manage help
+      </Anchor>
+      {copies.error && (
+        <Text size="xs" c="orange">
+          {copies.error.message}
+        </Text>
+      )}
+    </>
+  );
+}
+
 export function ArgumentsView() {
   const [subpath, setSubpath] = useHashSubpath("args");
   const engineId = subpath.split("/")[0] || undefined;
   const fm = useArgumentsView(engineId);
+  const component = HelpComponentSchema.safeParse(engineId ?? "llama.cpp").data;
 
   return (
     <Stack gap="md" className="args-view">
       <Group gap="sm">
         <EngineSwitcher engineId={engineId} onChange={setSubpath} />
-        {fm.engineeringHelp?.edition && (
-          <Group gap="xs">
-            <Badge variant="outline">
-              {fm.engineeringHelp.provider} ·{" "}
-              {fm.engineeringHelp.version ?? "snapshot"} · revision{" "}
-              {fm.engineeringHelp.revision}
-            </Badge>
-            {fm.engineeringHelp.reason === "exact" ||
-            fm.engineeringHelp.reason === "compatible" ? (
-              <Badge color="teal">{fm.engineeringHelp.reason} match</Badge>
-            ) : (
-              <Text size="sm" c="yellow">
-                {fm.engineeringHelp.reason === "incompatible"
-                  ? "Reference only. This edition does not match the selected installation."
-                  : "Reference only. Compatibility with your installation is unverified."}
-              </Text>
-            )}
-          </Group>
+        {component && !fm.routeError && (
+          <EditionPicker component={component} fm={fm} />
         )}
       </Group>
+      {fm.engineeringHelp?.edition && (
+        <Group gap="xs">
+          <Badge variant="outline">
+            {fm.engineeringHelp.provider} ·{" "}
+            {fm.engineeringHelp.version ?? "snapshot"} · revision{" "}
+            {fm.engineeringHelp.revision}
+          </Badge>
+          {fm.engineeringHelp.reason === "exact" ||
+          fm.engineeringHelp.reason === "compatible" ? (
+            <Badge color="teal">{fm.engineeringHelp.reason} match</Badge>
+          ) : (
+            <Text size="sm" c="yellow">
+              {fm.engineeringHelp.reason === "incompatible"
+                ? "Reference only. This edition does not match the selected installation."
+                : "Reference only. Compatibility with your installation is unverified."}
+            </Text>
+          )}
+        </Group>
+      )}
       {fm.routeError && <Alert color="orange">{fm.routeError}</Alert>}
       {!fm.routeError && fm.argsCatalogQuery.isError && (
         <Alert color="red" icon={<AlertTriangle size={18} />} variant="light">
@@ -154,16 +226,7 @@ export function ArgumentsView() {
         </Alert>
       )}
 
-      {fm.argsCatalog && fm.standalone && !engineId && (
-        <SourceSyncPanel
-          report={fm.docsSyncQuery.data?.data}
-          error={
-            fm.docsSyncQuery.isError ? (fm.docsSyncQuery.error as Error) : null
-          }
-        />
-      )}
-
-      {engineId && fm.standalone && !fm.routeError && (
+      {engineId && fm.standalone && fm.argsCatalog && (
         <EngineReferenceSummary key={engineId} engineId={engineId} />
       )}
 

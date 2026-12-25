@@ -54,21 +54,16 @@ that the snapshot matches the checkout read by the CLI, not that the checkout wa
 
 ## User Signal
 
-The standalone bundled llama.cpp reference on the `Arguments` page compares its snapshot hash
-with the current generated help block from the configured source repo. Open the source sync
-warning for details. References opened from a specific installation show version compatibility
-separately and skip this checkout comparison.
+The Sources page (`#/source-sync`) compares the bundled llama.cpp snapshot hash with the
+generated help block in the configured checkout. The warning includes missing inputs, local
+changes and phantom rows. Review the diff in the argument help check. The application tracks
+snapshot drift as a whole. Each Python adapter shows the snapshot and checkout commits, sync
+status, pending commits and an on-demand diff inside its repository panel. Writing a snapshot
+remains a CLI action.
 
-- Hash matches: no action.
-- Hash differs: show one global warning that the argument reference may not match the current llama.cpp source.
-- Missing source/snapshot: show a source-sync error.
-
-The app does not mark individual argument docs as needing review when llama.cpp gets a new commit.
-
-For the Python engines the signal surfaces on the Source sync page (`#/source-sync`) instead, one
-help-source row per adapter inside its repository's panel: status badge, snapshot vs checkout commit,
-signal, pending commits and an on-demand diff. That page is read-only — writing a snapshot stays a
-CLI action.
+The [Components page](ENGINE_HELP_EDITIONS.md#operator-workflow) manages published editions
+on the selected node. Arguments displays compatibility with the selected installation independently
+of checkout drift.
 
 ## Agent Workflow — llama.cpp
 

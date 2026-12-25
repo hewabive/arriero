@@ -38,6 +38,7 @@ import { useState } from "react";
 import {
   cloneSourceRepository,
   getLlamaArgumentHelpDiff,
+  getLlamaArgumentDocsSyncReport,
   getSourceRepositoryDrift,
   listEngineHelpSources,
   listSourceRepositories,
@@ -47,6 +48,7 @@ import {
 import { LazyDiff } from "../components/LazyDiff";
 import { formatLocalDateTime } from "../utils/time";
 import { countLabel } from "../utils/plural";
+import { SourceSyncPanel } from "./ArgumentSourceSyncPanel";
 import { EngineHelpSourcePanel } from "./EngineHelpSourcePanel";
 import { SourceOperationPanel } from "./SourceOperationPanel";
 import {
@@ -349,6 +351,17 @@ function SourceRepositoryPanel({
   const queryClient = useQueryClient();
   const sourceOperation = useSourceRepositoryOperation(repository.spec.id);
 
+  const showBundledHelp =
+    repository.spec.id === LLAMA_CPP_SOURCE_ID &&
+    repository.valid &&
+    repository.state !== "busy";
+  const docsSyncQuery = useQuery({
+    queryKey: ["llama-arg-docs-sync"],
+    queryFn: getLlamaArgumentDocsSyncReport,
+    enabled: showBundledHelp,
+    retry: false,
+  });
+
   const driftQuery = useQuery({
     queryKey: ["source-repository-drift", repository.spec.id],
     queryFn: () => getSourceRepositoryDrift(repository.spec.id),
@@ -550,6 +563,12 @@ function SourceRepositoryPanel({
           onCancel={() => sourceOperation.cancelMutation.mutate()}
         />
 
+        {showBundledHelp && (
+          <SourceSyncPanel
+            report={docsSyncQuery.data?.data}
+            error={docsSyncQuery.error}
+          />
+        )}
         {repository.valid &&
           repository.state !== "busy" &&
           helpSources.map((row) => (

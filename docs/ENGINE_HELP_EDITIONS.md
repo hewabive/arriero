@@ -10,6 +10,33 @@ without an explicit selection can use the bundled snapshot if it matches. A miss
 selection leaves the runtime catalog usable without a verified article. Adding files never changes
 an active selection. Standalone browsing is independent of the selection.
 
+## Operator workflow
+
+Choose the node in the header and open **Engines → Components** (`#/components`). Select
+llama.cpp, vLLM or SGLang. The SGLang source also serves KTransformers. The page lists launchers
+from that node's path catalog, including inaccessible paths. Register a missing launcher there.
+
+1. Set a trusted Git origin and match policy. Checks are manual. Refreshing the inventory reads
+   local state without contacting Git.
+2. Choose **Check for updates** on an installation. Review the proposed version, revision,
+   match reason and commit. **Download** prepares a local copy. **Activate** shows the affected
+   installations before saving the selection. Neither step restarts the engine.
+3. Use **Pin edition** to keep a target on the current edition. A pin applies to every installation
+   with that distribution and version or commit. Remove a pin before rolling back to a different
+   ID. **Roll back** swaps the current and previous choices after local validation.
+4. Use **Disable here** for a single installation or the source switch for the entire engine family.
+   Both keep downloaded files and selections. Clearing the origin leaves a local-only source.
+   Compatible available editions can then be selected directly without a Git check.
+5. Use **Remove** on an unused downloaded copy to free space. Active, previous and pinned editions
+   are protected even when a launcher is disabled or has left the catalog. A malformed selection
+   blocks removal. Open links to removed copies expire.
+
+**Open help** in an instance form follows the selected launcher. The edition picker in
+**Arguments** browses local and bundled editions without changing an installation. Switching
+editions from an installation link keeps the target for compatibility feedback. **Standalone
+reference** drops that target. The **Sources** page compares bundled authoring inputs with the
+upstream checkout independently of installed editions.
+
 ## Matching
 
 A manifest names one distribution and entrypoint. KTransformers requires explicit `sglang-kt` and
@@ -80,6 +107,14 @@ previous, pinned and currently open versions. Application self-update runs indep
 Use the owning node's admin API under `/api/components/help`. A GET on the base path lists
 settings. PUT `/:component` replaces one component's settings. A component accepts one mutation
 at a time, including local selection changes. Competing writers receive HTTP 409.
+Pass the source's `revision` as a quoted `If-Match` header when saving. A stale edit returns 412.
+
+- GET `/:component/installations` lists identities, last check times, current proposals and
+  per-installation status. The `expected` value guards local selection changes against stale previews.
+- GET `/:component/editions` lists local and bundled manifests and protection reasons. DELETE
+  `/:component/editions/:id` rechecks protection under the component lock and moves an unused
+  local edition out of the reader's directory before deleting it.
+- GET `/:component/latest` retrieves the latest job, including its phase log and cancellation state.
 
 1. Obtain `target` from the installed argument catalog. GET `/status` with its `kind`, `refId` and
    `fingerprint` as query parameters to read local state. This works offline.
@@ -105,6 +140,7 @@ whether the active edition is local when there is no candidate.
 - `PUT /api/engine-args/selection` accepts the returned `target` and an `action` of `select`
   (with `edition`), `rollback`, `disable` or `enable`. Direct selection requires a compatible local
   or bundled edition and a null origin. With an origin use the reviewed activation job.
+  Include the inventory’s `expected` value to reject stale changes with HTTP 410.
   The node atomically saves current and previous IDs and the enabled state
   in `selections/<key>.json` beside `editions/`. Disabling preserves the choice. Rollback
   revalidates the previous edition and survives a restart.

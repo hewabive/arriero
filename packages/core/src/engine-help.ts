@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import { BackgroundJobStatusSchema } from "./jobs.js";
-import type { EngineInstallationIdentity } from "./engine-installation.js";
+import {
+  EngineInstallationIdentitySchema,
+  type EngineInstallationIdentity,
+} from "./engine-installation.js";
 
 export const HELP_READER = 1;
 export const HelpComponentSchema = z.enum(["llama.cpp", "vllm", "sglang"]);
@@ -215,11 +218,13 @@ export function proposeHelpEdition<T extends HelpEdition>(
 export const HelpSelectionChangeSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("select"),
+    expected: HelpEditionIdSchema.optional(),
     target: HelpTargetSchema,
     edition: HelpEditionIdSchema,
   }),
   z.strictObject({
     action: z.enum(["rollback", "disable", "enable"]),
+    expected: HelpEditionIdSchema.optional(),
     target: HelpTargetSchema,
   }),
 ]);
@@ -329,3 +334,49 @@ export const HelpJobSchema = z.object({
   result: HelpStatusSchema.nullable(),
 });
 export type HelpJob = z.infer<typeof HelpJobSchema>;
+
+export const HelpSourceSchema = z.object({
+  component: HelpComponentSchema,
+  settings: HelpSettingsSchema,
+  revision: HelpEditionIdSchema,
+});
+export type HelpSource = z.infer<typeof HelpSourceSchema>;
+
+export const HelpInstallationSchema = z.object({
+  refId: z.string(),
+  kind: HelpTargetSchema.shape.kind,
+  name: z.string(),
+  path: z.string(),
+  identity: EngineInstallationIdentitySchema.nullable(),
+  enabled: z.boolean(),
+  expected: HelpEditionIdSchema.nullable(),
+  lastCheckedAt: z.iso.datetime().nullable(),
+  status: HelpStatusSchema.nullable(),
+  error: z.string().nullable(),
+});
+export type HelpInstallation = z.infer<typeof HelpInstallationSchema>;
+
+export const HelpCopySchema = z.object({
+  id: HelpEditionIdSchema,
+  manifest: HelpManifestSchema.nullable(),
+  provider: z.enum(["bundled", "local"]),
+  protectedBy: z.array(
+    z.enum(["active", "previous", "pin", "invalid-selection"]),
+  ),
+});
+export type HelpCopy = z.infer<typeof HelpCopySchema>;
+
+export function matchingHelpPins(
+  settings: HelpSettings,
+  identity: EngineInstallationIdentity,
+) {
+  return settings.pins.filter(
+    (pin) =>
+      pin.distribution === identity.distribution &&
+      ("version" in pin
+        ? pin.version === identity.version
+        : !!identity.commit &&
+          identity.commit.length >= 7 &&
+          pin.commit.startsWith(identity.commit)),
+  );
+}
