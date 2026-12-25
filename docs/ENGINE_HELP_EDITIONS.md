@@ -102,6 +102,36 @@ and pins without contacting an origin. A crash between the two renames leaves th
 available for activation and the old selection intact. Published editions are retained, including
 previous, pinned and currently open versions. Application self-update runs independently.
 
+## Offline import
+
+An operator can transfer a standalone Git bundle for each engine. This also works on a node
+that skipped the release containing the matching bundled articles. For the first application
+upgrade, check the [checkout handover](SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help).
+
+Obtain the bundle and a trusted SHA-256 checksum from the publisher. Verify the checksum
+before importing. Use a fresh directory readable by the owning node's API process. For example,
+with a vLLM bundle and an independently verified checksum file containing its entry, run
+
+```sh
+sha256sum --check SHA256SUMS
+git clone --bare --template= -- vllm.bundle vllm.git
+git -C vllm.git fsck --strict
+git -C vllm.git remote remove origin
+git -C vllm.git show main:index.json
+```
+
+The bare repository must contain the index on `main` and all referenced `help/<id>` tags.
+Set the vLLM source in **Engines → Components** to its absolute local URL, for example
+`file:///srv/engine-help/vllm.git`. Record the previous source first. Check the installation,
+review the proposed target and revision, then download and activate. A different version of
+the same engine still needs its own match. Leave unmatched installations without a selection.
+An existing pin remains in force.
+
+Confirm the selected edition in the instance form. After activation the node can read it
+offline. Restore the previous source URL or clear the URL for local-only operation. Keep
+the component enabled. Import later bundles into fresh directories so a failed transfer
+leaves the previous source available.
+
 ## Component jobs
 
 Use the owning node's admin API under `/api/components/help`. A GET on the base path lists

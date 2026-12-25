@@ -5,6 +5,34 @@ reinstall, rebuild, and restart — without a shell. This is the per-node
 foundation for fleet-wide updates across the node architecture (see
 `docs/FEDERATION.md`).
 
+## First upgrade to versioned engineering help
+
+Check the **running** build before using Update. Older builds such as `e48a0b57` read
+llama.cpp launch metadata from article headers every five seconds. Pulling a tree with
+the separate registry while that process is still serving can change aliases, types and
+controls until restart. For example, `--ctx-size` can lose `-c` and become a string.
+The old Python reference routes also require the original declaration snapshots.
+
+For this first upgrade, keep the old process on its original files until it exits.
+
+1. Record the running revision, service working directory, environment and absolute
+   [state paths](RUNTIME_LAYOUT.md). Prepare a separate checkout of the reviewed revision
+   and run `pnpm install --frozen-lockfile` and `pnpm build` there. With a complete local
+   dependency cache, add `--offline` to the install command.
+2. Drain traffic and stop the old manager before starting the new one. Point the supervisor
+   at the prepared checkout. Keep the node's existing `ARRIERO_DATA_DIR`, `ARRIERO_CONFIG_DIR`
+   and `ARRIERO_RUNTIME_DIR` as absolute paths, including any individually overridden paths.
+   Preserve the service environment and secrets. If set, `ARRIERO_HOME` must resolve to
+   the new application tree. Run only one manager against the node's state at a time.
+3. Verify the running revision, existing installations and argument controls. Follow the
+   [offline help procedure](ENGINE_HELP_EDITIONS.md#offline-import) for disconnected nodes.
+   For an application rollback, stop the new process and restore the previous service
+   configuration and complete checkout, including its bundled articles and extracts.
+
+If reusing a single directory, stop the old manager **before** moving the checkout and
+keep it stopped through install and build. The usual in-place update path below applies
+once the running build uses the separate `llama-registry.json`.
+
 ## What it does
 
 The `update` domain (`apps/api/src/update/`) runs the same steps as the
