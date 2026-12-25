@@ -80,6 +80,19 @@ function sourceNameFor(component: HelpComponent) {
     : "extract.json";
 }
 
+export function allowedHelpPath(
+  component: HelpComponent,
+  path: string,
+  isDirectory = false,
+) {
+  if (isDirectory) return path === "args" || path === "source";
+  return (
+    path === "manifest.json" ||
+    path === `source/${sourceNameFor(component)}` ||
+    /^args\/[\w][\w.-]*\.md$/.test(path)
+  );
+}
+
 function editionFiles(
   component: HelpComponent,
   root: string,
@@ -100,7 +113,7 @@ function editionFiles(
   if (names.length > 4096) throw new Error("Too many help articles");
   for (const name of names) {
     if (bundled && (name.startsWith("_") || name === "README.md")) continue;
-    if (!/^[\w][\w.-]*\.md$/.test(name))
+    if (!allowedHelpPath(component, `args/${name}`))
       throw new Error("Unexpected help article name");
     files.set(`args/${name}`, join(args, name));
   }

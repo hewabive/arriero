@@ -1,14 +1,15 @@
+import { componentOperationsActive } from "../components/lock.js";
 import { getActiveJob } from "../jobs/registry.js";
 import { anySourceRepositoryOperationActive } from "../sources/state.js";
 
-export class ConfigBusyError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ConfigBusyError";
-  }
-}
+import { ConfigBusyError } from "./state.js";
+export { ConfigBusyError };
 
 export function assertNoBlockingBackgroundWork(action: string): void {
+  if (componentOperationsActive())
+    throw new ConfigBusyError(
+      `cannot ${action} configuration during a component operation`,
+    );
   if (getActiveJob("build")) {
     throw new ConfigBusyError(
       `cannot ${action} configuration while a build is running`,

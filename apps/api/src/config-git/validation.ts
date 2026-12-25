@@ -5,6 +5,7 @@ import {
   ApiProxyTargetRecordSchema,
   AppSettingsFileSchema,
   ArgumentDefaultsSchema,
+  HelpSourcesSchema,
   BenchmarkPromptSchema,
   EnvironmentSpecSchema,
   FleetNodeSchema,
@@ -148,6 +149,7 @@ function createEndpointRefResolver(context: {
 const portableJsonSchemas: Record<ConfigGitPortableJsonKind, z.ZodType> = {
   settings: AppSettingsFileSchema,
   "argument-defaults": ArgumentDefaultsSchema,
+  "engine-help": HelpSourcesSchema,
   resources: z.array(MemoryPoolDeclarationSchema),
   nodes: z.array(FleetNodeSchema),
   environments: z.array(EnvironmentSpecSchema),

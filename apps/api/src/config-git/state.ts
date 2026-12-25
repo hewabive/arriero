@@ -1,4 +1,9 @@
-import { ConfigBusyError } from "./busy.js";
+export class ConfigBusyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigBusyError";
+  }
+}
 
 let activeOperation: string | null = null;
 

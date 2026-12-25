@@ -5,10 +5,7 @@ import {
   LlamaArgumentEngineeringDocSchema,
   helpEntrypoint,
   proposeHelpEdition,
-  type EngineArgumentExtract,
   type EngineInstallationIdentity,
-  type HelpEdition,
-  type HelpManifest,
   type HelpTarget,
 } from "@arriero/core";
 import { Hono } from "hono";
@@ -27,11 +24,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { engineArgumentSurfaceHash } from "../arguments/help-source.js";
-import { createPathCatalogEntry } from "../path-catalog/repository.js";
+import { edition, stage, install } from "../test/help-editions.js";
 import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
 import { registerArgumentRoutes } from "../routes/arguments.routes.js";
-import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import { localEdition, payloadDigest } from "./editions.js";
 import { HelpRepository } from "./repository.js";
 
@@ -39,25 +34,6 @@ function temp(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "help-editions-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
-}
-
-function edition(overrides: Partial<HelpManifest> = {}): HelpEdition {
-  const manifest = HelpManifestSchema.parse({
-    schema: 1,
-    reader: 1,
-    component: "vllm",
-    distribution: "vllm",
-    entrypoint: "vllm serve",
-    target: { version: "1.0" },
-    compatible: [],
-    revision: 1,
-    sourceCommit: "a".repeat(40),
-    extractorRevision: "extract-1",
-    sourceHash: "c".repeat(64),
-    payloadDigest: "d".repeat(64),
-    ...overrides,
-  });
-  return { id: canonicalJsonDigest(manifest), manifest };
 }
 
 const identity: EngineInstallationIdentity = {
@@ -124,6 +100,10 @@ test("proposal orders supported releases by pin, exactness and revision independ
     "conflict",
   );
   assert.equal(proposeHelpEdition(identity, [compatible]).reason, "compatible");
+  assert.equal(
+    proposeHelpEdition(identity, [compatible], null, "exact").reason,
+    "incompatible",
+  );
   assert.equal(
     proposeHelpEdition({ ...identity, version: "3.0" }, [compatible]).reason,
     "incompatible",
@@ -198,89 +178,6 @@ test("a build must agree with the commit and KTransformers needs explicit packag
     null,
   );
 });
-
-function stage(root: string, version: string, revision: number, text: string) {
-  const extract: EngineArgumentExtract = {
-    schema: 1,
-    engine: "vllm",
-    entrypoint: "vllm serve",
-    sourceFiles: ["args.py"],
-    options: ["--dtype", "--port"].map((flag) => ({
-      flags: [flag],
-      group: "Runtime",
-      help: "help",
-      choices: null,
-      type: "str",
-      default: null,
-      action: null,
-      hidden: false,
-      origin: "args.py",
-    })),
-  };
-  const files = new Map<string, Buffer>([
-    ["source/extract.json", Buffer.from(JSON.stringify(extract))],
-  ]);
-  for (const flag of ["dtype", "port"]) {
-    files.set(
-      `args/${flag}.md`,
-      Buffer.from(`---
-schema: 1
-engine: vllm
-primaryName: --${flag}
-title: --${flag}
-summary: ${text}
-related: ${flag === "dtype" ? "[--port]" : "[]"}
----
-# --${flag}
-
-${text} [Port](port.md)
-`),
-    );
-  }
-  const digest = payloadDigest(files);
-  assert.equal(digest, payloadDigest(new Map([...files].reverse())));
-  const release = edition({
-    target: { version },
-    revision,
-    sourceHash: engineArgumentSurfaceHash(extract),
-    payloadDigest: digest,
-  });
-  const directory = join(root, "vllm", "editions", release.id);
-  for (const dir of ["source", "args"])
-    mkdirSync(join(directory, dir), { recursive: true });
-  for (const [name, data] of files) writeFileSync(join(directory, name), data);
-  writeFileSync(
-    join(directory, "manifest.json"),
-    JSON.stringify(release.manifest),
-  );
-  return { ...release, directory };
-}
-
-function install(root: string, version: string) {
-  const bin = join(root, "bin", "vllm");
-  mkdirSync(join(root, "bin"), { recursive: true });
-  writeFileSync(
-    bin,
-    '#!/bin/sh\necho "usage: vllm serve [options]"\necho "Options:"\necho "  --dtype TYPE          original binary help"\n',
-    { mode: 0o755 },
-  );
-  const info = join(root, "lib/python3.12/site-packages/vllm-test.dist-info");
-  mkdirSync(info, { recursive: true });
-  const metadata = join(info, "METADATA");
-  writeFileSync(metadata, `Name: vllm\nVersion: ${version}\n`);
-  const entry = createPathCatalogEntry({
-    kind: "binary",
-    name: root.split("/").at(-1)!,
-    path: bin,
-    engineKind: "vllm",
-  });
-  return {
-    url:
-      "/api/llama-args?" +
-      new URLSearchParams({ binaryPath: bin, kind: "vllm", refId: entry.id }),
-    metadata,
-  };
-}
 
 function node(root: string, contentRoot = join(root, "empty-content")) {
   const app = new Hono();

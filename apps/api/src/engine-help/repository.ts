@@ -12,10 +12,13 @@ import {
   type HelpTarget,
   type LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { helpSettings, helpPin } from "../components/repository.js";
+import { withComponentLock } from "../components/lock.js";
+import { newId } from "../utils/id.js";
 import { llamaReferenceOptions } from "../arguments/catalog.js";
 import { config } from "../config.js";
 import { identifyInstallation } from "../engine-installation/identity.js";
@@ -34,6 +37,7 @@ import {
 const stateSchema = z.strictObject({
   schema: z.literal(1),
   enabled: z.boolean(),
+  generation: z.string().optional(),
   active: HelpEditionIdSchema.nullable(),
   previous: HelpEditionIdSchema.nullable(),
 });
@@ -119,7 +123,7 @@ function attach(options: ArgumentOption[], content: EditionContent) {
 
 export class HelpRepository {
   constructor(
-    private readonly runtime = join(config.runtimeDir, "engine-help"),
+    readonly runtime = join(config.runtimeDir, "engine-help"),
     private readonly contentRoot = join(config.rootDir, "content"),
   ) {}
 
@@ -143,6 +147,36 @@ export class HelpRepository {
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096)
       throw new Error("Invalid help selection");
     return stateSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+  }
+
+  reconcile(component: HelpComponent) {
+    const settings = helpSettings(component);
+    if (!settings.enabled) return;
+    const ids = new Set(settings.pins.map((pin) => pin.edition));
+    const selections = join(this.runtime, component, "selections");
+    if (checkedDirectory(selections)) {
+      for (const file of readdirSync(selections)) {
+        if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
+        try {
+          const { active, previous } = this.state(join(selections, file));
+          if (active) ids.add(active);
+          if (previous) ids.add(previous);
+        } catch (err) {
+          logger.warn({ err, component, file }, "Invalid local help selection");
+        }
+      }
+    }
+    for (const id of ids) {
+      try {
+        if (!this.edition(component, id))
+          logger.warn(
+            { component, id },
+            "Referenced help edition is unavailable",
+          );
+      } catch (err) {
+        logger.warn({ err, component, id }, "Invalid referenced help edition");
+      }
+    }
   }
 
   private checkedTarget(target: HelpTarget, component: HelpComponent) {
@@ -178,7 +212,9 @@ export class HelpRepository {
     identity: EngineInstallationIdentity,
     state: State,
   ): Resolution {
-    if (!state.enabled) return selection(component, target, "disabled");
+    const settings = helpSettings(component);
+    if (!state.enabled || !settings.enabled)
+      return selection(component, target, "disabled");
     if (
       identity.dirty ||
       identity.evidence === "unknown" ||
@@ -187,7 +223,12 @@ export class HelpRepository {
       return selection(component, target, identity.dirty ? "dirty" : "unknown");
     const content = this.edition(component, state.active);
     if (!content) return selection(component, target, "missing");
-    const proposal = proposeHelpEdition(identity, [content]);
+    const proposal = proposeHelpEdition(
+      identity,
+      [content],
+      null,
+      settings.policy,
+    );
     return selection(component, target, proposal.reason, proposal.edition);
   }
 
@@ -229,6 +270,44 @@ export class HelpRepository {
     }
   }
 
+  async inspect(target: HelpTarget) {
+    const component = helpComponent(target.kind);
+    const path = targetPath(target, component);
+    const identity = await identifyInstallation(target.kind, path);
+    if (
+      identity.fingerprint !== target.fingerprint ||
+      targetPath(target, component) !== path
+    )
+      throw new StaleHelpError();
+    const statePath = this.statePath(component, target.kind, path);
+    const state = this.state(statePath);
+    const settings = helpSettings(component);
+    let context: HelpContext;
+    try {
+      context = this.resolve(component, target, identity, state).context;
+    } catch (err) {
+      logger.warn({ err, component }, "Selected help is unavailable");
+      context = selection(component, target, "invalid").context;
+    }
+    const expected = canonicalJsonDigest({
+      identity,
+      target,
+      state,
+      settings,
+      active: context.edition,
+    });
+    return {
+      component,
+      path,
+      identity,
+      statePath,
+      state,
+      settings,
+      context,
+      expected,
+    };
+  }
+
   private initialEdition(
     component: HelpComponent,
     target: HelpTarget,
@@ -248,23 +327,54 @@ export class HelpRepository {
   }
 
   async change(input: HelpSelectionChange) {
+    return withComponentLock(helpComponent(input.target.kind), () =>
+      this.publish(input),
+    );
+  }
+
+  async activate(
+    target: HelpTarget,
+    edition: string,
+    expected: string,
+    signal: AbortSignal,
+  ) {
+    return this.publish(
+      { action: "select", target, edition },
+      { expected, signal },
+    );
+  }
+
+  private async publish(
+    input: HelpSelectionChange,
+    review?: { expected: string; signal: AbortSignal },
+  ) {
     const { target } = input;
-    const component = helpComponent(target.kind);
-    const path = targetPath(target, component);
-    const identity = await identifyInstallation(target.kind, path);
-    if (
-      identity.fingerprint !== target.fingerprint ||
-      targetPath(target, component) !== path
-    )
-      throw new StaleHelpError();
-    const statePath = this.statePath(component, target.kind, path);
-    const current = this.state(statePath);
-    const next = { ...current };
+    const {
+      component,
+      path,
+      identity,
+      statePath,
+      state: current,
+      settings,
+      expected,
+    } = await this.inspect(target);
+    if (review && review.expected !== expected) throw new StaleHelpError();
+    if (input.action === "select" && settings.origin && !review)
+      throw new Error("Activate a checked edition through the component job");
+    const next = { ...current, generation: newId() };
     if (input.action === "select" || input.action === "rollback") {
       const id = input.action === "select" ? input.edition : current.previous;
       if (!id) throw new Error("No previous help edition");
+      if (!settings.enabled || !current.enabled)
+        throw new Error("Help is disabled");
+      const pin = helpPin(settings, identity);
+      if (pin && pin !== id)
+        throw new Error("Selection conflicts with the help pin");
       const candidate = this.pinned(component, id);
-      if (!candidate || !proposeHelpEdition(identity, [candidate], id).edition)
+      if (
+        !candidate ||
+        !proposeHelpEdition(identity, [candidate], id, settings.policy).edition
+      )
         throw new Error("Incompatible help edition");
       if (id !== current.active) {
         const active =
@@ -275,6 +385,7 @@ export class HelpRepository {
     } else next.enabled = input.action === "enable";
     const result = this.resolve(component, target, identity, next);
     if (targetPath(target, component) !== path) throw new StaleHelpError();
+    review?.signal.throwIfAborted();
     atomicWriteFile(statePath, JSON.stringify(next) + "\n");
     return result.context;
   }
@@ -284,6 +395,7 @@ export class HelpRepository {
     id: string | null,
     target: HelpTarget | null,
   ): Promise<ArgumentCatalog> {
+    if (!helpSettings(component).enabled) throw new Error("Help is disabled");
     const path = target ? this.checkedTarget(target, component) : null;
     const identity =
       target && path ? await identifyInstallation(target.kind, path) : null;
@@ -323,6 +435,7 @@ export class HelpRepository {
     target: HelpTarget | null,
     name: string,
   ): LlamaArgumentEngineeringDoc {
+    if (!helpSettings(component).enabled) throw new Error("Help is disabled");
     if (target) this.checkedTarget(target, component);
     const content = this.pinned(component, id);
     const article = content ? articleIndex(content).get(name) : null;

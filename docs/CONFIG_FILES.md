@@ -120,6 +120,26 @@ pre-selects the binary in the New-instance modal.
 `downloads.modelDirectoryId` references the machine-local `models-dir` path-catalog entry used as
 the default HuggingFace download root; `null` falls back to `modelScan.directory`.
 
+## `engine-help.json`
+
+Optional [engineering help](ENGINE_HELP_EDITIONS.md) settings keyed by `llama.cpp`, `vllm` or
+`sglang`. An omitted component uses the values shown here.
+
+```json
+{
+  "vllm": { "origin": null, "enabled": true, "policy": "compatible", "pins": [] }
+}
+```
+
+Set `origin` to an HTTPS or SSH Git URL without secrets, an SSH `user@host:path` or a local
+`file:///` URL. Local mirror paths must exist on each consuming node. A null origin allows
+offline use. Disabling a component hides its articles across installations and preserves their
+selections. The `exact` policy requires a primary target match. The `compatible` policy also
+accepts explicitly covered targets. Each pin supplies `distribution`, either `version` or a
+full `commit`, and the desired `edition` ID. Pins constrain proposals, activation and rollback.
+Editing pins never switches an active installation automatically. The `sglang` source can cover
+both `sglang` and `sglang-kt`. Each node keeps its own downloads, checks and selections.
+
 ## `argument-defaults.json` — default args in the New-instance form
 
 `instance` is the llama-server list; `engines.<id>` (`vllm` / `sglang`) covers the Python engines.

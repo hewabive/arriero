@@ -1,4 +1,4 @@
-# Local engineering help editions
+# Engineering help editions
 
 The owning node matches help against the [selected installation](ENGINE_ADAPTERS.md#installation-identity).
 Two launchers at different paths can use different editions of the same engine. The selection follows
@@ -49,14 +49,63 @@ The llama.cpp reference takes its flags, defaults and allowed values from the ed
 table. The registry supplies canonical names, controls and preset keys. The runtime argument cache
 retains only engine metadata. Help is attached after reading that cache.
 
+## Git publication
+
+Each component has its own optional [source settings](CONFIG_FILES.md#engine-helpjson).
+The publisher commits each complete edition at the repository root in the directory format above,
+then tags that commit as `help/<id>`. Both lightweight and annotated tags work. The publisher
+writes `index.json` on `refs/heads/main` with `schema` set to 1 and a `releases` array. Each entry
+contains the edition ID, the full manifest and the 40-character package commit. A correction gets
+a new editorial revision, ID and tag. Keep old tags available for older installations.
+
+Configure a trusted origin. The node compares the advertised tag with the index, remembers the
+first observed mapping for that origin and edition, then verifies the fetched commit again.
+This detects a moved tag after review. The operator establishes trust in the initial publication.
+The index cache is keyed by origin and reused only when the advertised branch commit matches.
+
+The installer fetches shallowly into a temporary bare repository on the destination filesystem.
+It reads the tree and blob bytes with Git plumbing, checks paths, modes and sizes, then writes
+only regular, non-executable files. It skips worktree checkout, hooks, submodules, dependency
+installation and builds. Size limits apply to the extracted payload. Allow extra space for the
+incoming Git pack. The reader validates the staged edition before a directory rename publishes
+it. A second atomic rename publishes the selection only on explicit activation.
+
+Startup removes abandoned staging directories and checks editions referenced by local selections
+and pins without contacting an origin. A crash between the two renames leaves the new edition
+available for activation and the old selection intact. Published editions are retained, including
+previous, pinned and currently open versions. Application self-update runs independently.
+
+## Component jobs
+
+Use the owning node's admin API under `/api/components/help`. A GET on the base path lists
+settings. PUT `/:component` replaces one component's settings. A component accepts one mutation
+at a time, including local selection changes. Competing writers receive HTTP 409.
+
+1. Obtain `target` from the installed argument catalog. GET `/status` with its `kind`, `refId` and
+   `fingerprint` as query parameters to read local state. This works offline.
+2. POST `/jobs` with `action` set to `check` and the target. Review `result.check.release` and
+   the match reason. An unresolved proposal has a null release. A successful check leaves all
+   installed editions and selections untouched.
+3. POST `/jobs` with `action` set to `download`, the same `target`, `edition` from the proposed
+   release ID and `review` from the check result. The node downloads and validates that release.
+4. POST the same body with `action` set to `activate`. This works offline after download, including
+   after a restart. Changes to the target, policy or active selection invalidate the review.
+   Refresh the target and repeat the check in that case.
+
+Each submission returns HTTP 202 and a job ID. Poll GET `/jobs/:id` for the result or POST
+`/jobs/:id/cancel` with `{}` to request cancellation. Job history is in memory. The node persists
+the latest review for each target. Status reports whether its candidate has been downloaded, or
+whether the active edition is local when there is no candidate.
+
 ## API and links
 
 - `GET /api/llama-args?kind=…&binaryPath=…&refId=…` returns the installed catalog with
   `engineeringHelp`. The target carries the kind, path catalog ID and local runtime fingerprint.
   The context gives the edition ID, version, revision, provider and reason for the match or its absence.
 - `PUT /api/engine-args/selection` accepts the returned `target` and an `action` of `select`
-  (with `edition`), `rollback`, `disable` or `enable`. Selection requires an already available
-  compatible edition. The node atomically saves current and previous IDs and the enabled state
+  (with `edition`), `rollback`, `disable` or `enable`. Direct selection requires a compatible local
+  or bundled edition and a null origin. With an origin use the reviewed activation job.
+  The node atomically saves current and previous IDs and the enabled state
   in `selections/<key>.json` beside `editions/`. Disabling preserves the choice. Rollback
   revalidates the previous edition and survives a restart.
 - The `reference` and `docs/:primaryName` routes under `/api/llama-args` and

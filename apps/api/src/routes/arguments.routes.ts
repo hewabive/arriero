@@ -21,13 +21,18 @@ import {
   getEngineHelpSourceAdapter,
   listEngineHelpSourceAdapters,
 } from "../arguments/help-source-adapters.js";
+import { ConfigBusyError } from "../config-git/busy.js";
 import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
 import { parseJsonBody } from "./validation.js";
 
 function helpError(c: Context, error: unknown) {
   return c.json(
     { error: (error as Error).message },
-    error instanceof StaleHelpError ? 410 : 400,
+    error instanceof StaleHelpError
+      ? 410
+      : error instanceof ConfigBusyError
+        ? 409
+        : 400,
   );
 }
 

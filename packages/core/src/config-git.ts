@@ -165,6 +165,7 @@ export type ConfigGitProxyCollection =
 export type ConfigGitPortableFileKind =
   | "settings"
   | "argument-defaults"
+  | "engine-help"
   | "resources"
   | "nodes"
   | "environments"
@@ -216,6 +217,7 @@ const CONFIG_GIT_SINGLE_FILE_PATHS: Record<
 > = {
   settings: "settings.json",
   "argument-defaults": "argument-defaults.json",
+  "engine-help": "engine-help.json",
   resources: "resources.json",
   nodes: "nodes.json",
   environments: "envs.json",

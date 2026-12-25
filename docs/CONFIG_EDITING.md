@@ -6,7 +6,7 @@ mechanism lives in `apps/api/src/config-store/`; the git layer on top is `CONFIG
 ## The model: disk is staging, memory is the applied state
 
 Every JSON config store (instances, all `proxy/*.json`, `settings.json`, `argument-defaults.json`,
-`path-catalog.json`, `resources.json`, `nodes.json`, `envs.json`, `.secrets.json`) is backed by one
+`engine-help.json`, `path-catalog.json`, `resources.json`, `nodes.json`, `envs.json`, `.secrets.json`) is backed by one
 primitive — `config-store/file-store.ts` for single files, `config-store/directory-store.ts` for
 `instances/*.json` — with uniform rules:
 
@@ -85,6 +85,7 @@ read → 503 `{ error: { message, configFile } }`, write conflict → 409, malfo
 | --- | --- | --- |
 | `settings` | `settings.json` | yes |
 | `argument-defaults` | `argument-defaults.json` | yes |
+| `engine-help` | `engine-help.json` | no |
 | `instances` | `instances/*.json` (per-file quarantine) | yes |
 | `proxy:targets.json` … `proxy:settings.json` | `proxy/*.json` | no |
 | `proxy:secrets` | `.secrets.json` | no |

@@ -48,6 +48,7 @@ import { webappSupervisor } from "./webapps/supervisor.js";
 import { ensureResourcePoolsScaffold } from "./resources/repository.js";
 import { augmentProcessPath } from "./system/path-repair.js";
 import { sweepSourceCloneStaging } from "./sources/operations.js";
+import { reconcileComponents } from "./components/help.js";
 import { shutdownActiveJobs } from "./jobs/registry.js";
 import { prerequisiteInstallRunner } from "./prerequisites/install-runner.js";
 import { supervisor } from "./process/supervisor.js";
@@ -132,6 +133,9 @@ const seededResourcePools = bootStep("scaffold resource pools", () =>
 );
 const environments = bootStep("initialize environments", () =>
   initializeEnvironments(),
+);
+const sweptComponentStaging = bootStep("reconcile components", () =>
+  reconcileComponents(),
 );
 const sweptSourceCloneStaging = bootStep("sweep source clone staging", () =>
   sweepSourceCloneStaging(),
@@ -227,6 +231,7 @@ const server = serve(
         seededResourcePools,
         environments,
         sweptSourceCloneStaging,
+        sweptComponentStaging,
         hfDownloadQueue,
       },
       "arriero api listening",

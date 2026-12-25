@@ -34,7 +34,7 @@ not before.
 | [ENVIRONMENTS](ENVIRONMENTS.md) | Immutable application environments (uv Python venvs, node-source builds) |
 | [SOURCE_REPOSITORIES](SOURCE_REPOSITORIES.md) | Engine source checkouts, per-source tracking policy, drift report |
 | [VLLM_OPERATIONS](VLLM_OPERATIONS.md) · [SGLANG_OPERATIONS](SGLANG_OPERATIONS.md) · [KTRANSFORMERS_OPERATIONS](KTRANSFORMERS_OPERATIONS.md) | Per-engine qualified profiles and release gates |
-| [BACKGROUND_JOBS](BACKGROUND_JOBS.md) | The job kernel shared by build / envs / update / sources |
+| [BACKGROUND_JOBS](BACKGROUND_JOBS.md) | Job kernel for builds, environments, updates, sources, components and downloads |
 
 ## Models and storage
 

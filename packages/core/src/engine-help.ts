@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { BackgroundJobStatusSchema } from "./jobs.js";
 import type { EngineInstallationIdentity } from "./engine-installation.js";
 
 export const HELP_READER = 1;
@@ -147,6 +148,7 @@ export function proposeHelpEdition<T extends HelpEdition>(
   identity: EngineInstallationIdentity,
   editions: readonly T[],
   pin?: string | null,
+  policy: HelpSettings["policy"] = "compatible",
 ): Proposal<T> {
   if (identity.dirty) return { edition: null, reason: "dirty" };
   if (
@@ -173,6 +175,7 @@ export function proposeHelpEdition<T extends HelpEdition>(
   if (new Set(candidates.map((e) => e.id)).size !== candidates.length)
     return { edition: null, reason: "conflict" };
   for (const reason of ["exact", "compatible"] as const) {
+    if (reason === "compatible" && policy === "exact") break;
     const eligible = candidates.filter(({ manifest: m }) =>
       reason === "exact"
         ? matches(m.target, identity)
@@ -221,3 +224,108 @@ export const HelpSelectionChangeSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export type HelpSelectionChange = z.infer<typeof HelpSelectionChangeSchema>;
+
+const pinBase = {
+  distribution: HelpManifestSchema.shape.distribution,
+  edition: HelpEditionIdSchema,
+};
+const helpPin = z.union([
+  z.strictObject({ ...pinBase, version }),
+  z.strictObject({ ...pinBase, commit }),
+]);
+
+const origin = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((value) => {
+    if (/[\s?#]/.test(value) || value.startsWith("-")) return false;
+    if (/^[\w.-]+@[\w.-]+:[^\s]+$/.test(value)) return true;
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      ["https:", "ssh:", "file:"].includes(url.protocol) &&
+      !url.password &&
+      (!url.username || url.protocol === "ssh:") &&
+      (url.protocol !== "file:" || !url.host)
+    );
+  }, "Expected a credential-free HTTPS, SSH or local file repository URL");
+
+export const HelpSettingsSchema = z
+  .strictObject({
+    origin: origin.nullable(),
+    enabled: z.boolean(),
+    policy: z.enum(["exact", "compatible"]),
+    pins: z.array(helpPin).max(1024),
+  })
+  .refine(
+    ({ pins }) =>
+      new Set(
+        pins.map((pin) =>
+          JSON.stringify([
+            pin.distribution,
+            "version" in pin ? pin.version : null,
+            "commit" in pin ? pin.commit : null,
+          ]),
+        ),
+      ).size === pins.length,
+    "Duplicate help pin",
+  );
+
+export const HelpSourcesSchema = z
+  .partialRecord(HelpComponentSchema, HelpSettingsSchema)
+  .refine(
+    (sources) =>
+      HelpComponentSchema.options.every(
+        (component) =>
+          sources[component]?.pins.every(
+            (pin) =>
+              (pin.distribution === "sglang-kt"
+                ? "sglang"
+                : pin.distribution) === component,
+          ) ?? true,
+      ),
+    "Pin must belong to its component",
+  );
+export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
+
+export const HelpReviewSchema = z.strictObject({
+  schema: z.literal(1),
+  target: HelpTargetSchema,
+  checkedAt: z.iso.datetime(),
+  indexCommit: commit,
+  expected: HelpEditionIdSchema,
+  reason: HelpContextSchema.shape.reason,
+  release: HelpReleaseIndexSchema.shape.releases.element.nullable(),
+});
+export type HelpReview = z.infer<typeof HelpReviewSchema>;
+export const HelpOperationSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("check"), target: HelpTargetSchema }),
+  z.strictObject({
+    action: z.enum(["download", "activate"]),
+    target: HelpTargetSchema,
+    review: HelpEditionIdSchema,
+    edition: HelpEditionIdSchema,
+  }),
+]);
+export type HelpOperation = z.infer<typeof HelpOperationSchema>;
+export const HelpStatusSchema = z.object({
+  context: HelpContextSchema,
+  previous: HelpEditionIdSchema.nullable(),
+  review: HelpEditionIdSchema.nullable(),
+  check: HelpReviewSchema.nullable(),
+  downloaded: z.boolean(),
+});
+export type HelpStatus = z.infer<typeof HelpStatusSchema>;
+export const HelpJobSchema = z.object({
+  id: z.string(),
+  component: HelpComponentSchema,
+  operation: HelpOperationSchema,
+  status: BackgroundJobStatusSchema,
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+  error: z.string().nullable(),
+  logLines: z.array(z.string()),
+  result: HelpStatusSchema.nullable(),
+});
+export type HelpJob = z.infer<typeof HelpJobSchema>;

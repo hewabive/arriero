@@ -27,8 +27,8 @@ class GitCommandError extends Error {
   }
 }
 
-function gitEnvironment(): NodeJS.ProcessEnv {
-  return {
+function gitEnvironment(isolateRepository = false): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     GIT_TERMINAL_PROMPT: "0",
     GIT_EDITOR: "true",
@@ -38,6 +38,21 @@ function gitEnvironment(): NodeJS.ProcessEnv {
       process.env.GIT_SSH_COMMAND ?? "ssh -oBatchMode=yes -oConnectTimeout=10",
     LC_ALL: "C",
   };
+  if (isolateRepository) {
+    for (const key of [
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_COMMON_DIR",
+      "GIT_INDEX_FILE",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_NAMESPACE",
+      "GIT_SHALLOW_FILE",
+      "GIT_QUARANTINE_PATH",
+    ])
+      delete env[key];
+  }
+  return env;
 }
 
 function gitArguments(args: string[]): string[] {
@@ -111,6 +126,9 @@ export function runGit(
     maxOutputBytes?: number;
     allowExitCodes?: number[];
     signal?: AbortSignal;
+    input?: string;
+    isolateRepository?: boolean;
+    onStdoutBytes?: (chunk: Buffer) => void;
     onOutput?: (target: "stdout" | "stderr", chunk: string) => void;
     killProcessGroup?: boolean;
   } = {},
@@ -128,8 +146,8 @@ export function runGit(
       options.killProcessGroup === true && process.platform !== "win32";
     const child = spawn("git", gitArguments(args), {
       cwd,
-      env: gitEnvironment(),
-      stdio: ["ignore", "pipe", "pipe"],
+      env: gitEnvironment(options.isolateRepository),
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       detached: useProcessGroup,
     });
     let stdout = "";
@@ -181,6 +199,14 @@ export function runGit(
         );
         return;
       }
+      if (target === "stdout" && options.onStdoutBytes) {
+        try {
+          options.onStdoutBytes(chunk);
+        } catch (error) {
+          terminate(error as Error);
+        }
+        return;
+      }
       const text = chunk.toString();
       if (target === "stdout") stdout += text;
       else stderr += text;
@@ -197,8 +223,12 @@ export function runGit(
     timer.unref?.();
     options.signal?.addEventListener("abort", abort, { once: true });
 
-    child.stdout.on("data", (chunk: Buffer) => append("stdout", chunk));
-    child.stderr.on("data", (chunk: Buffer) => append("stderr", chunk));
+    if (options.input !== undefined && child.stdin) {
+      child.stdin.on("error", terminate);
+      child.stdin.end(options.input);
+    }
+    child.stdout!.on("data", (chunk: Buffer) => append("stdout", chunk));
+    child.stderr!.on("data", (chunk: Buffer) => append("stderr", chunk));
     child.on("error", (error) => finish(error));
     child.on("close", (code, signal) => {
       if (settled) return;

@@ -64,6 +64,7 @@ logic and tests. Routes for a domain live in `src/routes/<domain>.routes.ts`.
 | `arguments` | engine argument catalogs, runtime registry, defaults | `content/CLAUDE.md`, `docs/ARGUMENT_SOURCE_EXTRACTION.md` |
 | `build` | llama.cpp CMake builds | `docs/BUILD.md` |
 | `envs` | immutable application environments: uv Python venvs (engines, Open WebUI) + node-source builds (Chat UI) | `docs/ENVIRONMENTS.md` |
+| `components` | Git data staging, help sources and reviewed delivery jobs | `docs/ENGINE_HELP_EDITIONS.md`, `docs/BACKGROUND_JOBS.md` |
 | `engine-help` | validated local editions and installation selections | `docs/ENGINE_HELP_EDITIONS.md` |
 | `engine-installation` | build evidence, installed distributions and runtime file identity | `docs/ENGINE_ADAPTERS.md`, `docs/BUILD.md` |
 | `jobs` | background-job kernel: stores, step transitions, pgid-killing exec, active-job registry, single shutdown path, log tail | `docs/BACKGROUND_JOBS.md` |
