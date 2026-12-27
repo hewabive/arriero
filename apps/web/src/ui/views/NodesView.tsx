@@ -6,6 +6,7 @@ import type {
   UpdateJob,
   UpdateJobStep,
 } from "@arriero/core";
+import { updateRequest, updateApplied } from "@arriero/core";
 import {
   ActionIcon,
   Alert,
@@ -118,7 +119,9 @@ function stepColor(status: UpdateJobStep["status"]): string {
 function isEligible(node: UpdateFleetNode): boolean {
   return Boolean(
     node.ok &&
-    (node.outdated || node.version?.buildPending) &&
+    node.outdated &&
+    node.version?.bootId &&
+    !node.version.updateAdvice &&
     node.version?.canUpdate &&
     !node.version?.dirty,
   );
@@ -169,7 +172,10 @@ function disabledReason(node: UpdateFleetNode): string | null {
   if (!node.version?.canUpdate) {
     return node.version?.updateBlockedReason ?? "update unavailable";
   }
-  if (!node.outdated && !node.version?.buildPending) {
+  if (!node.version.bootId)
+    return "legacy node, use the manual bootstrap procedure";
+  if (node.version.updateAdvice) return node.version.updateAdvice;
+  if (!node.outdated) {
     return "already up to date";
   }
   return null;
@@ -332,14 +338,21 @@ export function NodesView() {
     runCheck,
   );
 
-  const startOne = useCallback(async (node: UpdateFleetNode) => {
-    const result = await startNodeUpdate(
-      node.nodeId,
-      Boolean(node.version?.supervised),
-    );
-    setVisibleJobs((prev) => ({ ...prev, [node.nodeId]: result.data.id }));
-    setRunningJobs((prev) => ({ ...prev, [node.nodeId]: true }));
-  }, []);
+  const startOne = useCallback(
+    async (node: UpdateFleetNode) => {
+      const result = await startNodeUpdate(
+        node.nodeId,
+        updateRequest(node.version, upstream?.commit),
+      );
+      queryClient.setQueryData(
+        ["update-job", node.nodeId, result.data.id],
+        result,
+      );
+      setVisibleJobs((prev) => ({ ...prev, [node.nodeId]: result.data.id }));
+      setRunningJobs((prev) => ({ ...prev, [node.nodeId]: true }));
+    },
+    [queryClient, upstream?.commit],
+  );
 
   const onJobSettled = useCallback(
     (nodeId: string) => {
@@ -611,7 +624,10 @@ function NodeCard({
       enabled: Boolean(jobId),
       retry: 1,
       refetchInterval: (query) =>
-        query.state.data?.data.status === "running" ? 1500 : false,
+        query.state.data?.data.status === "running" &&
+        !updateApplied(query.state.data.data, version)
+          ? 1500
+          : false,
     }),
   );
   const job = jobQuery.data?.data ?? null;
@@ -622,12 +638,7 @@ function NodeCard({
     job.status === "running" &&
     (job.currentStep === "restart" || jobQuery.isError),
   );
-  const applied = Boolean(
-    job &&
-    job.fromCommit &&
-    version?.commit &&
-    version.commit !== job.fromCommit,
-  );
+  const applied = updateApplied(job, version);
   const settled =
     job !== null &&
     (applied ||
@@ -921,6 +932,11 @@ function NodeCard({
         </Group>
       </Group>
 
+      {fleetNode?.outdated && !updating && version?.updateAdvice && (
+        <Text size="sm" c="orange" mt="xs" style={{ overflowWrap: "anywhere" }}>
+          {version.updateAdvice}
+        </Text>
+      )}
       {jobId && job && (
         <Stack gap={6} mt="sm">
           <Group justify="space-between" align="center" wrap="nowrap">
@@ -979,17 +995,19 @@ function NodeCard({
                 >
                   {logsOpen ? "hide log" : "log"}
                 </Button>
-                {job.status === "running" && !isRestarting && (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    color="red"
-                    loading={cancelMutation.isPending}
-                    onClick={() => cancelMutation.mutate()}
-                  >
-                    cancel
-                  </Button>
-                )}
+                {job.status === "running" &&
+                  job.currentStep === "snapshot" &&
+                  !isRestarting && (
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      color="red"
+                      loading={cancelMutation.isPending}
+                      onClick={() => cancelMutation.mutate()}
+                    >
+                      cancel
+                    </Button>
+                  )}
               </Group>
               <Collapse expanded={logsOpen}>
                 <ScrollArea h={220} type="auto" offsetScrollbars>

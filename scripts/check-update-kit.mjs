@@ -7,6 +7,11 @@ const siblingNames = ["llm-arena", "rag-manager"];
 const jobsKernelDir = "apps/api/src/jobs";
 
 const sharedUpdateFiles = [
+  "scripts/bootstrap-update.mjs",
+  "scripts/update-release.mjs",
+  "apps/api/src/update/release.ts",
+  "apps/api/src/update/release.test.ts",
+  "apps/api/src/update/startup.ts",
   "apps/api/src/update/version.ts",
   "apps/api/src/update/runner.ts",
   "apps/api/src/update/repository.ts",

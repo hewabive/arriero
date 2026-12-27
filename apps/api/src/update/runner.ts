@@ -16,7 +16,13 @@ import {
   patchUpdateJob,
   updateJobs,
 } from "./repository.js";
-import { currentCommit, getAppVersion } from "./version.js";
+import { directTarget, verifyBuild, planReleases } from "./release.js";
+import {
+  checkForUpdate,
+  currentCommit,
+  getAppVersion,
+  matchesCheckout,
+} from "./version.js";
 
 const RESTART_DELAY_MS = 800;
 
@@ -24,6 +30,7 @@ type RunningUpdate = {
   jobId: string;
   controller: AbortController;
   canceled: boolean;
+  changingFiles: boolean;
 };
 
 function nowIso() {
@@ -32,12 +39,12 @@ function nowIso() {
 
 const PIPELINE_STEPS: UpdateJobStepName[] = ["git-pull", "install", "build"];
 
-function commandForStep(step: UpdateJobStepName): string[] {
+function commandForStep(step: UpdateJobStepName, target: string): string[] {
   switch (step) {
     case "git-pull":
-      return ["git", "pull", "--ff-only"];
+      return ["git", "merge", "--ff-only", "--no-overwrite-ignore", target];
     case "install":
-      return ["pnpm", "install"];
+      return ["pnpm", "install", "--frozen-lockfile"];
     case "build":
       return ["pnpm", "build"];
     default:
@@ -83,18 +90,54 @@ function plannedSteps(willRestart: boolean): UpdateJobStep[] {
 }
 
 class UpdateRunner {
+  async plan() {
+    if (this.isRunning()) throw new Error("An update is already running");
+    const { version, fetchError } = await checkForUpdate();
+    if (fetchError) throw new Error("Update fetch failed: " + fetchError);
+    const { commit: from, upstreamCommit: target, bootId: boot } = version;
+    if (
+      !from ||
+      !target ||
+      !boot ||
+      !version.canUpdate ||
+      version.dirty ||
+      !version.branch ||
+      version.confirmedCommit !== from
+    )
+      throw new Error(
+        version.updateBlockedReason ??
+          "No clean, confirmed source and upstream",
+      );
+    const steps = planReleases(
+      updateAdapter.rootDir,
+      updateAdapter.appName,
+      from,
+      target,
+    );
+    return {
+      from,
+      target,
+      boot,
+      steps,
+      automatic:
+        steps.length === 1 &&
+        steps[0]?.writes === "none" &&
+        steps[0].enter === steps[0].leave,
+    };
+  }
+
   private running: RunningUpdate | null = null;
 
   isRunning(): boolean {
-    if (!this.running) {
-      return false;
-    }
-    return getUpdateJob(this.running.jobId)?.status === "running";
+    return this.running !== null;
   }
 
-  start(input: UpdateJobStart): UpdateJob {
+  start(
+    input: UpdateJobStart,
+    expected?: { from: string; target: string; boot: string },
+  ): UpdateJob {
     if (this.isRunning()) {
-      return getUpdateJob(this.running!.jobId)!;
+      throw new Error("An update is already running");
     }
     this.running = null;
 
@@ -111,6 +154,22 @@ class UpdateRunner {
       );
     }
 
+    if (
+      !version.commit ||
+      !version.branch ||
+      (expected &&
+        (expected.from !== version.commit ||
+          version.bootId !== expected.boot ||
+          expected.from === expected.target))
+    )
+      throw new Error("The update source has changed or has no branch");
+    if (
+      updateAdapter.updateBoot.commit !== version.commit ||
+      !updateAdapter.updateBoot.current()
+    )
+      throw new Error(
+        "Current startup is unconfirmed. Verify configuration and restart the built application.",
+      );
     const willRestart = input.restart && version.supervised;
     const job = createUpdateJob({
       steps: plannedSteps(willRestart),
@@ -124,15 +183,21 @@ class UpdateRunner {
       jobId: job.id,
       controller: new AbortController(),
       canceled: false,
+      changingFiles: false,
     };
-    void this.run(job.id);
-    return job;
+    patchUpdateJob(job.id, {
+      fromBoot: updateAdapter.updateBoot.bootId,
+      toCommit: expected?.target ?? null,
+    });
+    void this.run(job.id, version.branch, expected?.target);
+    return getUpdateJob(job.id)!;
   }
 
   cancel(id: string): UpdateJob | null {
     if (this.running?.jobId !== id) {
       return getUpdateJob(id);
     }
+    if (this.running.changingFiles) return getUpdateJob(id);
     this.running.canceled = true;
     this.running.controller.abort();
     return patchUpdateJob(id, {
@@ -147,7 +212,7 @@ class UpdateRunner {
     return this.running?.jobId === jobId && this.running.canceled;
   }
 
-  private async run(jobId: string) {
+  private async run(jobId: string, branch: string, expected?: string) {
     const job = getUpdateJob(jobId);
     if (!job) {
       this.running = null;
@@ -161,8 +226,45 @@ class UpdateRunner {
     logStream.write(`# restart after build: ${job.willRestart}\n\n`);
 
     const fromCommit = job.fromCommit;
+    let merged: string | null = null;
 
     try {
+      this.markStep(jobId, "snapshot", {
+        status: "running",
+        startedAt: nowIso(),
+      });
+      const { rootDir, appName } = updateAdapter;
+      const { version, fetchError } = await checkForUpdate();
+      if (this.isCanceled(jobId)) {
+        this.finishCanceled(jobId);
+        logStream.end();
+        this.clearRunning(jobId);
+        return;
+      }
+      if (fetchError) throw new Error("Update fetch failed: " + fetchError);
+      if (
+        !fromCommit ||
+        version.commit !== fromCommit ||
+        version.branch !== branch ||
+        !version.canUpdate ||
+        version.dirty ||
+        !version.upstreamCommit ||
+        (expected && version.upstreamCommit !== expected)
+      )
+        throw new Error("Source or upstream changed. Check for updates again.");
+      const target = directTarget(
+        rootDir,
+        appName,
+        fromCommit,
+        version.upstreamCommit,
+      );
+      verifyBuild(rootDir, appName, fromCommit);
+      if (!updateAdapter.updateBoot.current())
+        throw new Error(
+          "The built API does not match the checkout. Rebuild and restart before updating.",
+        );
+      patchUpdateJob(jobId, { toCommit: target });
+      logStream.write("# verified target " + target + "\n");
       this.markStep(jobId, "snapshot", {
         status: "succeeded",
         startedAt: nowIso(),
@@ -178,7 +280,8 @@ class UpdateRunner {
           return;
         }
 
-        const command = commandForStep(step);
+        if (this.running) this.running.changingFiles = true;
+        const command = commandForStep(step, target);
         this.markStep(jobId, step, { status: "running", startedAt: nowIso() });
         const environment = updateStepEnvironment(step);
         const environmentPrefix = step === "install" ? "CI=true " : "";
@@ -203,13 +306,16 @@ class UpdateRunner {
             finishedAt: nowIso(),
             exitCode,
           });
-          await this.rollback(fromCommit, logStream);
+          await this.rollback(fromCommit, merged, branch, logStream);
           this.finish(jobId, "failed", `${step} exited with code ${exitCode}`);
           logStream.end();
           this.clearRunning(jobId);
           return;
         }
 
+        if (!matchesCheckout(branch, target))
+          throw new Error("Checkout does not match the pinned update target");
+        if (step === "git-pull") merged = target;
         this.markStep(jobId, step, {
           status: "succeeded",
           finishedAt: nowIso(),
@@ -219,6 +325,9 @@ class UpdateRunner {
       }
 
       const toCommit = currentCommit();
+      verifyBuild(rootDir, appName, target);
+      if (toCommit !== target || !updateAdapter.updateBoot.current())
+        throw new Error("Update build identity mismatch");
       patchUpdateJob(jobId, { toCommit });
       logStream.write(`# updated ${fromCommit ?? "?"} -> ${toCommit ?? "?"}\n`);
 
@@ -244,25 +353,51 @@ class UpdateRunner {
       this.clearRunning(jobId);
     } catch (error) {
       logStream.write(`\n# error: ${(error as Error).message}\n`);
-      await this.rollback(fromCommit, logStream);
+      const active = getUpdateJob(jobId)?.steps.find(
+        (step) => step.status === "running",
+      );
+      if (active)
+        this.markStep(jobId, active.name, {
+          status: "failed",
+          finishedAt: nowIso(),
+        });
+      await this.rollback(fromCommit, merged, branch, logStream);
       this.finish(jobId, "failed", (error as Error).message);
       logStream.end();
       this.clearRunning(jobId);
     }
   }
 
-  private async rollback(fromCommit: string | null, logStream: WriteStream) {
-    if (!fromCommit) {
+  private async rollback(
+    fromCommit: string | null,
+    merged: string | null,
+    branch: string,
+    logStream: WriteStream,
+  ) {
+    if (!fromCommit || !merged || merged === fromCommit) {
+      return;
+    }
+    if (!matchesCheckout(branch, merged)) {
+      logStream.write(
+        "# source changed during update, automatic rollback refused\n",
+      );
       return;
     }
     logStream.write(
       `\n# rolling back source to ${fromCommit} (step failed; not restarting)\n`,
     );
     try {
-      await runLoggedCommand(["git", "reset", "--hard", fromCommit], {
-        log: logStream,
-        cwd: updateAdapter.rootDir,
-      });
+      const result = await runLoggedCommand(
+        ["git", "reset", "--keep", fromCommit],
+        {
+          log: logStream,
+          cwd: updateAdapter.rootDir,
+        },
+      );
+      if (result.exitCode !== 0)
+        logStream.write(
+          "# rollback failed, inspect checkout before restarting\n",
+        );
     } catch (error) {
       logStream.write(`# rollback failed: ${(error as Error).message}\n`);
     }

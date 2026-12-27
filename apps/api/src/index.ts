@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 
 import { pruneMissingArgumentCatalogs } from "./arguments/repository.js";
-import { config } from "./config.js";
+import { config, updateBoot } from "./config.js";
 import { initConfigStores } from "./config-store/registry.js";
 import { untrackMachineStateFiles } from "./config-git/machine-state.js";
 import { normalizeConfigFiles } from "./config-normalize.js";
@@ -101,7 +101,8 @@ if (quarantinedConfigStores.length > 0) {
     "configuration files quarantined at boot; fix them and POST /api/config/reload to recover without a restart",
   );
 }
-const appliedMigrations = runMigrations();
+const { applied: appliedMigrations, confirmed: migrationsConfirmed } =
+  runMigrations();
 const normalizedConfigFiles = bootStep("normalize config files", () =>
   normalizeConfigFiles(),
 );
@@ -207,6 +208,12 @@ const server = serve(
     port: config.port,
   },
   (info) => {
+    if (
+      migrationsConfirmed &&
+      quarantinedConfigStores.length === 0 &&
+      normalizedConfigFiles !== null
+    )
+      updateBoot.confirm();
     logger.info(
       {
         address: info.address,

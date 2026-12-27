@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "app": "arriero",
+  "line": "stable",
+  "enter": 1,
+  "leave": 1,
+  "previous": null,
+  "needs": 1,
+  "ships": 1,
+  "writes": "none"
+}

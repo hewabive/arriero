@@ -6,6 +6,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { applyLegacyEnvFileMigration } from "./env-file-migration.js";
 import { managerEnv, managerEnvNonEmpty } from "./manager-env.js";
 import { isPathWithin } from "./path-utils.js";
+import { prepareStartup } from "./update/startup.js";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const defaultRootDir = resolve(moduleDir, "../../..");
@@ -46,7 +47,6 @@ const testRoot = resolveTestRoot();
 
 const envFile = resolve(defaultRootDir, ".env");
 if (testRoot === null && existsSync(envFile)) {
-  applyLegacyEnvFileMigration(envFile);
   process.loadEnvFile(envFile);
 }
 
@@ -92,6 +92,24 @@ if (testRoot !== null) {
       );
     }
   }
+}
+
+if (
+  existsSync(resolve(dataDir, "llama-manager.db")) &&
+  existsSync(resolve(dataDir, "arriero.db"))
+) {
+  throw new Error(
+    "Both legacy and current databases exist. Verify the active database before starting Arriero.",
+  );
+}
+export const updateBoot = prepareStartup(
+  defaultRootDir,
+  "arriero",
+  dataDir,
+  configDir,
+);
+if (testRoot === null && existsSync(envFile)) {
+  applyLegacyEnvFileMigration(envFile);
 }
 
 export const config = {

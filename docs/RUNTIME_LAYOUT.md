@@ -22,6 +22,8 @@ configuration is a separate tree — `docs/CONFIG_FILES.md`.
 
 Other entries under `data/`:
 
+- `.update-state.json` — local [self-update receipt](SELF_UPDATE.md#pinned-updates-and-manual-adoption) for a verified compiled API boot. Keep it with the node state. A copied receipt alone never proves a successful restore.
+
 - `data/config/` (= `ARRIERO_CONFIG_DIR`) — the portable config tree.
 - `data/proxy-runtime-metadata.json` — API-proxy runtime metadata (per-target saved-slot ids for
   preemption restore). In-memory map + atomic write-through

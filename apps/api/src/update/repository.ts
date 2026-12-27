@@ -38,6 +38,7 @@ export function createUpdateJob(input: {
 export function patchUpdateJob(
   id: string,
   input: Partial<{
+    fromBoot: string;
     status: UpdateJobStatus;
     steps: UpdateJobStep[];
     currentStep: UpdateJobStepName | null;

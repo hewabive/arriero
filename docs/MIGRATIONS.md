@@ -40,9 +40,16 @@ id (логируются на старте). Требования:
 
 ## Удаление
 
-Безопасно удалять, когда все реально работающие экземпляры рестартовали после
-даты поставки миграции (после рестарта `isApplied()` уже `true` навсегда — на
-диске нет легаси-состояния). Экземпляров немного, состояние боксов известно.
+The historical deployment dates below are inventory hints. A restart alone cannot
+prove successful conversion. The driver verifies each postcondition and stops
+the ordered sequence on a failure. A failed conversion, quarantined configuration
+or failed normalization prevents update confirmation for this boot.
+
+Keep the converters until a tested [mandatory transition](SELF_UPDATE.md#pinned-updates-and-manual-adoption)
+can recover older installations and restored backups. Require a verified backup,
+postconditions on actual database and file contents, an offline-runnable converter
+and a pre-write input check in the successor. Preserve the migration history,
+dependency order and fresh-database creation path. Epoch 1 retains all converters.
 
 ## Перечень
 

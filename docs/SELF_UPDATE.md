@@ -56,6 +56,44 @@ keep it stopped through install and build. The usual in-place update path below 
 once the running build uses the separate `llama-registry.json`. Verify the running
 revision after restart. A newer checkout alone does not complete the handover.
 
+## Pinned updates and manual adoption
+
+The initial `update-route.json` uses envelope 1, the stable line and compatibility epoch 1. An ordinary release keeps `enter` equal to `leave`. A mandatory step advances one epoch. Its successors name that exact earlier commit in `previous`. `needs` and `ships` are update reader levels. `writes: state` requests a separately backed-up transition. Ordinary updates retain the host's existing compatible startup migrations.
+
+- `pnpm update:plan` fetches the configured upstream and prints full commits without changing the checkout. `POST /api/update/plan` computes the route on the owning node. Unknown formats, incomplete history, stale sources and incompatible readers fail closed. The planner requires a full Git checkout and SHA-1 object IDs.
+- `POST /api/update/operations` takes `from`, `target`, `boot` and `restart`. The UI submits the observed source, upstream and boot ID. A subsequent fetch must resolve to the same commit. The job then merges that exact commit. The older start endpoint resolves a new target on the server. Only direct, compatible releases are executable by this in-place updater. Longer routes and state transitions stop before the merge and identify the next required release. The first release has no state-changing bridge executor. Do not publish such a bridge until its backup, migration and restore procedure is implemented and tested.
+- The compiled API reads `apps/api/dist/update-build.json`. Before initializing storage it checks `data/.update-state.json`. Epoch 1 accepts existing supported installations without a receipt. Unrecognized receipts or unsupported state transitions stop startup. An eligible boot writes a local receipt with the commit, reader, epoch and filesystem identity. A new `bootId` and `confirmedCommit` matching the exact target confirm a supervised update. Filesystem identity cannot detect all in-place restores. Recheck migrated data after restoring backups.
+- On the committed adoption build, run `pnpm update:verify --initial`. Before releasing each successor run `pnpm update:verify PREVIOUS_SHA INITIAL_SHA` against the last promoted commit and the initial compatible baseline. Verification checks the root install and build guards and rejects tracked `data/`, `runtime/`, `.env`, `node_modules/` and API or web distribution directories. Review custom storage locations separately. Preserve the adoption release, its full SHA, toolchain, locked dependencies and offline inputs.
+- A release tag alone cannot intercept old clients. Keep the guard as `pnpm:devPreinstall` and the first build command. Both run after Git has already changed the working tree. Never place tracked files over operator state or remove files still read during a supported legacy pull. New updater and adoption merges also pass `--no-overwrite-ignore` to Git.
+
+### Restored state
+
+When a receipt exists, missing database or configuration paths block startup before any attempt to recreate them. A different build also refuses to open storage whose filesystem identity has changed. Verify the complete backup, original paths and expected formats first. For a supported epoch 1 restore or a deliberate configuration directory replacement, restart the same compiled release recorded in the receipt to revalidate the installation before updating. A file restored in place can retain its identity. Always verify the actual contents independently.
+
+### Adopting an old checkout
+
+Use a trusted, published adoption tag and its independently reviewed full commit. This procedure creates no tag. From the existing clean repository root, set `ADOPTION_TAG` and `ADOPTION_SHA` from the release instructions. Fetching keeps the working tree in place.
+
+```sh
+set -eu
+: "${ADOPTION_TAG:?missing adoption tag}"
+: "${ADOPTION_SHA:?missing reviewed commit}"
+git fetch origin
+git fetch --no-tags origin "refs/tags/$ADOPTION_TAG"
+test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$ADOPTION_SHA"
+helper=$(mktemp --suffix=.mjs)
+git show "$ADOPTION_SHA:scripts/bootstrap-update.mjs" > "$helper"
+node "$helper" "$ADOPTION_SHA" --plan
+```
+
+Confirm the old release and data are supported. Stop the service and every writer. Verify a recoverable backup of the complete old application, SQLite, configuration, environment and all external state paths. The helper relies on the administrator for those checks. Using the same shell and service account, run the following command.
+
+```sh
+node "$helper" "$ADOPTION_SHA" --apply-stopped
+```
+
+This advances the current branch only to the selected commit and builds it with a frozen lockfile. Start that service and verify the result before the next update. If the old update already moved beyond the pinned commit, or any check fails, stop and inspect the checkout and actual data. Use a separate staged checkout for recovery. Never downgrade a database by resetting code.
+
 ## What it does
 
 The `update` domain (`apps/api/src/update/`) runs the same steps as the
@@ -63,12 +101,13 @@ The `update` domain (`apps/api/src/update/`) runs the same steps as the
 (modeled on the `build` domain):
 
 ```
-snapshot → git-pull (--ff-only) → install (pnpm install) → build (pnpm build) → restart
+snapshot and fetch → git-pull (merge --ff-only --no-overwrite-ignore <SHA>) → frozen install → build → restart
 ```
 
-- **snapshot** records the current commit so a failed step can roll back
-  (`git reset --hard <commit>`). This restores tracked files. If a build failed after
-  writing part of `dist/`, rebuild the restored revision before restarting.
+- **snapshot** fetches and pins the release. Cancellation is available until checkout begins.
+  After a successful merge, a failed install or build can restore the previous source
+  with `git reset --keep` if the branch, tip and clean status still match.
+  Rebuild the restored revision and reinstall its dependencies before restarting.
 - **restart** is reached only on a clean build. It first drains the proxy
   (new public requests get 503 + `Retry-After`, and non-resumable in-flight
   requests get up to `ARRIERO_UPDATE_DRAIN_TIMEOUT_MS` to finish —
@@ -79,14 +118,12 @@ snapshot → git-pull (--ff-only) → install (pnpm install) → build (pnpm bui
   built `dist/`.
 
 The job exposes `willRestart`; the UI watches the `restart` step (and the
-dropped connection), then polls `GET /api/version` until the commit changes and
-the node is back — showing "restarting…" then "updated to `<short-sha>`".
+dropped connection), then waits for a different boot confirming the exact target.
 
 ## Run-mode requirement
 
-Self-restart needs an external supervisor, because a process cannot rebuild its
-own running code and re-exec cleanly. The endpoint detects the run mode and
-**refuses outside the supervised `serve` deployment**:
+Self-restart requires an external supervisor. A clean, confirmed `serve`
+deployment can build without a supervisor and leave restart to the operator.
 
 | Run mode | `mode` | `canUpdate` | Behaviour |
 | --- | --- | --- | --- |
@@ -163,14 +200,12 @@ The Nodes page uses it as the restart confirmation signal: after
 
 ## Manual pull/build skew detection (build stamp)
 
-The update pipeline is not the only way the checkout can move: an operator can
-`git pull` and/or `pnpm build` by hand while the prod process keeps running old
-code. `getAppVersion()` reads the **checkout's** HEAD, so on its own the domain
-cannot see that skew — after a manual pull it reports the new commit and "up to
-date" while the process still runs the old build, and after a pull *without* a
-build even a restart would boot the stale `dist`.
+An operator can change the checkout or run `pnpm build` while production still
+serves an earlier release. Version reports distinguish checkout HEAD, compiled
+files and the boot that confirmed the active state. An unconfirmed source
+blocks further in-place updates.
 
-The build stamp closes this. The api build ends with
+The API build runs
 `scripts/write-build-info.mjs`, which records the built commit into
 `apps/api/dist/build-info.json`. `update/build-info.ts` (repo-specific, not
 part of the shared kit) reads the stamp twice — once at process start (the
@@ -178,18 +213,16 @@ commit the running code was built from) and again on each version read (the
 commit currently on disk) — and `withRuntimeInfo` derives two `AppVersion`
 flags:
 
-- `buildPending` — checkout HEAD ≠ stamped dist commit: someone pulled without
-  building. An update run heals it (its `git pull --ff-only` no-ops, then
-  install → build → restart apply everything).
+- `buildPending` — checkout HEAD differs from the stamped dist commit. Inspect the
+  checkout and rebuild and restart manually before the next update.
 - `restartPending` — stamped dist commit ≠ the commit loaded at process start:
   a newer build sits on disk; plain **Restart** applies it.
 
 Both flags (and `builtCommit`/`runningCommit`) are `null` — unknown, never a
 fake `false` — when no stamp exists: dev mode, tests, or a dist built before
-stamping. The Nodes page shows `build pending` / `restart pending` badges,
-enables **Update** for a `buildPending` node even at `behindCount` 0, and
-suppresses the teal "up to date" marker; the dashboard attention card surfaces
-the same state when no regular update is available.
+stamping. The Nodes page shows `build pending` / `restart pending` badges and
+suppresses the teal "up to date" marker. A fresh check surfaces `updateAdvice`
+on the checking node when the selected route needs manual intervention.
 
 ## Fleet view
 
@@ -202,12 +235,12 @@ the top.
 
 - The remote state is fetched **once, on the entry node** (`/api/update/check`,
   run automatically when the page opens and the cached check is older than
-  15 minutes, then on demand). Peers never fetch; their
+  15 minutes, then on demand). Peers fetch when planning or starting an update. Their
   `/api/version` just reports their own HEAD, and the entry node compares each
   HEAD to the cached upstream to derive `outdated`/`behindCount`.
 - A card shows its commit + date only when the node is **behind**; an up-to-date
   node shows just a marker. Per-card **Update** is enabled only when the node is
-  `(outdated || buildPending) && canUpdate && !dirty`.
+  `outdated && canUpdate && !dirty` with protocol support. Legacy peers need manual adoption.
 - Per-card **Restart** (supervised, reachable nodes only) hits
   `POST /api/update/restart` and shows "restarting…" until the node's
   `/api/version` comes back with a new `startedAt` (2-minute confirmation
@@ -256,15 +289,15 @@ The update domain doubles as a **copyable kit** shared with the sibling repos
 `llm-arena/docs/self-update.md`). The seam is `apps/api/src/update/adapter.ts`
 — the only repo-specific file among the core modules: it re-exports the update
 schemas/types from the repo's own `core` package and provides
-`updateAdapter = { appName, rootDir, logsDir, newJobId(), beforeRestart() }`.
+`updateAdapter = { appName, rootDir, logsDir, updateBoot, traceBlockingSection, newJobId(), beforeRestart() }`.
 Here `beforeRestart` performs the proxy drain (503 + bounded wait for
 non-resumable in-flight requests) before the self-`SIGTERM`.
 
-Copy-identical across the three repos: `version.ts`, `runner.ts`,
+Shared files include `release.ts`, `startup.ts`, `release.test.ts`, both update scripts, `version.ts`, `runner.ts`,
 `repository.ts`, `logs.ts`, `version.test.ts`, `runner.test.ts`,
 `utils/log-tail.ts`, plus the whole `jobs/` background-job kernel
 (`docs/BACKGROUND_JOBS.md`) that the update runner is built on — keep them
-free of repo-specific imports (only `./adapter.js`, node builtins,
+free of repo-specific imports (only local kit modules, node builtins,
 `../jobs/*.js`, and `../utils/log-tail.js`; the `jobs/` files import nothing
 repo-specific at all). `scripts/check-update-kit.mjs` verifies byte-identity
 against sibling checkouts and silently skips absent ones. Repo-specific here:

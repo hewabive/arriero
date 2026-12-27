@@ -1,8 +1,10 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { collectCommand } from "../jobs/exec.js";
 import { AppVersionSchema, updateAdapter } from "./adapter.js";
+import { directTarget } from "./release.js";
 import type { AppRunMode, AppVersion } from "./adapter.js";
 
 const FETCH_TIMEOUT_MS = 20_000;
@@ -29,11 +31,15 @@ export function isSupervised(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 function runGit(args: string[]): string {
-  return execFileSync("git", ["--no-optional-locks", ...args], {
-    cwd: updateAdapter.rootDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  return updateAdapter.traceBlockingSection(
+    `update:git-${args[0] ?? "unknown"}`,
+    () =>
+      execFileSync("git", ["--no-optional-locks", ...args], {
+        cwd: updateAdapter.rootDir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim(),
+  );
 }
 
 function tryGit(args: string[]): string | null {
@@ -57,6 +63,8 @@ function isGitRepo(): boolean {
 }
 
 type UpdateCheck = {
+  source: string | null;
+  advice: string | null;
   behindCount: number | null;
   upstreamCommit: string | null;
   lastCheckedAt: string;
@@ -80,16 +88,42 @@ function updateBlockedReason(mode: AppRunMode, repo: boolean): string | null {
 export function getAppVersion(): AppVersion {
   const repo = isGitRepo();
   const branchRaw = repo ? tryGit(["rev-parse", "--abbrev-ref", "HEAD"]) : null;
-  const dirtyText = repo ? tryGit(["status", "--porcelain"]) : null;
+  let dirty = false;
+  let statusFailed = false;
+  if (repo) {
+    try {
+      dirty = runGit(["status", "--porcelain"]).length > 0;
+    } catch {
+      statusFailed = true;
+    }
+  }
   const mode = detectRunMode(process.argv[1]);
-  const blocked = updateBlockedReason(mode, repo);
+  const commit = repo ? tryGit(["rev-parse", "HEAD"]) : null;
+  const boot = updateAdapter.updateBoot;
+  let confirmedCommit: string | null = null;
+  try {
+    if (boot.current()) confirmedCommit = boot.commit;
+  } catch (error) {
+    process.emitWarning(
+      "Unable to verify update receipt: " + (error as Error).message,
+    );
+  }
+  const blocked = statusFailed
+    ? "git status failed; cannot establish a clean checkout"
+    : (updateBlockedReason(mode, repo) ??
+      (!commit || confirmedCommit !== commit
+        ? "Running build is unconfirmed. Check migrations, rebuild or restart."
+        : null));
   const behindCount = lastCheck?.behindCount ?? null;
   return AppVersionSchema.parse({
-    commit: repo ? tryGit(["rev-parse", "HEAD"]) : null,
+    commit,
+    bootId: boot.bootId,
+    confirmedCommit,
+    updateAdvice: lastCheck?.source === commit ? lastCheck.advice : null,
     shortCommit: repo ? tryGit(["rev-parse", "--short", "HEAD"]) : null,
     committedAt: repo ? tryGit(["log", "-1", "--format=%cI"]) : null,
     branch: branchRaw && branchRaw !== "HEAD" ? branchRaw : null,
-    dirty: dirtyText !== null,
+    dirty,
     isGitRepo: repo,
     mode,
     supervised: isSupervised(),
@@ -102,57 +136,48 @@ export function getAppVersion(): AppVersion {
   });
 }
 
+export function matchesCheckout(branch: string, commit: string): boolean {
+  try {
+    return (
+      runGit(["symbolic-ref", "--short", "HEAD"]) === branch &&
+      runGit(["rev-parse", "--verify", "HEAD"]) === commit &&
+      runGit(["status", "--porcelain"]) === ""
+    );
+  } catch (error) {
+    process.emitWarning(
+      "Unable to verify the update checkout: " + (error as Error).message,
+    );
+    return false;
+  }
+}
+
 export function currentCommit(): string | null {
   return isGitRepo() ? tryGit(["rev-parse", "HEAD"]) : null;
 }
 
-function runGitFetch(): Promise<void> {
-  return new Promise((resolveDone, reject) => {
-    const child = spawn("git", ["fetch", "--quiet"], {
-      cwd: updateAdapter.rootDir,
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        GIT_SSH_COMMAND: "ssh -oBatchMode=yes -oConnectTimeout=10",
-      },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    let settled = false;
-    let stderr = "";
-    const finish = (error?: Error) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      if (error) {
-        reject(error);
-      } else {
-        resolveDone();
-      }
-    };
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      finish(
-        new Error(`git fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s`),
-      );
-    }, FETCH_TIMEOUT_MS);
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on("error", (error) => finish(error));
-    child.on("close", (code, signal) => {
-      if (signal) {
-        finish(new Error(`git fetch terminated by ${signal}`));
-      } else if (code !== 0) {
-        finish(
-          new Error(stderr.trim() || `git fetch exited with code ${code}`),
-        );
-      } else {
-        finish();
-      }
-    });
+async function runGitFetch(): Promise<void> {
+  const result = await collectCommand("git", ["fetch", "--quiet"], {
+    cwd: updateAdapter.rootDir,
+    env: {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_SSH_COMMAND: "ssh -oBatchMode=yes -oConnectTimeout=10",
+    },
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxOutputBytes: 65536,
   });
+  if (result.timedOut) {
+    throw new Error(`git fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s`);
+  }
+  if (result.signal) {
+    throw new Error(`git fetch terminated by ${result.signal}`);
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.toString("utf8").trim() ||
+        `git fetch exited with code ${result.exitCode}`,
+    );
+  }
 }
 
 export async function checkForUpdate(): Promise<{
@@ -166,14 +191,36 @@ export async function checkForUpdate(): Promise<{
     } catch (error) {
       fetchError = (error as Error).message;
     }
-    const upstream = tryGit(["rev-parse", "@{u}"]);
+    const upstream =
+      fetchError === null ? tryGit(["rev-parse", "--verify", "@{u}"]) : null;
     let behindCount: number | null = null;
     if (upstream) {
-      const count = tryGit(["rev-list", "--count", "HEAD..@{u}"]);
+      const count = tryGit(["rev-list", "--count", "HEAD.." + upstream]);
       const parsed = count !== null ? Number(count) : Number.NaN;
       behindCount = Number.isFinite(parsed) ? parsed : null;
     }
+    const source = currentCommit();
+    let advice: string | null = null;
+    if (
+      source &&
+      upstream &&
+      source !== upstream &&
+      updateAdapter.updateBoot.commit === source
+    ) {
+      try {
+        directTarget(
+          updateAdapter.rootDir,
+          updateAdapter.appName,
+          source,
+          upstream,
+        );
+      } catch (error) {
+        advice = (error as Error).message;
+      }
+    }
     lastCheck = {
+      source,
+      advice,
       behindCount,
       upstreamCommit: upstream,
       lastCheckedAt: nowIso(),

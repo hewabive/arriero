@@ -19,6 +19,9 @@ export const AppVersionSchema = z.object({
   upstreamCommit: z.string().nullable(),
   updateAvailable: z.boolean(),
   lastCheckedAt: z.string().nullable(),
+  bootId: z.string().optional(),
+  confirmedCommit: z.string().nullable().optional(),
+  updateAdvice: z.string().nullable().optional(),
   startedAt: z.string().nullable().default(null),
   builtCommit: z.string().nullable().default(null),
   runningCommit: z.string().nullable().default(null),
@@ -61,6 +64,7 @@ export const UpdateJobSchema = z.object({
   steps: z.array(UpdateJobStepSchema),
   currentStep: UpdateJobStepNameSchema.nullable(),
   fromCommit: z.string().nullable(),
+  fromBoot: z.string().optional(),
   toCommit: z.string().nullable(),
   willRestart: z.boolean(),
   startedAt: z.string(),
@@ -72,6 +76,64 @@ export const UpdateJobSchema = z.object({
 export const UpdateJobStartSchema = z.object({
   restart: z.boolean().default(true),
 });
+
+export const UpdateOperationSchema = UpdateJobStartSchema.extend({
+  from: z.string().regex(/^[0-9a-f]{40}$/),
+  target: z.string().regex(/^[0-9a-f]{40}$/),
+  boot: z.string().uuid(),
+}).strict();
+export type UpdateOperation = z.infer<typeof UpdateOperationSchema>;
+
+export const UpdatePlanSchema = z.object({
+  from: z.string(),
+  target: z.string(),
+  boot: z.string(),
+  steps: z.array(
+    z.object({
+      commit: z.string(),
+      enter: z.number(),
+      leave: z.number(),
+      writes: z.enum(["none", "state"]),
+    }),
+  ),
+  automatic: z.boolean(),
+});
+
+export function updateRequest(
+  version: AppVersion | null,
+  target = version?.upstreamCommit,
+): UpdateOperation {
+  if (
+    !version?.bootId ||
+    !version.commit ||
+    version.commit !== version.confirmedCommit ||
+    !target ||
+    target === version.commit
+  )
+    throw new Error("Check the running build and upstream before updating");
+  return {
+    from: version.commit,
+    boot: version.bootId,
+    target,
+    restart: version.supervised,
+  };
+}
+
+export function updateApplied(
+  job: UpdateJob | null,
+  version: AppVersion | null,
+): boolean {
+  return Boolean(
+    job?.willRestart &&
+    job.status === "running" &&
+    job.fromBoot &&
+    job.toCommit &&
+    version?.bootId &&
+    version.bootId !== job.fromBoot &&
+    version.commit === job.toCommit &&
+    version.confirmedCommit === job.toCommit,
+  );
+}
 
 export const UpdateLogTailSchema = z.object({
   jobId: z.string(),

@@ -10,8 +10,11 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @arriero/api --filter @arriero/web dev",
-    "update:run": "git pull --ff-only && pnpm install && pnpm serve",
-    "build": "pnpm -r build",
+    "pnpm:devPreinstall": "node scripts/update-release.mjs guard",
+    "update:plan": "node scripts/update-release.mjs plan",
+    "update:run": "node scripts/update-release.mjs run && pnpm start",
+    "update:verify": "node scripts/update-release.mjs verify",
+    "build": "node scripts/update-release.mjs guard && pnpm -r build",
     "start": "node apps/api/dist/index.js",
     "serve": "pnpm build && pnpm start",
     "auth:hash": "pnpm --filter @arriero/api run auth:hash",

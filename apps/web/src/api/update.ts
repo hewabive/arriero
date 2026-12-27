@@ -3,6 +3,7 @@ import type {
   AppVersion,
   UpdateFleet,
   UpdateJob,
+  UpdateOperation,
   UpdateLogTail,
 } from "@arriero/core";
 
@@ -33,10 +34,10 @@ export async function restartNode(nodeId: string) {
   });
 }
 
-export async function startNodeUpdate(nodeId: string, restart: boolean) {
-  return requestOn<{ data: UpdateJob }>(nodeId, "/api/update", {
+export async function startNodeUpdate(nodeId: string, input: UpdateOperation) {
+  return requestOn<{ data: UpdateJob }>(nodeId, "/api/update/operations", {
     method: "POST",
-    body: JSON.stringify({ restart }),
+    body: JSON.stringify(input),
   });
 }
 

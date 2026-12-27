@@ -1,4 +1,5 @@
-import { config } from "../config.js";
+import { config, updateBoot } from "../config.js";
+import { traceBlockingSection } from "../system/event-loop.js";
 import { beginApiProxyDrain } from "../proxy/drain.js";
 import { apiProxyInflight } from "../proxy/inflight.js";
 import { apiProxyStreamSessions } from "../proxy/stream-session.js";
@@ -19,6 +20,8 @@ export type {
 export const updateAdapter = {
   appName: "arriero",
   rootDir: config.rootDir,
+  updateBoot,
+  traceBlockingSection,
   logsDir: config.logsDir,
   newJobId: (): string => newId(),
   beforeRestart: (): Promise<void> =>

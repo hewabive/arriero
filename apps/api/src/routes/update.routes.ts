@@ -1,4 +1,9 @@
-import { UpdateJobStartSchema } from "@arriero/core";
+import {
+  UpdateJobStartSchema,
+  UpdatePlanSchema,
+  UpdateOperationSchema,
+} from "@arriero/core";
+import { parseJsonBody } from "./validation.js";
 import type { Hono } from "hono";
 
 import { invalidateAppVersionCache, updateFleet } from "../update/fleet.js";
@@ -44,6 +49,28 @@ export function registerUpdateRoutes(app: Hono) {
 
   app.get("/api/update/latest", (c) => {
     return c.json({ data: latestUpdateJob() });
+  });
+
+  app.post("/api/update/plan", async (c) => {
+    try {
+      return c.json({
+        data: UpdatePlanSchema.parse(await updateRunner.plan()),
+      });
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 409);
+    }
+  });
+
+  app.post("/api/update/operations", async (c) => {
+    const request = await parseJsonBody(c, UpdateOperationSchema);
+    try {
+      return c.json(
+        { data: updateRunner.start({ restart: request.restart }, request) },
+        201,
+      );
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 409);
+    }
   });
 
   app.post("/api/update", async (c) => {
