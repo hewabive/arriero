@@ -8,6 +8,7 @@ import { managerEnv, managerEnvNonEmpty } from "./manager-env.js";
 import { isPathWithin } from "./path-utils.js";
 import {
   checkLaunch,
+  checkSourceStorage,
   guardDataDirectory,
   maintenanceLaunch,
   managerStartup,
@@ -125,6 +126,7 @@ checkLaunch({
   runtimeDir,
   commit: updateBoot.commit,
 });
+checkSourceStorage(dataDir, configDir);
 if (testRoot === null && !maintenanceLaunch && existsSync(envFile)) {
   applyLegacyEnvFileMigration(envFile);
 }

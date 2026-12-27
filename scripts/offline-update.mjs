@@ -25,7 +25,8 @@ import {
 } from "../apps/api/src/update/release.ts";
 
 const root = realpathSync(".");
-const app = readJson(join(root, "package.json")).name;
+const packageName = readJson(join(root, "package.json")).name;
+const app = packageName === "llama-manager" ? "arriero" : packageName;
 const bundleName = "source.bundle";
 const proofName = "lockfile-verified.jsonl";
 const inside = (base, path) => path === base || path.startsWith(base + sep);

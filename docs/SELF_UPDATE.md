@@ -89,7 +89,19 @@ git show "$ADOPTION_SHA:scripts/bootstrap-update.mjs" > "$helper"
 node "$helper" "$ADOPTION_SHA" --plan
 ```
 
-Confirm the old release and data are supported. Stop the service and every writer. Verify a recoverable backup of the complete old application, SQLite, configuration, environment and all external state paths. The helper relies on the administrator for those checks. Using the same shell and service account, run the following command.
+`--plan` checks Git only. Record the actual running build, branch and upstream, supervisor, working directory, service account, effective paths and overrides, and Node and pnpm versions. Resolve any mismatch between the running build and HEAD before proceeding. Keep secrets out of the inventory.
+
+Stop the service and every writer, including external jobs. Verify a recoverable backup of the complete old application, SQLite, configuration, environment and all external state paths. From the checkout root use the service account and its environment. Supply absolute paths for overrides normally resolved from a different working directory. With the reviewed helper and Node 24, run the inspection before installing any packages.
+
+```sh
+node "$helper" "$ADOPTION_SHA" --inspect-stopped
+```
+
+Compare the reported database and directories with the inventory. Inspection runs code from the trusted adoption commit. It expects existing data and configuration directories, a single database and no prior update receipt or managed marker. It reads SQLite in immutable mode and runs a quick check. If a WAL or rollback journal contains data, keep all files together and use the original supported release to recover and close the database cleanly before retrying. Never delete journal files. The Linux directory lock only covers cooperating writers.
+
+Arriero accepts one `arriero.db` or `llama-manager.db` with `user_version = 0` and the required `process_runs` and `model_cache` columns. The old package name `llama-manager` and its `LLAMA_MANAGER_` paths are recognized. The historical test uses the schema at `725a3854` and follows a run record across the database rename and two starts. Check the actual configuration against [the migration registry](MIGRATIONS.md).
+
+The startup guard checks existing storage before migration even on an ordinary start after an old updater has already advanced Git. New installations can still initialize empty storage. A passing check covers known database and file risks only. Rehearse the full upgrade on a private copy to verify configuration, external data and service health. Keep all writers stopped. The following command repeats inspection and checks for storage changes before advancing Git.
 
 ```sh
 node "$helper" "$ADOPTION_SHA" --apply-stopped
@@ -143,7 +155,7 @@ git show "$ADOPTION_SHA:scripts/bootstrap-update.mjs" > "$helper" &&
   node "$helper" "$ADOPTION_SHA" --plan
 ```
 
-Stop every writer and verify the complete backup before applying the adoption build. The selected helper must support `--offline`.
+Stop every writer, verify the complete backup and run the same `--inspect-stopped` check before applying the adoption build. The selected helper must support `--offline`.
 
 ```sh
 XDG_DATA_HOME="$cache" XDG_CACHE_HOME="$cache" node "$helper" "$ADOPTION_SHA" --apply-stopped --offline
@@ -460,6 +472,8 @@ Three layers keep the managing browser off a stale bundle after a restart:
   restarted (persistent mismatch) prompts once, not on every focus.
 
 ## Shared kit contract
+
+The shared `update/input.ts` and the host's `update/input-policy.ts` run both at startup and inside the standalone adoption helper. Keep them self-contained with erasable TypeScript, type-only imports and Node built-ins. The helper loads these sources directly from the reviewed commit. Each host supplies a historical fixture via `test/update-input.ts` for the shared startup and offline tests.
 
 All three applications share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry, engine and `update-space.mjs` into the same private control directory. Keep all three files together. Installing a different supervisor requires a separate compatible upgrade.
 

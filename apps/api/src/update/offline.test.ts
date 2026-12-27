@@ -16,8 +16,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { releaseHost } from "./release-host.js";
+import Database from "better-sqlite3";
+import { sourceFixture } from "../test/update-input.js";
 
-const { app } = releaseHost;
+const app: string = releaseHost.app;
 const scripts = fileURLToPath(new URL("../../../../scripts/", import.meta.url));
 const sqlite = fileURLToPath(
   new URL("../../node_modules/better-sqlite3", import.meta.url),
@@ -60,10 +62,13 @@ test("an offline route carries every required lockfile and promotes only after a
     join(source, ".gitignore"),
     "node_modules/\ndist/\n.env\ndata/\n",
   );
-  writeFileSync(
-    join(source, "package.json"),
-    JSON.stringify({ name: app, packageManager: "pnpm@11.17.0" }),
-  );
+  const oldName = app === "arriero" ? "llama-manager" : app;
+  const packageFile = (name: string) =>
+    writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify({ name, packageManager: "pnpm@11.17.0" }),
+    );
+  packageFile(oldName);
   writeFileSync(join(source, "pnpm-workspace.yaml"), "packages: []\n");
   const release = {
     schema: 1,
@@ -98,8 +103,19 @@ test("an offline route carries every required lockfile and promotes only after a
   }
   const old = commit("legacy");
   git(dir, "clone", "--no-local", "-q", source, live);
-  writeFileSync(join(live, ".env"), "operator data");
+  packageFile(app);
+  const prefix = oldName.toUpperCase().replaceAll("-", "_");
+  const environment =
+    prefix + '_DATA_DIR="data/store ?#1"\nSECRET=private-value';
+  writeFileSync(join(live, ".env"), environment);
   mkdirSync(join(source, "scripts"));
+  const policyDir = join(source, "apps/api/src/update");
+  mkdirSync(policyDir, { recursive: true });
+  for (const module of ["input-policy.ts", "input.ts"])
+    copyFileSync(
+      new URL("./" + module, import.meta.url),
+      join(policyDir, module),
+    );
   copyFileSync(
     join(scripts, "update-space.mjs"),
     join(source, "scripts/update-space.mjs"),
@@ -176,7 +192,7 @@ test("an offline route carries every required lockfile and promotes only after a
   assert.equal(git(live, "rev-parse", "@{u}"), target);
   assert.equal(git(live, "rev-parse", "HEAD"), old);
   assert.equal(git(live, "status", "--porcelain"), "");
-  assert.equal(readFileSync(join(live, ".env"), "utf8"), "operator data");
+  assert.equal(readFileSync(join(live, ".env"), "utf8"), environment);
   assert.throws(receive, /EEXIST/);
   const older = join(dir, "older");
   const olderKit = offline(source, "export", from, from, older);
@@ -188,6 +204,67 @@ test("an offline route carries every required lockfile and promotes only after a
   assert.equal(git(live, "rev-parse", "@{u}"), target);
   assert.ok(!existsSync(join(dir, "rewind")));
   const bootstrap = join(scripts, "bootstrap-update.mjs");
+  const inspect = () =>
+    JSON.parse(
+      run(live, process.execPath, bootstrap, from, "--inspect-stopped"),
+    );
+  assert.match(
+    run(live, process.execPath, bootstrap, from, "--plan"),
+    /unchecked/,
+  );
+  const data = join(live, "data/store ?#1");
+  mkdirSync(join(data, "config"), { recursive: true });
+  assert.throws(inspect, /Missing source database/);
+  const dbFile = join(data, sourceFixture.database);
+  const fixture = new Database(dbFile);
+  fixture.exec(sourceFixture.schema);
+  fixture.pragma("journal_mode=WAL");
+  fixture.close();
+  const original = readFileSync(dbFile);
+  const listing = readdirSync(data);
+  const report = inspect();
+  assert.equal(report.from, old);
+  assert.equal(report.storage.database, dbFile);
+  assert.equal(report.app, app);
+  assert.equal(report.name, oldName);
+  assert.ok(!JSON.stringify(report).includes("private-value"));
+  assert.deepEqual(readFileSync(dbFile), original);
+  assert.deepEqual(readdirSync(data), listing);
+  const unsupported = new Database(dbFile);
+  unsupported.exec(sourceFixture.unsupported);
+  unsupported.close();
+  const invalid = readFileSync(dbFile);
+  const apply = () =>
+    run(
+      live,
+      process.execPath,
+      bootstrap,
+      from,
+      "--apply-stopped",
+      "--offline",
+    );
+  assert.throws(apply, sourceFixture.refusal);
+  assert.equal(git(live, "rev-parse", "HEAD"), old);
+  assert.deepEqual(readFileSync(dbFile), invalid);
+  writeFileSync(dbFile, original);
+  if (app === "llm-arena") {
+    const path = join(data, "config", "featured-prompts.json");
+    const prompts = JSON.stringify([{ battleId: "old", prompt: "example" }]);
+    writeFileSync(path, prompts);
+    assert.throws(apply, /pre-thread featured/);
+    assert.equal(git(live, "rev-parse", "HEAD"), old);
+    assert.equal(readFileSync(path, "utf8"), prompts);
+    assert.deepEqual(readFileSync(dbFile), original);
+    rmSync(path);
+  }
+  writeFileSync(dbFile + "-wal", "outstanding changes");
+  assert.throws(apply, /Unresolved SQLite/);
+  assert.equal(git(live, "rev-parse", "HEAD"), old);
+  assert.equal(readFileSync(dbFile + "-wal", "utf8"), "outstanding changes");
+  rmSync(dbFile + "-wal");
+  writeFileSync(join(data, ".update-state.json"), "{}");
+  assert.throws(inspect, /Already adopted/);
+  rmSync(join(data, ".update-state.json"));
   const database = join(dir, "test.db");
   writeFileSync(database, "fixture");
   writeFileSync(database + "-wal", "fixture WAL");
@@ -222,8 +299,9 @@ test("an offline route carries every required lockfile and promotes only after a
     /Usage/,
   );
   assert.equal(git(live, "rev-parse", "HEAD"), old);
-  run(live, process.execPath, bootstrap, from, "--apply-stopped", "--offline");
+  apply();
+  assert.deepEqual(readFileSync(dbFile), original);
   assert.equal(git(live, "rev-parse", "HEAD"), from);
   assert.equal(git(live, "rev-parse", "@{u}"), target);
-  assert.equal(readFileSync(join(live, ".env"), "utf8"), "operator data");
+  assert.equal(readFileSync(join(live, ".env"), "utf8"), environment);
 });

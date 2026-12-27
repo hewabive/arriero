@@ -11,6 +11,9 @@ import {
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import Database from "better-sqlite3";
+import { inspectFiles, inspectInput, sourceName } from "./input.js";
+import { inputPolicy } from "./input-policy.js";
 import type { ServiceDrain } from "./drain.js";
 import { findExecutableInPath } from "../system/tool-probe.js";
 import { readBuild, readJson } from "./release.js";
@@ -176,6 +179,37 @@ export function guardDataDirectory(dataDir: string) {
     throw new Error("Cannot share the data directory with a release launcher", {
       cause,
     });
+  }
+}
+
+export function checkSourceStorage(dataDir: string, configDir: string) {
+  if (inputPolicy.app !== app) throw new Error("Wrong database policy");
+  inspectFiles(inputPolicy, configDir);
+  const exists = (name: string) =>
+    !!lstatSync(join(dataDir, name), { throwIfNoEntry: false });
+  const fresh = !managedLaunch && !exists(".update-state.json");
+  const name = sourceName(inputPolicy, exists);
+  if (fresh && !name) return;
+  if (!name || (!fresh && name !== app + ".db"))
+    throw new Error("Expected the installed database");
+  const input = new Database(join(dataDir, name), {
+    readonly: true,
+    fileMustExist: true,
+  });
+  try {
+    if (
+      fresh &&
+      input.pragma("user_version", { simple: true }) === 0 &&
+      !input
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1",
+        )
+        .get()
+    )
+      return;
+    inspectInput(input, inputPolicy);
+  } finally {
+    input.close();
   }
 }
 
