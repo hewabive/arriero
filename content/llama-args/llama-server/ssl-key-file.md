@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--ssl-key-file"
 title: "--ssl-key-file"
 summary: "PEM-файл приватного ключа для встроенного HTTPS listener. Работает только вместе с `--ssl-cert-file` и только в сборке с OpenSSL."
+category: "Параметры llama-server"
+valueType: "path"
+estimation: "normal"
+valueHint: "FNAME"
+presetSupport: "router-managed"
+aliases:
+  - "--ssl-key-file"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SSL_KEY_FILE"
 related:
   - "--api-key"
   - "--api-key-file"

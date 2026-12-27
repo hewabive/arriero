@@ -3,6 +3,25 @@ schema: 1
 primaryName: "--cache-type-v"
 title: "--cache-type-v"
 summary: "Тип данных V-части KV-cache. Квантованный V-cache экономит память, но требует Flash Attention и аккуратной проверки качества."
+category: "Общие параметры"
+valueType: "enum"
+estimation: "normal"
+valueHint: "TYPE"
+aliases:
+  - "-ctv"
+  - "--cache-type-v"
+allowedValues:
+  - "f32"
+  - "f16"
+  - "bf16"
+  - "q8_0"
+  - "q4_0"
+  - "q4_1"
+  - "iq4_nl"
+  - "q5_0"
+  - "q5_1"
+env:
+  - "LLAMA_ARG_CACHE_TYPE_V"
 related:
   - "--cache-type-k"
   - "--ctx-size"

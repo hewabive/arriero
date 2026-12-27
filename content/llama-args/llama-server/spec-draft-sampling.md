@@ -3,6 +3,17 @@ schema: 1
 primaryName: "--spec-draft-sampling"
 title: "--spec-draft-sampling"
 summary: "Выбирает, как `draft-simple` и `draft-mtp` строят draft: `greedy` (по умолчанию) берет argmax, `probabilistic` сэмплирует draft при temperature запроса, а target проверяет его rejection sampling. Действует только на запросы с temperature больше нуля."
+category: "Параметры speculative decoding"
+valueType: "enum"
+estimation: "normal"
+valueHint: "{greedy,probabilistic}"
+aliases:
+  - "--spec-draft-sampling"
+allowedValues:
+  - "greedy"
+  - "probabilistic"
+env:
+  - "LLAMA_ARG_SPEC_DRAFT_SAMPLING"
 related:
   - "--spec-type"
   - "--spec-draft-model"

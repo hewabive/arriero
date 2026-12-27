@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--kv-unified-per-slot"
 title: "--kv-unified-per-slot"
 summary: "Ограничивает доступный одному server slot контекст и, если `--ctx-size` не задан, автоматически подбирает общий unified KV pool как `parallel × N`. Удобно для явного per-request лимита без ручного расчёта общей ёмкости."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--kv-unified-per-slot"
+allowedValues: []
+env:
+  - "LLAMA_ARG_KV_UNIFIED_PER_SLOT"
 related:
   - "--ctx-size"
   - "--parallel"

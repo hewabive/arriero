@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--op-offload"
 title: "--op-offload"
 summary: "Включает или отключает перенос host tensor operations на устройство в scheduler. По умолчанию включено; `--no-op-offload` оставляет такие операции на host."
+category: "Общие параметры"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--op-offload"
+  - "--no-op-offload"
+allowedValues: []
+env: []
 related:
   - "--device"
   - "--gpu-layers"

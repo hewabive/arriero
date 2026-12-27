@@ -3,6 +3,17 @@ schema: 1
 primaryName: "--ctx-checkpoints"
 title: "--ctx-checkpoints"
 summary: "Максимум context checkpoints на слот. Нужен для восстановления cache при SWA/hybrid/recurrent memory; на спекулятивные checkpoints (spec_ckpt) не влияет."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "-ctxcp"
+  - "--ctx-checkpoints"
+  - "--swa-checkpoints"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CTX_CHECKPOINTS"
 related:
   - "--checkpoint-min-step"
   - "--cache-prompt"

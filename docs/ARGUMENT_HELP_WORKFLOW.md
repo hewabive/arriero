@@ -17,6 +17,20 @@ spellings, defaults and choices from the selected binary and leaves uncertain se
 An article supplies only `schema`, `primaryName`, `title`, `summary` and `related`. Its filename must
 match the canonical slug. Removing an article leaves the runtime catalog intact.
 
+## Transition from article-backed controls
+
+Publish new articles, corrections and targets in the [independent repositories](ENGINE_HELP_EDITIONS.md#repository-protocol),
+following each publisher's own guide. The bundled snapshots below remain available for the
+[first application upgrade](SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help).
+During this transition, preserve the original llama.cpp filenames and runtime headers from
+`e48a0b57` as well as both Python extracts. New readers strip historical controls in memory.
+The full quality check compares the filenames, primary names and old control fields to the
+migration baseline. A mismatch can affect a running process during a pull. Investigate the
+changed inputs before retiring the baseline. Maintain new runtime behavior in the registry.
+
+The following instructions describe the bundled snapshot tooling. Keep the transition
+snapshots fixed while installations still run the article-backed registry.
+
 ## Source Of Truth
 
 The synchronization source is the generated help block in the configured `llama.cpp` checkout:

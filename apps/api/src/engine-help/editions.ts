@@ -14,7 +14,11 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { llamaReferenceOptions } from "../arguments/catalog.js";
-import { argumentDocSlug, parseEngineeringArticle } from "../arguments/docs.js";
+import {
+  argumentDocSlug,
+  bundledLlamaArticle,
+  parseEngineeringArticle,
+} from "../arguments/docs.js";
 import { toArgumentOption } from "../arguments/engine-reference.js";
 import {
   engineArgumentSurfaceHash,
@@ -218,9 +222,17 @@ function loadEdition(
 
   const metadataPath = files.get("manifest.json")!;
   const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   const bytes = new Map<string, Buffer>();
   for (const [name, path] of files) {
-    if (name !== "manifest.json") bytes.set(name, readFileSync(path));
+    if (name === "manifest.json") continue;
+    const data = readFileSync(path);
+    bytes.set(
+      name,
+      bundled && component === "llama.cpp" && name.startsWith("args/")
+        ? Buffer.from(bundledLlamaArticle(decoder.decode(data)))
+        : data,
+    );
   }
   const updatedAt = lstatSync(metadataPath).mtime.toISOString();
   if (stamp !== inspect(files))
@@ -237,7 +249,6 @@ function loadEdition(
     (expectedId && expectedId !== id)
   )
     throw new Error("Help manifest or payload mismatch");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
   const { sourceHash, options } = parseSource(
     component,
     decoder.decode(bytes.get(`source/${sourceNameFor(component)}`)!),

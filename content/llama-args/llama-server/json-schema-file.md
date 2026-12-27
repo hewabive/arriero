@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--json-schema-file"
 title: "--json-schema-file"
 summary: "Читает JSON Schema из файла, парсит ее на старте и конвертирует в grammar для constrained JSON generation. Ошибка открытия файла или невалидный JSON прерывает запуск."
+category: "Параметры сэмплинга"
+valueType: "path"
+estimation: "normal"
+valueHint: "FILE"
+aliases:
+  - "-jf"
+  - "--json-schema-file"
+allowedValues: []
+env: []
 related:
   - "--json-schema"
   - "--grammar"

@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--spec-draft-n-min"
 title: "--spec-draft-n-min"
 summary: "Задает минимальную длину draft-последовательности для draft-model/MTP speculative decoding. Если draft получился короче, он отбрасывается и target продолжает обычную генерацию."
+category: "Параметры speculative decoding"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--spec-draft-n-min"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SPEC_DRAFT_N_MIN"
 related:
   - "--spec-draft-n-max"
   - "--spec-draft-p-min"

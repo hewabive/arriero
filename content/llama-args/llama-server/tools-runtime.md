@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--tools-runtime"
 title: "--tools-runtime"
 summary: "Выносит выполнение server tools из `--tools` за пределы хоста: новый контейнер (`docker:<image>`, `podman:<image>`), уже запущенный (`docker-container:<id>`, `podman-container:<id>`) или удалённый POSIX-хост по SSH (`ssh:<target>`). По умолчанию tools работают на хосте."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "OPTION"
+aliases:
+  - "--tools-runtime"
+allowedValues: []
+env:
+  - "LLAMA_ARG_TOOLS_RUNTIME"
 related:
   - "--tools"
   - "--api-key"

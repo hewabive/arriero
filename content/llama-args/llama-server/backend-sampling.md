@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--backend-sampling"
 title: "--backend-sampling"
 summary: "Экспериментально переносит совместимые sampler-операции в backend llama.cpp. Режим может автоматически отключаться для конкретного запроса при grammar, reasoning budget, speculative decoding или pre-sampling logprobs."
+category: "Параметры сэмплинга"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-bs"
+  - "--backend-sampling"
+allowedValues: []
+env:
+  - "LLAMA_ARG_BACKEND_SAMPLING"
 related:
   - "--samplers"
   - "--top-k"

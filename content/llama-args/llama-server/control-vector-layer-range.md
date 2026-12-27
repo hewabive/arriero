@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--control-vector-layer-range"
 title: "--control-vector-layer-range"
 summary: "Ограничивает inclusive диапазон слоев, к которым применяется control vector. Если диапазон не задан, используется `1..n_layer`."
+category: "Общие параметры"
+valueType: "string"
+estimation: "normal"
+valueHint: "START END"
+aliases:
+  - "--control-vector-layer-range"
+allowedValues: []
+env: []
 related:
   - "--control-vector"
   - "--control-vector-scaled"

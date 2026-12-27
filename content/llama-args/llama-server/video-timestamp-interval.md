@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--video-timestamp-interval"
 title: "--video-timestamp-interval"
 summary: "Задаёт интервал в миллисекундах между text timestamps, которые mtmd вставляет в video prompt. Значение `0` или меньше отключает timestamps; default — 5000 ms."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--video-timestamp-interval"
+allowedValues: []
+env:
+  - "LLAMA_ARG_VIDEO_TIMESTAMP_INTERVAL"
 related:
   - "--video-fps"
   - "--video-ffmpeg-dir"

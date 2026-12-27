@@ -3,6 +3,17 @@ schema: 1
 primaryName: "--timeout"
 title: "--timeout"
 summary: "Read/write timeout HTTP-сервера в секундах. Одно значение применяется сразу к чтению и записи ответа."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+presetSupport: "router-managed"
+aliases:
+  - "-to"
+  - "--timeout"
+allowedValues: []
+env:
+  - "LLAMA_ARG_TIMEOUT"
 related:
   - "--host"
   - "--port"

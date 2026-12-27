@@ -3,6 +3,18 @@ schema: 1
 primaryName: "--cont-batching"
 title: "--cont-batching"
 summary: "Включает continuous batching: новые задачи могут добавляться в batch на лету, пока сервер уже обрабатывает другие слоты. По умолчанию включено."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-cb"
+  - "--cont-batching"
+  - "-nocb"
+  - "--no-cont-batching"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CONT_BATCHING"
 related:
   - "--batch-size"
   - "--ubatch-size"

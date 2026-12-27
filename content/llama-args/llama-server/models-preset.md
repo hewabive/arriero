@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--models-preset"
 title: "--models-preset"
 summary: "Подключает INI-файл с модельными пресетами для router-режима. Через него задают кастомные модели, алиасы, теги и параметры дочерних llama-server."
+category: "Параметры llama-server"
+valueType: "path"
+estimation: "router"
+valueHint: "PATH"
+presetSupport: "router-managed"
+aliases:
+  - "--models-preset"
+allowedValues: []
+env:
+  - "LLAMA_ARG_MODELS_PRESET"
 related:
   - "--models-dir"
   - "--models-max"

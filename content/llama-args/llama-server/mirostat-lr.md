@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--mirostat-lr"
 title: "--mirostat-lr"
 summary: "Задает learning rate Mirostat, параметр `eta`. Используется только когда `--mirostat` равен `1` или `2`."
+category: "Параметры сэмплинга"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--mirostat-lr"
+allowedValues: []
+env: []
 related:
   - "--mirostat"
   - "--mirostat-ent"

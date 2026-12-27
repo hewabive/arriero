@@ -3,6 +3,19 @@ schema: 1
 primaryName: "--ui"
 title: "--ui"
 summary: "Включает или отключает встроенный Web UI. По умолчанию UI включен; API endpoints продолжают работать и при `--no-ui`."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+presetSupport: "router-managed"
+aliases:
+  - "--ui"
+  - "--webui"
+  - "--no-ui"
+  - "--no-webui"
+allowedValues: []
+env:
+  - "LLAMA_ARG_UI"
 related:
   - "--path"
   - "--api-prefix"

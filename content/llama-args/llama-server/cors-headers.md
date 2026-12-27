@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--cors-headers"
 title: "--cors-headers"
 summary: "Задаёт `Access-Control-Allow-Headers` для browser CORS preflight. Default `*` разрешает запрошенные браузером заголовки."
+category: "Параметры llama-server"
+valueType: "list"
+estimation: "normal"
+valueHint: "HEADERS"
+aliases:
+  - "--cors-headers"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CORS_HEADERS"
 related:
   - "--cors-origins"
   - "--cors-methods"

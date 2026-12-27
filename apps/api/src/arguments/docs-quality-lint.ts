@@ -3,11 +3,14 @@ import type {
   EngineArgumentExtract,
 } from "@arriero/core";
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 
+import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import {
   argumentDocFiles,
+  argumentDocsDirectory,
   argumentDocSlug,
+  bundledLlamaArticle,
   parseArgumentDocFile,
 } from "./docs.js";
 import { registryEntryForName } from "./registry.js";
@@ -84,10 +87,33 @@ function firstHelpSentence(help: string) {
   return normalized.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0] ?? normalized;
 }
 
+export function lintLlamaHandover(paths: string[]): DocQualityIssue[] {
+  const controls = [...paths].sort().map((path) => {
+    const { title, summary, related, schema, ...runtime } =
+      parseArgumentDocFile(readFileSync(path, "utf8")).frontmatter;
+    return [basename(path), runtime];
+  });
+  if (
+    canonicalJsonDigest(controls) ===
+    "20a7ffd4802c1b41fb60852acf27f0d05ce7e596f781397c7dac85aae01465a7"
+  )
+    return [];
+  return [
+    {
+      path: argumentDocsDirectory,
+      severity: "error",
+      message:
+        "The legacy llama.cpp controls required for self-update from e48a0b57 changed. See docs/SELF_UPDATE.md.",
+    },
+  ];
+}
+
 export function lintLlamaArgumentDoc(path: string): DocQualityIssue[] {
   const issues: DocQualityIssue[] = [];
   const raw = readFileSync(path, "utf8");
-  const parsed = parseArgumentDocFile(raw);
+  const parsed = parseArgumentDocFile(
+    dirname(path) === argumentDocsDirectory ? bundledLlamaArticle(raw) : raw,
+  );
 
   for (const key of requiredFrontmatter) {
     if (!(key in parsed.frontmatter)) {

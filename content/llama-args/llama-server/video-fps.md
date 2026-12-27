@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--video-fps"
 title: "--video-fps"
 summary: "Задаёт частоту кадров, с которой ffmpeg выбирает frames для multimodal video input. Больше FPS даёт модели больше временных деталей, но увеличивает число image tokens, prefill и потребление контекста."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--video-fps"
+allowedValues: []
+env:
+  - "LLAMA_ARG_VIDEO_FPS"
 related:
   - "--video-timestamp-interval"
   - "--video-ffmpeg-dir"

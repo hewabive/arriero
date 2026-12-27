@@ -3,6 +3,22 @@ schema: 1
 primaryName: "--load-mode"
 title: "--load-mode"
 summary: "Выбирает единый режим загрузки модели: авто-режим, обычное чтение, mmap, mlock без mmap, mmap с mlock или Direct I/O. Это замена удалённых `--mmap`, `--mlock` и `--direct-io`."
+category: "Общие параметры"
+valueType: "enum"
+estimation: "normal"
+valueHint: "MODE"
+aliases:
+  - "-lm"
+  - "--load-mode"
+allowedValues:
+  - "auto"
+  - "none"
+  - "mmap"
+  - "mlock"
+  - "mmap+mlock"
+  - "dio"
+env:
+  - "LLAMA_ARG_LOAD_MODE"
 related:
   - "--check-tensors"
 ---

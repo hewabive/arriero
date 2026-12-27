@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--spec-draft-n-max"
 title: "--spec-draft-n-max"
 summary: "Задает максимальную длину draft-последовательности для draft-model/MTP speculative decoding. Большее значение может повысить throughput при высокой acceptance, но увеличивает работу на неудачные draft."
+category: "Параметры speculative decoding"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--spec-draft-n-max"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SPEC_DRAFT_N_MAX"
 related:
   - "--spec-draft-n-min"
   - "--spec-draft-p-min"

@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--video-ffmpeg-dir"
 title: "--video-ffmpeg-dir"
 summary: "Указывает каталог, в котором llama-server ищет `ffmpeg` и `ffprobe` для video input и fallback-декодирования WebP. Без флага оба executable разрешаются через `PATH`."
+category: "Параметры llama-server"
+valueType: "path"
+estimation: "normal"
+valueHint: "DIR"
+aliases:
+  - "--video-ffmpeg-dir"
+allowedValues: []
+env:
+  - "LLAMA_ARG_VIDEO_FFMPEG_DIR"
 related:
   - "--video-fps"
   - "--video-timestamp-interval"

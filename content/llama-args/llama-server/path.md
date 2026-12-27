@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--path"
 title: "--path"
 summary: "Каталог статических файлов, которые `llama-server` будет отдавать вместо встроенных UI-ассетов. Применяется только когда Web UI включен."
+category: "Параметры llama-server"
+valueType: "path"
+estimation: "normal"
+valueHint: "PATH"
+aliases:
+  - "--path"
+allowedValues: []
+env:
+  - "LLAMA_ARG_STATIC_PATH"
 related:
   - "--api-prefix"
   - "--ui"

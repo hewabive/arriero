@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--control-vector-scaled"
 title: "--control-vector-scaled"
 summary: "Загружает control vector с явным strength в формате `FNAME:SCALE`. Несколько vectors можно передать CSV-списком."
+category: "Общие параметры"
+valueType: "list"
+estimation: "normal"
+valueHint: "FNAME:SCALE,..."
+aliases:
+  - "--control-vector-scaled"
+allowedValues: []
+env: []
 related:
   - "--control-vector"
   - "--control-vector-layer-range"

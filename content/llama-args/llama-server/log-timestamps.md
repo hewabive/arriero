@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--log-timestamps"
 title: "--log-timestamps"
 summary: "Включает или отключает относительные timestamps в log prefix. `common_init()` включает timestamps по умолчанию."
+category: "Общие параметры"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--no-log-timestamps"
+allowedValues: []
+env:
+  - "LLAMA_ARG_LOG_TIMESTAMPS"
 related:
   - "--log-prefix"
   - "--log-colors"

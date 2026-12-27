@@ -89,6 +89,19 @@ function scalarValue(value: string): unknown {
   return trimmed;
 }
 
+export function bundledLlamaArticle(raw: string) {
+  if (!raw.startsWith("---\n") && !raw.startsWith("---\r\n")) return raw;
+  const end = raw.indexOf("\n---", 4);
+  if (end < 0) return raw;
+  const header = raw
+    .slice(0, end)
+    .replace(
+      /\n(?:category|valueType|estimation|valueHint|controlKind|presetSupport|aliases|allowedValues|env):[^\n]*(?:\n[ \t]+-[^\n]*)*/g,
+      "",
+    );
+  return header + raw.slice(end);
+}
+
 export function parseArgumentDocFile(raw: string): ParsedDocFile {
   if (!raw.startsWith("---\n") && !raw.startsWith("---\r\n")) {
     return {

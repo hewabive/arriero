@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--cpu-range"
 title: "--cpu-range"
 summary: "Задает CPU affinity основного CPU-профиля диапазоном индексов CPU. Диапазон дополняет `--cpu-mask` и заполняет ту же маску."
+category: "Общие параметры"
+valueType: "string"
+estimation: "normal"
+valueHint: "lo-hi"
+aliases:
+  - "-Cr"
+allowedValues: []
+env: []
 related:
   - "--threads-batch"
   - "--cpu-mask"

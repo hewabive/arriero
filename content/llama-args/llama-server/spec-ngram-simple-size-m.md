@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--spec-ngram-simple-size-m"
 title: "--spec-ngram-simple-size-m"
 summary: "Длина m-gram продолжения, которое `ngram-simple` копирует после найденного совпадения. Чем больше значение, тем длиннее потенциальный draft и тем выше цена неверного совпадения."
+category: "Параметры speculative decoding"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--spec-ngram-simple-size-m"
+allowedValues: []
+env: []
 related:
   - "--spec-type"
   - "--spec-ngram-simple-size-n"

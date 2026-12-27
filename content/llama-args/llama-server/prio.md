@@ -3,6 +3,13 @@ schema: 1
 primaryName: "--prio"
 title: "--prio"
 summary: "Задает scheduler priority для worker threads основного CPU-профиля. `-1` разрешен только для основного `--prio` и означает low priority."
+category: "Общие параметры"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+allowedValues: []
+env: []
 related:
   - "--threads-batch"
   - "--cpu-mask"

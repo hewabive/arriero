@@ -27,7 +27,7 @@ import test, { type TestContext } from "node:test";
 import { edition, stage, install } from "../test/help-editions.js";
 import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
 import { registerArgumentRoutes } from "../routes/arguments.routes.js";
-import { localEdition, payloadDigest } from "./editions.js";
+import { bundledEdition, localEdition, payloadDigest } from "./editions.js";
 import { HelpRepository } from "./repository.js";
 
 function temp(t: TestContext) {
@@ -359,6 +359,50 @@ test("a same-size prose edit replaces the bundled edition without changing the r
   assert.equal(invalid.engineeringHelp?.reason, "invalid");
   assert.equal(invalid.options[0]?.doc.exists, false);
   assert.equal(invalid.options[0]?.help, before.options[0]?.help);
+});
+
+test("legacy llama.cpp headers survive self-update without changing bundled IDs or weakening downloaded payload validation", (t) => {
+  const root = temp(t);
+  const tree = join(root, "llama-args");
+  const source = Buffer.from(
+    "<!-- HELP_START -->\n| `-lm, --load-mode MODE` | model loading mode |\n<!-- HELP_END -->\n",
+  );
+  const sourceHash = createHash("sha256").update(source).digest("hex");
+  const article =
+    "---\nschema: 1\nprimaryName: --load-mode\ntitle: Mode\nsummary: Mode\nrelated: []\n---\n# Mode\n\ncategory: example\n";
+  const legacy = article.replace(
+    "related:",
+    "category: legacy\nvalueType: flag\nestimation: exits\nvalueHint: N\ncontrolKind: flag\npresetSupport: supported\naliases:\n  - --old\nallowedValues: []\nenv:\n  - LLAMA_OLD\nrelated:",
+  );
+  const path = join(tree, "llama-server", "load-mode.md");
+  mkdirSync(join(tree, "llama-server"), { recursive: true });
+  mkdirSync(join(tree, "source"));
+  writeFileSync(join(tree, "source", "server-help.generated.md"), source);
+  writeFileSync(
+    join(tree, "source", "help-source.json"),
+    JSON.stringify({ llamaCppCommit: "a".repeat(40), hash: sourceHash }),
+  );
+  writeFileSync(path, article);
+  const original = bundledEdition("llama.cpp", root)!;
+  writeFileSync(path, legacy);
+  const upgrade = bundledEdition("llama.cpp", root)!;
+  assert.equal(upgrade.id, original.id);
+  assert.deepEqual(upgrade.articles, original.articles);
+  assert.deepEqual(upgrade.options, original.options);
+  assert.equal(readFileSync(path, "utf8"), legacy);
+  const dest = join(root, "editions", original.id);
+  mkdirSync(join(dest, "args"), { recursive: true });
+  mkdirSync(join(dest, "source"));
+  writeFileSync(join(dest, "manifest.json"), JSON.stringify(original.manifest));
+  writeFileSync(join(dest, "source", "server-help.generated.md"), source);
+  const external = join(dest, "args", "load-mode.md");
+  writeFileSync(external, article);
+  assert.equal(localEdition("llama.cpp", root, original.id)?.id, original.id);
+  writeFileSync(external, legacy);
+  assert.throws(
+    () => localEdition("llama.cpp", root, original.id),
+    /payload mismatch/,
+  );
 });
 
 test("llama.cpp references take flags, defaults and choices from their own generated table", async (t) => {

@@ -7,13 +7,35 @@ foundation for fleet-wide updates across the node architecture (see
 
 ## First upgrade to versioned engineering help
 
-Check the **running** build before using Update. Older builds such as `e48a0b57` read
-llama.cpp launch metadata from article headers every five seconds. Pulling a tree with
-the separate registry while that process is still serving can change aliases, types and
-controls until restart. For example, `--ctx-size` can lose `-c` and become a string.
-The old Python reference routes also require the original declaration snapshots.
+The Update button works from `e48a0b57` to a release containing the compatibility
+headers and both Python extracts. That running build reloads llama.cpp launch controls
+from Markdown every five seconds, including during install and build. The transition
+tree keeps the 259 original headers and both Python declaration snapshots in place.
+The first pull can skip intermediate commits. Check the destination tree, since Git
+checks out only the final revision on a fast-forward.
 
-For this first upgrade, keep the old process on its original files until it exits.
+After restart, `llama-registry.json` supplies runtime metadata. The bundled reader
+removes the legacy fields in memory before computing the edition ID. Downloaded
+editions are validated against their unmodified bytes. The full `args:docs:quality`
+check guards the old control definitions and requires both Python extracts while
+this upgrade path is supported. Keep this check until the last old manager has
+restarted on a registry-based build.
+
+The update job operates on the parent checkout. Git ignores `runtime/`, including
+authoring clones under `runtime/help-publishers/` and installed editions under
+`runtime/engine-help/`. Neither a fast-forward nor the job's reset of tracked files
+updates those repositories or switches a help selection. The next boot reuses the
+same data, config and runtime paths. A restart can interrupt an in-progress help
+download. Retry the check and download after startup. The node cleans abandoned
+staging directories and keeps the previous selection.
+
+### Upgrading across an incompatible tree
+
+If the running build still reads article headers and the target omits them or the
+extracts, use a staged upgrade. For example, the intermediate development tree
+`a9fcde46` lacks the headers. Without these fields, `--ctx-size` can lose `-c`
+and become a string before restart. Older installations with unknown compatibility
+can use this procedure too.
 
 1. Record the running revision, service working directory, environment and absolute
    [state paths](RUNTIME_LAYOUT.md). Prepare a separate checkout of the reviewed revision
@@ -31,7 +53,8 @@ For this first upgrade, keep the old process on its original files until it exit
 
 If reusing a single directory, stop the old manager **before** moving the checkout and
 keep it stopped through install and build. The usual in-place update path below applies
-once the running build uses the separate `llama-registry.json`.
+once the running build uses the separate `llama-registry.json`. Verify the running
+revision after restart. A newer checkout alone does not complete the handover.
 
 ## What it does
 
@@ -44,7 +67,8 @@ snapshot → git-pull (--ff-only) → install (pnpm install) → build (pnpm bui
 ```
 
 - **snapshot** records the current commit so a failed step can roll back
-  (`git reset --hard <commit>`); the node is never left on a half-built tree.
+  (`git reset --hard <commit>`). This restores tracked files. If a build failed after
+  writing part of `dist/`, rebuild the restored revision before restarting.
 - **restart** is reached only on a clean build. It first drains the proxy
   (new public requests get 503 + `Retry-After`, and non-resumable in-flight
   requests get up to `ARRIERO_UPDATE_DRAIN_TIMEOUT_MS` to finish —

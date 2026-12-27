@@ -3,6 +3,18 @@ schema: 1
 primaryName: "--agent"
 title: "--agent"
 summary: "Шорткат «агентного» режима: одним флагом включает все server tools (`--tools all`) и MCP CORS proxy (`--ui-mcp-proxy`). Экспериментально и опасно в недоверенной сети."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-ag"
+  - "--agent"
+  - "-no-ag"
+  - "--no-agent"
+allowedValues: []
+env:
+  - "LLAMA_ARG_AGENT"
 related:
   - "--tools"
   - "--ui-mcp-proxy"

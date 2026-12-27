@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--reasoning-effort"
 title: "--reasoning-effort"
 summary: "Задает default уровень reasoning effort, передаваемый в Jinja chat template как переменная `reasoning_effort`. Работает только с template, который реально читает эту переменную; `default` оставляет поведение template без изменений."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "LEVEL"
+aliases:
+  - "--reasoning-effort"
+allowedValues: []
+env:
+  - "LLAMA_ARG_REASONING_EFFORT"
 related:
   - "--reasoning"
   - "--reasoning-budget"

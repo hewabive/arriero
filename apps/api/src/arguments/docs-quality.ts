@@ -8,6 +8,7 @@ import {
   engineDocContext,
   lintEngineArgumentDoc,
   lintLlamaArgumentDoc,
+  lintLlamaHandover,
   type DocQualityIssue,
   type EngineDocCoverage,
 } from "./docs-quality-lint.js";
@@ -92,6 +93,7 @@ const llamaFiles =
     ? argumentDocFiles(argumentDocsDirectory)
     : selected.filter((path) => engineOfPath(path) === null);
 let checked = llamaFiles.length;
+if (selected === null) issues.push(...lintLlamaHandover(llamaFiles));
 issues.push(...llamaFiles.flatMap(lintLlamaArgumentDoc));
 
 for (const engine of engineDocs) {
@@ -106,7 +108,7 @@ for (const engine of engineDocs) {
   const files = targeted ?? argumentDocFiles(engine.docsDirectory);
   const stored = readStoredEngineExtract(engine.engineId);
   if (!stored.extract) {
-    if (files.length > 0) {
+    if (files.length > 0 || selected === null) {
       issues.push({
         path: stored.path,
         severity: "error",

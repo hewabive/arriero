@@ -3,6 +3,19 @@ schema: 1
 primaryName: "--flash-attn"
 title: "--flash-attn"
 summary: "Управляет Flash Attention: `auto`, принудительно `on` или принудительно `off`. Режим влияет на создание context, совместимость KV-cache и tensor split."
+category: "Общие параметры"
+valueType: "boolean"
+estimation: "normal"
+valueHint: "[on|off|auto]"
+aliases:
+  - "-fa"
+  - "--flash-attn"
+allowedValues:
+  - "on"
+  - "off"
+  - "auto"
+env:
+  - "LLAMA_ARG_FLASH_ATTN"
 related:
   - "--cache-type-k"
   - "--cache-type-v"

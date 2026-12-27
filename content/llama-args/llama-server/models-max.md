@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--models-max"
 title: "--models-max"
 summary: "Ограничивает число одновременно запущенных дочерних моделей в router-режиме. Значение 0 отключает лимит."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+presetSupport: "router-managed"
+aliases:
+  - "--models-max"
+allowedValues: []
+env:
+  - "LLAMA_ARG_MODELS_MAX"
 related:
   - "--models-dir"
   - "--models-preset"

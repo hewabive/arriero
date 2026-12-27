@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--host"
 title: "--host"
 summary: "Список адресов, на которых `llama-server` слушает HTTP API. Можно указать несколько TCP-адресов или путей UNIX-сокетов с суффиксом `.sock` через запятую."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "HOST"
+presetSupport: "router-managed"
+aliases:
+  - "--host"
+allowedValues: []
+env:
+  - "LLAMA_ARG_HOST"
 related:
   - "--api-key"
   - "--api-key-file"

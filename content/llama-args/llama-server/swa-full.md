@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--swa-full"
 title: "--swa-full"
 summary: "Включает full-size SWA cache для моделей со Sliding Window Attention. Если модель не поддерживает SWA, сервер отключает флаг с предупреждением."
+category: "Общие параметры"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--swa-full"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SWA_FULL"
 related:
   - "--ctx-size"
   - "--fit"

@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--api-prefix"
 title: "--api-prefix"
 summary: "URL-префикс, добавляемый ко всем HTTP routes `llama-server`. Значение задается без завершающего слеша, например `/llama`."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "PREFIX"
+presetSupport: "router-managed"
+aliases:
+  - "--api-prefix"
+allowedValues: []
+env:
+  - "LLAMA_ARG_API_PREFIX"
 related:
   - "--path"
   - "--ui"

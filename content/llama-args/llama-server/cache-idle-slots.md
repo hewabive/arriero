@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--cache-idle-slots"
 title: "--cache-idle-slots"
 summary: "Сохраняет idle slots в RAM prompt cache при старте новой задачи; при `--kv-unified` дополнительно очищает их KV. Требует включенный `--cache-ram`."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--cache-idle-slots"
+  - "--no-cache-idle-slots"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CACHE_IDLE_SLOTS"
 related:
   - "--kv-unified"
   - "--cache-ram"

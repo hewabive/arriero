@@ -3,6 +3,18 @@ schema: 1
 primaryName: "--kv-offload"
 title: "--kv-offload"
 summary: "Управляет offload KV/KQV операций и буферов на device backend. По умолчанию включено; `--no-kv-offload` оставляет их на host."
+category: "Общие параметры"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-kvo"
+  - "--kv-offload"
+  - "-nkvo"
+  - "--no-kv-offload"
+allowedValues: []
+env:
+  - "LLAMA_ARG_KV_OFFLOAD"
 related:
   - "--cache-type-k"
   - "--cache-type-v"

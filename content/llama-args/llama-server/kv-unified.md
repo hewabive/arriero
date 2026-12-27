@@ -3,6 +3,18 @@ schema: 1
 primaryName: "--kv-unified"
 title: "--kv-unified"
 summary: "Использует единый KV-буфер для всех последовательностей вместо раздельного разделения контекста по слотам. Автоматически включается при `--parallel -1`."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-kvu"
+  - "--kv-unified"
+  - "-no-kvu"
+  - "--no-kv-unified"
+allowedValues: []
+env:
+  - "LLAMA_ARG_KV_UNIFIED"
 related:
   - "--parallel"
   - "--ctx-size"

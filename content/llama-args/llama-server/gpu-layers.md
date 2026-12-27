@@ -3,6 +3,17 @@ schema: 1
 primaryName: "--gpu-layers"
 title: "--gpu-layers"
 summary: "Задает, сколько слоев модели llama.cpp пытается разместить в VRAM. Поддерживает точное число, `auto` для подбора через fit-to-memory и `all` для полной выгрузки доступных слоев на GPU."
+category: "Общие параметры"
+valueType: "string"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "-ngl"
+  - "--gpu-layers"
+  - "--n-gpu-layers"
+allowedValues: []
+env:
+  - "LLAMA_ARG_N_GPU_LAYERS"
 related:
   - "--device"
   - "--fit"

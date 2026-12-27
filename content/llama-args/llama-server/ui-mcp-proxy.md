@@ -3,6 +3,18 @@ schema: 1
 primaryName: "--ui-mcp-proxy"
 title: "--ui-mcp-proxy"
 summary: "Экспериментально включает MCP CORS proxy для Web UI на `/cors-proxy`. Не следует включать в недоверенной сети."
+category: "Параметры llama-server"
+valueType: "boolean"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--ui-mcp-proxy"
+  - "--webui-mcp-proxy"
+  - "--no-ui-mcp-proxy"
+  - "--no-webui-mcp-proxy"
+allowedValues: []
+env:
+  - "LLAMA_ARG_UI_MCP_PROXY"
 related:
   - "--ui"
   - "--agent"

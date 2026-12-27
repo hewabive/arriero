@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--metrics"
 title: "--metrics"
 summary: "Включает `GET /metrics` в формате Prometheus text exposition. Без флага endpoint возвращает not supported."
+category: "Параметры llama-server"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+presetSupport: "router-managed"
+aliases:
+  - "--metrics"
+allowedValues: []
+env:
+  - "LLAMA_ARG_ENDPOINT_METRICS"
 related:
   - "--api-key"
   - "--host"

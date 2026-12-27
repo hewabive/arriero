@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--spec-draft-poll-batch"
 title: "--spec-draft-poll-batch"
 summary: "Задает polling для batch/prompt CPU-профиля draft-модели. Help показывает `<0|1>` и fallback от `--spec-draft-poll`; обработчик сохраняет целое значение в `uint32_t`."
+category: "Параметры speculative decoding"
+valueType: "boolean"
+estimation: "normal"
+valueHint: "<0|1>"
+aliases:
+  - "--poll-batch-draft"
+allowedValues: []
+env: []
 related:
   - "--spec-draft-poll"
   - "--spec-draft-prio-batch"

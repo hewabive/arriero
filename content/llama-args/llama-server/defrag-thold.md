@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--defrag-thold"
 title: "--defrag-thold"
 summary: "Deprecated-заглушка для старого порога дефрагментации KV-cache. В текущем коде значение игнорируется, печатается только warning."
+category: "Общие параметры"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "-dt"
+  - "--defrag-thold"
+allowedValues: []
+env:
+  - "LLAMA_ARG_DEFRAG_THOLD"
 related:
   - "--ctx-size"
   - "--parallel"

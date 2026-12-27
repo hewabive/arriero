@@ -3,6 +3,26 @@ schema: 1
 primaryName: "--spec-type"
 title: "--spec-type"
 summary: "Выбирает реализации speculative decoding: обычную draft-модель, EAGLE-3, MTP, DFlash, DSpark или n-gram варианты. Значение задаётся списком через запятую."
+category: "Параметры speculative decoding"
+valueType: "list"
+estimation: "normal"
+valueHint: "none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache"
+aliases:
+  - "--spec-type"
+allowedValues:
+  - "none"
+  - "draft-simple"
+  - "draft-eagle3"
+  - "draft-mtp"
+  - "draft-dflash"
+  - "draft-dspark"
+  - "ngram-simple"
+  - "ngram-map-k"
+  - "ngram-map-k4v"
+  - "ngram-mod"
+  - "ngram-cache"
+env:
+  - "LLAMA_ARG_SPEC_TYPE"
 related:
   - "--spec-draft-model"
   - "--spec-draft-hf"

@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--chat-template-kwargs"
 title: "--chat-template-kwargs"
 summary: "Передает дополнительные JSON-параметры в Jinja chat template context. Используйте для template-specific переменных; `enable_thinking` через этот путь deprecated в пользу `--reasoning`."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "STRING"
+aliases:
+  - "--chat-template-kwargs"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CHAT_TEMPLATE_KWARGS"
 related:
   - "--chat-template"
   - "--chat-template-file"

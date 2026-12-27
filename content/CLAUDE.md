@@ -7,6 +7,10 @@ and `.codex/skills/arg-help-sync` are thin wrappers over that document. Maintena
 package): `args:docs:source-sync` (compare / `--diff` / `--write` the generated help snapshot) and
 `args:docs:quality`.
 
+The current tree preserves the [first self-update](../docs/SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help)
+from article-backed launch controls. Keep the legacy llama.cpp headers and Python extracts intact.
+Use the independent publisher repositories for releases and corrections.
+
 ## Two article layouts
 
 - `llama-args/llama-server/*.md` carries `schema`, `primaryName`, `title`, `summary` and `related`.

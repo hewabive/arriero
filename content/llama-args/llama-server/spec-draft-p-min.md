@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--spec-draft-p-min"
 title: "--spec-draft-p-min"
 summary: "Задает минимальную вероятность top draft-кандидата для draft-model/MTP speculative decoding в обоих режимах `--spec-draft-sampling`. Чем выше порог, тем короче и надежнее draft."
+category: "Параметры speculative decoding"
+valueType: "number"
+estimation: "normal"
+valueHint: "P"
+aliases:
+  - "--spec-draft-p-min"
+  - "--draft-p-min"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SPEC_DRAFT_P_MIN"
 related:
   - "--spec-draft-n-max"
   - "--spec-draft-n-min"

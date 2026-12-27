@@ -3,6 +3,19 @@ schema: 1
 primaryName: "--lazy-mode"
 title: "--lazy-mode"
 summary: "Управляет чтением по требованию специально помеченных крупных tensors вместо их предварительного удержания в RAM. `auto` включает режим только для tensor больше 4 GiB, а `on` — для всех поддержанных архитектурой tensors."
+category: "Общие параметры"
+valueType: "enum"
+estimation: "normal"
+valueHint: "MODE"
+aliases:
+  - "-lzm"
+  - "--lazy-mode"
+allowedValues:
+  - "on"
+  - "auto"
+  - "off"
+env:
+  - "LLAMA_ARG_LAZY_MODE"
 related:
   - "--load-mode"
   - "--load-mode"

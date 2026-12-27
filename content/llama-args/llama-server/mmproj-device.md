@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--mmproj-device"
 title: "--mmproj-device"
 summary: "Выбирает ровно одно устройство для multimodal projector независимо от устройств основной модели. Значение `none` отключает projector offload, а незаданный флаг оставляет автоматический выбор GPU/iGPU."
+category: "Параметры llama-server"
+valueType: "string"
+estimation: "normal"
+valueHint: "DEVICE"
+aliases:
+  - "-mmdev"
+  - "--mmproj-device"
+allowedValues: []
+env:
+  - "MTMD_BACKEND_DEVICE"
 related:
   - "--mmproj"
   - "--mmproj-offload"

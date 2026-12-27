@@ -3,6 +3,16 @@ schema: 1
 primaryName: "stop-timeout"
 title: "stop-timeout"
 summary: "Preset-only ключ models-preset INI: задает, сколько секунд router ждет graceful shutdown дочернего llama-server перед принудительным завершением."
+category: "Пресеты"
+valueType: "number"
+estimation: "normal"
+valueHint: "SECONDS"
+presetSupport: "preset-only"
+aliases:
+  - "stop-timeout"
+allowedValues: []
+env:
+  - "__PRESET_STOP_TIMEOUT"
 related:
   - "--models-preset"
   - "--models-max"

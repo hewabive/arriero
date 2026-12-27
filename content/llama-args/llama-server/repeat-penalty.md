@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--repeat-penalty"
 title: "--repeat-penalty"
 summary: "Задает множитель штрафа для токенов, которые уже встречались в окне `--repeat-last-n`. Значение `1.0` отключает этот вид штрафа."
+category: "Параметры сэмплинга"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--repeat-penalty"
+allowedValues: []
+env:
+  - "LLAMA_ARG_REPEAT_PENALTY"
 related:
   - "--repeat-last-n"
   - "--presence-penalty"

@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--spec-synth-rates"
 title: "--spec-synth-rates"
 summary: "Задаёт безусловную вероятность принять draft до каждой позиции для synthetic speculative benchmark. Список должен совпадать с effective draft limit и убывать; output в этом режиме заведомо невалиден как ответ модели."
+category: "Параметры speculative decoding"
+valueType: "list"
+estimation: "normal"
+valueHint: "P0,P1,..."
+aliases:
+  - "--spec-synth-rates"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SPEC_SYNTH_RATES"
 related:
   - "--spec-synth-len"
   - "--spec-type"

@@ -3,6 +3,14 @@ schema: 1
 primaryName: "--spm-infill"
 title: "--spm-infill"
 summary: "Переключает порядок FIM prompt для `/infill` с Prefix/Suffix/Middle на Suffix/Prefix/Middle. Нужен отдельным infill-моделям, обученным на SPM pattern."
+category: "Параметры llama-server"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--spm-infill"
+allowedValues: []
+env: []
 related:
   - "--fim-qwen-1.5b-default"
   - "--fim-qwen-3b-default"

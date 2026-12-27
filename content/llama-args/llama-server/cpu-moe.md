@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--cpu-moe"
 title: "--cpu-moe"
 summary: "Оставляет все веса Mixture of Experts на CPU через tensor buffer override для MoE expert tensors. Полезно для экономии VRAM на MoE-моделях, но обычно увеличивает latency."
+category: "Общие параметры"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "-cmoe"
+  - "--cpu-moe"
+allowedValues: []
+env:
+  - "LLAMA_ARG_CPU_MOE"
 related:
   - "--n-cpu-moe"
   - "--moe-cache-mib"

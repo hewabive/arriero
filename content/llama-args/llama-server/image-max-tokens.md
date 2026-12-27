@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--image-max-tokens"
 title: "--image-max-tokens"
 summary: "Задает верхнюю границу числа токенов на изображение для vision-моделей с dynamic resolution. Используется только через multimodal projector."
+category: "Параметры llama-server"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--image-max-tokens"
+allowedValues: []
+env:
+  - "LLAMA_ARG_IMAGE_MAX_TOKENS"
 related:
   - "--image-min-tokens"
   - "--mmproj"

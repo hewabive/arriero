@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--mmproj-offload"
 title: "--mmproj-offload"
 summary: "Включает или отключает GPU offload для multimodal projector. По умолчанию включено; `--no-mmproj-offload` держит projector-вычисления на CPU."
+category: "Параметры llama-server"
+valueType: "flag"
+estimation: "normal"
+valueHint: null
+aliases:
+  - "--mmproj-offload"
+  - "--no-mmproj-offload"
+allowedValues: []
+env:
+  - "LLAMA_ARG_MMPROJ_OFFLOAD"
 related:
   - "--mmproj"
   - "--mmproj-url"

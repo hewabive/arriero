@@ -3,6 +3,16 @@ schema: 1
 primaryName: "--spec-draft-p-split"
 title: "--spec-draft-p-split"
 summary: "Записывает split probability draft speculative decoding в `common_params.speculative.draft.p_split`. В проверенном commit значение парсится и хранится, но не используется в активной server/speculative логике."
+category: "Параметры speculative decoding"
+valueType: "number"
+estimation: "normal"
+valueHint: "P"
+aliases:
+  - "--spec-draft-p-split"
+  - "--draft-p-split"
+allowedValues: []
+env:
+  - "LLAMA_ARG_SPEC_DRAFT_P_SPLIT"
 related:
   - "--spec-draft-p-min"
   - "--spec-draft-n-max"

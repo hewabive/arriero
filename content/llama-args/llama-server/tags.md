@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--tags"
 title: "--tags"
 summary: "Добавляет информационные теги модели в metadata API. Теги выводятся в `/models`, но не участвуют в выборе маршрута."
+category: "Параметры llama-server"
+valueType: "list"
+estimation: "normal"
+valueHint: "STRING"
+aliases:
+  - "--tags"
+allowedValues: []
+env:
+  - "LLAMA_ARG_TAGS"
 related:
   - "--alias"
   - "--models-preset"

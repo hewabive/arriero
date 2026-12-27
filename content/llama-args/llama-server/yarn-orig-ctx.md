@@ -3,6 +3,15 @@ schema: 1
 primaryName: "--yarn-orig-ctx"
 title: "--yarn-orig-ctx"
 summary: "Задает исходную длину контекста, от которой YaRN считает растяжение. Значение `0` оставляет metadata модели, а если metadata нет, используется обучающий `n_ctx_train`."
+category: "Общие параметры"
+valueType: "number"
+estimation: "normal"
+valueHint: "N"
+aliases:
+  - "--yarn-orig-ctx"
+allowedValues: []
+env:
+  - "LLAMA_ARG_YARN_ORIG_CTX"
 related:
   - "--ctx-size"
   - "--rope-scaling"
