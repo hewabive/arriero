@@ -123,7 +123,7 @@ const collectionCheck: StaleCheck = {
   extraStale: collectionHasTimestampKeys,
 };
 
-export function normalizeConfigFiles(): string[] {
+export function normalizeConfigFiles(strict = false): string[] {
   const rewritten: string[] = [];
   const track = (path: string) => {
     rewritten.push(relative(config.configDir, path));
@@ -132,6 +132,7 @@ export function normalizeConfigFiles(): string[] {
     try {
       rewrite();
     } catch (error) {
+      if (strict) throw error;
       logger.error(
         { error, path: relative(config.configDir, path) },
         "config file normalization skipped",

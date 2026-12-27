@@ -8,6 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import type { UpdatePreparation } from "@arriero/core";
 
@@ -18,6 +19,7 @@ import { fullCommit, planReleases, readJson, verifyBuild } from "./release.js";
 
 type Options = {
   root: string;
+  sourceRoot?: string;
   from: string;
   target: string;
   offline: boolean;
@@ -92,8 +94,9 @@ export async function prepareUpdate(options: Options) {
     throw new Error("Expected two different full release commits");
   signal.throwIfAborted();
   const root = await realpath(options.root);
+  const source = options.sourceRoot ? await realpath(options.sourceRoot) : root;
   const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
-  const key = createHash("sha256").update(root).digest("hex").slice(0, 24);
+  const key = createHash("sha256").update(source).digest("hex").slice(0, 24);
   const base = join(state, app, "updates", key);
   const directory = join(base, target);
   const home = join(directory, "home");
@@ -106,6 +109,10 @@ export async function prepareUpdate(options: Options) {
   );
   await outsideCheckout(root, base);
   await outsideCheckout(root, store);
+  if (source !== root) {
+    await outsideCheckout(source, base);
+    await outsideCheckout(source, store);
+  }
 
   async function run(cwd: string, command: string[], capture = false) {
     signal.throwIfAborted();
@@ -129,11 +136,11 @@ export async function prepareUpdate(options: Options) {
     return result.stdout.trim();
   }
 
-  const branch = await run(root, [...git, "symbolic-ref", "HEAD"], true);
+  const branch = await run(source, [...git, "symbolic-ref", "HEAD"], true);
   async function verifySource() {
     options.authorize?.();
     if (
-      (await run(root, [...git, "symbolic-ref", "HEAD"], true)) !== branch ||
+      (await run(source, [...git, "symbolic-ref", "HEAD"], true)) !== branch ||
       (await run(root, [...git, "rev-parse", "--show-toplevel"], true)) !==
         root ||
       (await run(root, [...git, "rev-parse", "--verify", "HEAD"], true)) !==
@@ -146,11 +153,11 @@ export async function prepareUpdate(options: Options) {
 
   await verifySource();
   if (
-    (await run(root, [...git, "rev-parse", "--verify", "@{u}"], true)) !==
+    (await run(source, [...git, "rev-parse", "--verify", "@{u}"], true)) !==
     target
   )
     throw new Error("Target differs from the checked upstream. Plan again.");
-  const steps = planReleases(root, app, from, target);
+  const steps = planReleases(source, app, from, target);
   await mkdir(base, { recursive: true, mode: 0o700 });
   if ((await realpath(base)) !== base)
     throw new Error("Refusing a redirected staging directory");
@@ -171,7 +178,7 @@ export async function prepareUpdate(options: Options) {
         "--no-tags",
         "--no-recurse-submodules",
         "--depth=1",
-        root,
+        source,
         commit,
       ]);
       await run(candidate, [...git, "checkout", "--quiet", "--detach", commit]);
@@ -236,7 +243,21 @@ export async function prepareUpdate(options: Options) {
         (await run(candidate, [...git, "status", "--porcelain"], true))
       )
         throw new Error("Build changed the pinned source");
-      builds.push({ commit, pnpm: tool });
+      const fingerprint = await run(
+        candidate,
+        [
+          process.execPath,
+          fileURLToPath(
+            new URL(
+              "../../../../scripts/arriero-launcher.mjs",
+              import.meta.url,
+            ),
+          ),
+          "fingerprint",
+        ],
+        true,
+      );
+      builds.push({ commit, pnpm: tool, fingerprint });
     }
     await rm(home, { recursive: true });
     await verifySource();

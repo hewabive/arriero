@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 
 import { pruneMissingArgumentCatalogs } from "./arguments/repository.js";
 import { config, updateBoot } from "./config.js";
+import { managedLaunch, reportReady } from "./update/managed.js";
 import { initConfigStores } from "./config-store/registry.js";
 import { untrackMachineStateFiles } from "./config-git/machine-state.js";
 import { normalizeConfigFiles } from "./config-normalize.js";
@@ -104,7 +105,7 @@ if (quarantinedConfigStores.length > 0) {
 const { applied: appliedMigrations, confirmed: migrationsConfirmed } =
   runMigrations();
 const normalizedConfigFiles = bootStep("normalize config files", () =>
-  normalizeConfigFiles(),
+  normalizeConfigFiles(managedLaunch),
 );
 const untrackedMachineState = await untrackMachineStateFiles();
 const systemMetricsPersistence = initSystemMetricsPersistence(
@@ -201,9 +202,20 @@ bootStep("check proxy pipeline graphs", () => {
   }
 });
 
+let accepting = !managedLaunch;
+let admit!: () => void;
+const admitted = new Promise<void>((resolve) => {
+  admit = resolve;
+});
 const server = serve(
   {
-    fetch: app.fetch,
+    fetch: (request, env) =>
+      accepting
+        ? app.fetch(request, env)
+        : new Response("Release activation in progress", {
+            status: 503,
+            headers: { "Retry-After": "2" },
+          }),
     hostname: config.host,
     port: config.port,
   },
@@ -211,9 +223,23 @@ const server = serve(
     if (
       migrationsConfirmed &&
       quarantinedConfigStores.length === 0 &&
-      normalizedConfigFiles !== null
-    )
+      normalizedConfigFiles !== null &&
+      (!managedLaunch ||
+        (reconciliation !== null &&
+          webappReconciliation !== null &&
+          environments !== null))
+    ) {
       updateBoot.confirm();
+      if (managedLaunch) {
+        if (!updateBoot.current()) throw new Error("Unverified manager boot");
+        reportReady(updateBoot.bootId, () => {
+          accepting = true;
+          admit();
+        });
+      }
+    } else if (managedLaunch) {
+      throw new Error("Required startup checks failed during activation");
+    }
     logger.info(
       {
         address: info.address,
@@ -245,6 +271,8 @@ const server = serve(
     );
   },
 );
+
+if (managedLaunch) await admitted;
 
 void autostartWebapps()
   .then((autostarted) => {

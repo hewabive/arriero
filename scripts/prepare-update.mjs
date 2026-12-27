@@ -17,6 +17,7 @@ try {
   const { commit: from } = readBuild(root, "arriero");
   const directory = await prepareUpdate({
     root,
+    sourceRoot: process.env.ARRIERO_INSTALLATION_DIR || root,
     from,
     target,
     offline: mode === "--offline",

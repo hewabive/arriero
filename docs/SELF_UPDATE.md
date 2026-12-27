@@ -64,7 +64,7 @@ revision after restart. A newer checkout alone does not complete the handover.
 The initial `update-route.json` uses envelope 1, the stable line and compatibility epoch 1. An ordinary release keeps `enter` equal to `leave`. A mandatory step advances one epoch. Its successors name that exact earlier commit in `previous`. `needs` and `ships` are update reader levels. `writes: state` requests a separately backed-up transition. Ordinary updates retain the host's existing compatible startup migrations.
 
 - `pnpm update:plan` fetches the configured upstream and prints full commits without changing the checkout. `POST /api/update/plan` computes the route on the owning node. Unknown formats, incomplete history, stale sources and incompatible readers fail closed. The planner requires a full Git checkout and SHA-1 object IDs.
-- `POST /api/update/operations` takes `from`, `target`, `boot` and `restart`. The UI submits the observed source, upstream and boot ID. A subsequent fetch must resolve to the same commit. The job then merges that exact commit. The older start endpoint resolves a new target on the server. Only direct, compatible releases are executable by this in-place updater. Longer routes and state transitions stop before the merge and identify the next required release. The first release has no state-changing bridge executor. Do not publish such a bridge until its backup, migration and restore procedure is implemented and tested.
+- `POST /api/update/operations` takes `from`, `target`, `boot` and `restart`. The UI submits the observed source, upstream and boot ID. A subsequent fetch must resolve to the same commit. The job then merges that exact commit. The older start endpoint resolves a new target on the server. Only direct, compatible releases are executable by this in-place updater. Longer routes and state transitions stop before the merge and identify the next required release. Use [managed activation](#managed-activation) for these transitions. Test each proposed bridge against its supported source data and rehearse recovery before publication.
 - The compiled API reads `apps/api/dist/update-build.json`. Before initializing storage it checks `data/.update-state.json`. Epoch 1 accepts existing supported installations without a receipt. Unrecognized receipts or unsupported state transitions stop startup. An eligible boot writes a local receipt with the commit, reader, epoch and filesystem identity. A new `bootId` and `confirmedCommit` matching the exact target confirm a supervised update. Filesystem identity cannot detect all in-place restores. Recheck migrated data after restoring backups.
 - On the committed adoption build, run `pnpm update:verify --initial`. Before releasing each successor run `pnpm update:verify PREVIOUS_SHA INITIAL_SHA` against the last promoted commit and the initial compatible baseline. Verification checks the root install and build guards and rejects tracked `data/`, `runtime/`, `.env`, `node_modules/` and API or web distribution directories. Review custom storage locations separately. Preserve the adoption release, its full SHA, toolchain, locked dependencies and offline inputs.
 - A release tag alone cannot intercept old clients. Keep the guard as `pnpm:devPreinstall` and the first build command. Both run after Git has already changed the working tree. Never place tracked files over operator state or remove files still read during a supported legacy pull. New updater and adoption merges also pass `--no-overwrite-ignore` to Git.
@@ -99,15 +99,102 @@ This advances the current branch only to the selected commit and builds it with 
 
 ## Preparing a release without switching
 
-Preparation is an optional operation on a clean, compiled Arriero checkout. It builds the whole route in separate directories. The running service keeps serving requests. There is no automatic activation of these artifacts. The existing Update button still uses the in-place path below for compatible direct updates.
+Preparation is an optional operation on a clean, compiled Arriero checkout. It builds the whole route in separate directories while the service stays online. On a conventional installation the Update button still runs the in-place path below. On a [managed installation](#managed-activation) use the installed launcher for all subsequent preparations and activations.
 
 1. Run `pnpm update:plan` and review the full target SHA and each intervening release. For disconnected use, populate the local upstream tracking ref, all route commits and the pnpm store ahead of time.
 2. Run `node scripts/prepare-update.mjs TARGET_SHA --offline` in the current release, or use `pnpm update:prepare TARGET_SHA --offline` on an installed workspace. Omit `--offline` to allow dependency downloads. The command uses the already fetched upstream. The native Node command also avoids any package-manager setup in the serving workspace. Interrupt with Ctrl+C to cancel.
-3. Check the returned directory and its `prepared.json`. Keep sufficient space for a checkout, independent dependencies and build output for each step. The directory is under `$XDG_STATE_HOME/arriero/updates/<checkout-key>/<target>/`, defaulting to `~/.local/state` for the state base. Each commit has its own shallow Git repository. The local record includes the route, Node, pnpm and platform. It documents preparation only. Starting the service from one of these directories is unsupported.
+3. Check the returned directory and its `prepared.json`. Keep sufficient space for a checkout, independent dependencies and build output for each step. The directory is under `$XDG_STATE_HOME/arriero/updates/<checkout-key>/<target>/`, defaulting to `~/.local/state` for the state base. Each commit has its own shallow Git repository. The local record includes the route, Node, pnpm, platform and fingerprints of the release files. Never start a prepared API directly.
 
 The authenticated API accepts `POST /api/update/preparations` with the `from`, `target` and `boot` returned by `POST /api/update/plan`, plus an optional boolean `offline`. Poll `GET /api/update/preparations/:id` or request cancellation with `POST /api/update/preparations/:id/cancel`. API updates and restarts are blocked while preparation runs. The CLI and API reserve a target directory exclusively. Avoid concurrent maintenance by other processes. Job status is in memory. An interrupted process can leave a directory behind. Check for surviving workers and inspect the exact directory before moving it aside. Repeated requests never overwrite existing artifacts.
 
 The installer uses frozen inputs and copies packages from the pnpm store under `$XDG_DATA_HOME/pnpm/store` (default `~/.local/share/pnpm/store`). Builds receive a private home and temporary directory with a minimal environment. Smoke checks verify the API and web outputs, both commit stamps, API syntax and a SQLite query in memory. Preparation runs trusted release scripts as the service account. It provides filesystem separation without an OS sandbox. The offline option restricts package retrieval. Independent lifecycle scripts can still access the network or files available to that account. Use only reviewed application commits.
+
+## Managed activation
+
+This opt-in Linux deployment supports a direct update or a pinned sequence of up to 32 stable releases. The operator schedules one maintenance window. The launcher keeps the API offline across the mandatory intermediate releases and admits traffic only on the approved target. Ordinary startup migrations still run. Leave the existing unit in place if you need UI updates. A pull alone never installs the launcher.
+
+### Install once
+
+Use a dedicated full Git checkout with a tracking branch and a clean, trusted build. Use the same service account, Node executable, environment, paths and pnpm store throughout. The launcher needs `flock`, a local filesystem with directory locks and atomic rename, and the project Node version with built-in SQLite. Keep configuration inside the real data directory and runtime outside it. A backup rejects symlinks and special files in the data tree. Allow space for prepared builds, a complete backup and an additional recovery copy. Keep separate verified backups of the application, data, environment, runtime and external state.
+
+1. Boot an ordinary, launcher-aware compiled release normally and check that `GET /api/version` reports its SHA in `confirmedCommit`. Check service overrides before replacing the unit. The installer regenerates the user unit and starts it.
+2. Drain traffic, stop the existing service and stop every other writer. Include manual API processes, workers and scheduled jobs. Directory locks coordinate launcher instances and their API children. Independent tools and older clients can bypass them.
+3. From the original checkout run the commands below. Save the printed absolute path to `launcher.mjs` as the shell variable `launcher`. The installer also records its directory in `.arriero-launcher.json` at the installation root.
+
+```bash
+./scripts/install-service.sh --launcher
+launcher="$(node -p "require('./.arriero-launcher.json').control")/launcher.mjs"
+node "$launcher" status
+```
+
+The stable copy, installation binding, journal and private backups live in `$XDG_STATE_HOME/arriero/launchers/<checkout-key>/` with the same fallback as preparation. The original checkout remains the working directory and Git source. Keep its HEAD and all release assets intact. Fetch objects there without pulling or rebuilding. Keep the active and previous preparation directories. The standard service installer, direct manager startup and `pnpm update:run` refuse a marked installation. Uninstalling the unit leaves the marker, selected release and recovery files intact. Reinstall with the same launcher and state location after resolving pending work. Upgrading the launcher itself requires a separate review.
+
+### Prepare and switch
+
+From the original checkout fetch your configured remote, or supply a complete offline mirror and store. Review the trusted upstream commit and the route before allowing any release scripts to run. Local fingerprints detect changed files and do not authenticate a publisher.
+
+```bash
+git fetch origin
+target="$(git rev-parse --verify '@{u}')"
+git show --no-patch "$target"
+node "$launcher" prepare "$target" --offline
+node "$launcher" plan "$target"
+```
+
+Omit `--offline` to allow dependency retrieval. A successful preparation leaves the API running. The launcher’s `plan` command validates prepared files against the current installation and prints each exact commit, input and output epochs, reader requirements and number of backups. Budget for a full copy per step, including the target. Keep every release and its dependencies available through recovery.
+
+If `requiresMigrationApproval` is true, review the migration and recovery procedure for **every** step. Only after approval, replace the activation command below with `node "$launcher" activate "$target" --allow-migrations`. The plain command refuses an epoch transition or `writes: state`. Drain traffic and stop all writers before the following steps. **Stop on any command failure.**
+
+```bash
+systemctl --user stop arriero.service
+node "$launcher" activate "$target"
+systemctl --user start arriero.service
+node "$launcher" status
+```
+
+Activation queues the reviewed route and prints the operation ID. Journal schema 2 binds the installation to the filesystem identities of the data directory, configuration directory and SQLite database. The launcher verifies the full route before the first migration and checks each build again before use. Before **each step** it copies and verifies the data tree and any installation `.env`, then runs SQLite `quick_check` on a separate copy including the WAL. The backup excludes runtime and external paths.
+
+Wait for `phase: ready`, `outcome: completed`, `active.commit` equal to the target and no error. Match the recorded `bootId` and target with the running API's `bootId` and `confirmedCommit`. A journal can identify the last confirmed build even while the service is down.
+
+### Intermediate releases
+
+The launcher starts the compiled `update/maintenance.js` entry for an epoch change or declared state conversion. This entry uses migration protocol 2 over a private IPC channel. It checks the previous receipt and storage, initializes SQLite and configuration, executes the [migration registry](MIGRATIONS.md), normalizes and reloads configuration, checks the database and closes it. It never starts HTTP, the proxy, engine reconciliation or application workers. Keep conversions idempotent, check their postconditions and confine writes to backed-up storage.
+
+The launcher requires an exact operation, zero-based step, attempt, commit, fresh boot ID, output epoch and reader, followed by a clean process exit within five minutes. It then writes the new receipt, syncs the data, records a digest and advances the journal. The next step requires unchanged data. The `completed` entries identify past commits and their backup IDs. For example, if the first bridge succeeds and the second fails, `active` identifies the first bridge, `pending` the second, and `target` the final requested commit.
+
+Only the final target starts the serving entry point. Even a target that performs a migration needs a separate serving boot. Once listening, it returns HTTP 503 until the launcher verifies the protocol 1 startup message, attempt, build, fresh boot ID and storage receipt and durably records the selection. Serving startup has a 60-second deadline.
+
+### Retiring a migration
+
+Keep a converter in every release that still accepts the old input directly. To retire it from later builds, publish a mandatory bridge containing the converter and the checks that prove its output, advance the epoch and preserve the bridge commit and build inputs on supported mirrors. A same-epoch release with `writes: state` can be skipped by a later update. Only an epoch change forces the planner through that commit.
+
+Before removing the converter, rehearse the oldest supported data through the bridge to a target without that converter. Exercise restoration after the next step fails. Account for offline nodes, old backups and operators importing older configuration independently of the database. Legacy updaters need a compatible adoption release and a documented route to it. Review what their existing upstream will return before moving it to an incompatible build.
+
+### Recover a stopped installation
+
+Inspect `node "$launcher" status` and `journalctl --user -u arriero.service`. The launcher writes the journal by atomic replacement and syncs it before starting a candidate. An unsafe launch exits with status 78, which prevents a systemd retry loop.
+
+| Journal phase | Action |
+| --- | --- |
+| `queued` | The next service start will attempt the approved commit. |
+| `backing-up` | The next start abandons an interrupted backup. Before the first step it cancels the update and starts the verified prior release. After a confirmed bridge it stops in `between`. |
+| `between` | A confirmed bridge has finished. Keep other writers stopped. Check any error and the next build. A start resumes at the next step after verifying the last checkpoint. Investigate changed storage before continuing. |
+| `migrating`, `starting` or `blocked` | The candidate may have changed storage. Automatic startup stops. Keep writers stopped, inspect the failure and verify the backup before explicitly restoring. |
+| `restoring` | Resume the same restore operation. Never recreate a missing data directory by hand. |
+| `ready` | Check the active commit, error and live API. For a failed restart of an already confirmed release, repair that installation before restarting. |
+
+For a failed handover, verify `backups/<backupId>/data` and any saved `environment` beside it. Use the current `backupId` for the failed step. Restore the exact installation `.env` separately if it changed. Check external state independently. With all writers stopped and the **operation ID** from the journal, run the following commands in order.
+
+```bash
+systemctl --user stop arriero.service
+node "$launcher" restore "$operation"
+systemctl --user start arriero.service
+node "$launcher" status
+```
+
+Restore verifies the backup and previous build, stages a fresh copy beside the data directory, rebinds the receipt to the copied files and records the pending renames. It retains the displaced data in `.arriero-recovery-failed-<operation>` beside the restored directory. Check the previous SHA, fresh boot ID and application data before reopening traffic. A crash during staging can leave an unused `.arriero-recovery-restore-*` directory. Inspect retained copies before any cleanup. If metadata is damaged or storage cannot be verified, keep the service stopped and recover from an independently verified backup. Never delete the journal or bypass the launcher to force a boot.
+
+Restoration returns to the last confirmed release, which can be an intermediate build. The journal records `outcome: restored`. After fixing the cause, use `plan` on the original target to review the remaining steps in the same preparation directory and explicitly activate them in a new operation. Retain that directory while any of its builds is selected. An uncertain migration never retries automatically.
 
 ## In-place update
 
@@ -144,6 +231,7 @@ deployment can build without a supervisor and leave restart to the operator.
 | --- | --- | --- | --- |
 | `pnpm dev` (tsx watch + vite) | `dev` | `false` | Refused. tsx/vite already hot-reload; `git pull` by hand (rebuild `core` if it changed). A `git pull` mid-job would race tsx watch. |
 | `node dist/index.js` under systemd | `serve` | `true`, `supervised` | Full self-update incl. auto-restart. |
+| Managed launcher under systemd | `serve` | `false`, `supervised` | Use the launcher CLI. UI check returns local information. In-place update and preparation requests receive HTTP 409. Supervised restart stays available. |
 | `node dist/index.js` without a supervisor | `serve` | `true`, not `supervised` | Updates + builds, but does **not** auto-restart; restart manually. |
 
 Detection: `serve` when the entrypoint is `…/dist/index.js`, `dev` when it is a

@@ -6,7 +6,11 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { applyLegacyEnvFileMigration } from "./env-file-migration.js";
 import { managerEnv, managerEnvNonEmpty } from "./manager-env.js";
 import { isPathWithin } from "./path-utils.js";
-import { prepareStartup } from "./update/startup.js";
+import {
+  checkLaunch,
+  maintenanceLaunch,
+  managerStartup,
+} from "./update/managed.js";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const releaseRoot = resolve(moduleDir, "../../..");
@@ -112,13 +116,15 @@ if (
     "Both legacy and current databases exist. Verify the active database before starting Arriero.",
   );
 }
-export const updateBoot = prepareStartup(
-  releaseRoot,
-  "arriero",
+export const updateBoot = managerStartup(releaseRoot, dataDir, configDir);
+checkLaunch({
+  installationDir,
   dataDir,
   configDir,
-);
-if (testRoot === null && existsSync(envFile)) {
+  runtimeDir,
+  commit: updateBoot.commit,
+});
+if (testRoot === null && !maintenanceLaunch && existsSync(envFile)) {
   applyLegacyEnvFileMigration(envFile);
 }
 
@@ -199,13 +205,15 @@ mkdirSync(config.configDir, { recursive: true });
 mkdirSync(config.presetsDir, { recursive: true });
 mkdirSync(config.instancesDir, { recursive: true });
 mkdirSync(config.proxyConfigDir, { recursive: true });
-mkdirSync(config.logsDir, { recursive: true });
-mkdirSync(config.sourcesDir, { recursive: true });
-mkdirSync(config.envsDir, { recursive: true });
-mkdirSync(config.pythonDir, { recursive: true });
-mkdirSync(config.uvCacheDir, { recursive: true });
-mkdirSync(config.vllmCacheDir, { recursive: true });
-mkdirSync(config.modelsDir, { recursive: true });
-mkdirSync(config.webappsDir, { recursive: true });
 mkdirSync(config.webappsConfigDir, { recursive: true });
-mkdirSync(resolve(config.logsDir, "webapps"), { recursive: true });
+if (!maintenanceLaunch) {
+  mkdirSync(config.logsDir, { recursive: true });
+  mkdirSync(config.sourcesDir, { recursive: true });
+  mkdirSync(config.envsDir, { recursive: true });
+  mkdirSync(config.pythonDir, { recursive: true });
+  mkdirSync(config.uvCacheDir, { recursive: true });
+  mkdirSync(config.vllmCacheDir, { recursive: true });
+  mkdirSync(config.modelsDir, { recursive: true });
+  mkdirSync(config.webappsDir, { recursive: true });
+  mkdirSync(resolve(config.logsDir, "webapps"), { recursive: true });
+}

@@ -105,6 +105,16 @@ By default `config.ts` loads the gitignored `.env` beside the application. A sup
 content, extraction scripts, seed configuration, compiled assets and update Git inspection follow
 the release containing the API. [Update preparation](SELF_UPDATE.md#preparing-a-release-without-switching)
 keeps the candidate builds outside the serving checkout.
+With [managed activation](SELF_UPDATE.md#managed-activation), `.arriero-launcher.json` in the
+original checkout points to the per-installation directory under
+`$XDG_STATE_HOME/arriero/launchers/` (default `~/.local/state/arriero/launchers/`).
+Protect this directory like the data directory. It holds the standalone launcher, installation
+binding, activation journal and private copies of the database, configuration and environment.
+The journal records one `backupId` per attempted step. Each copy lives in
+`backups/<backupId>/` under that installation's launcher directory.
+Keep the entire selected `updates/<checkout-key>/<target>/` directory intact across restarts.
+It includes intermediate builds that can become the last confirmed release during recovery.
+An explicit restore retains the displaced data beside the data directory.
 `.env.example` is the tracked template, kept honest by
 `pnpm check:env`. Legacy `LLAMA_MANAGER_*` keys are renamed in place
 (`env-file-migration.ts`) and keep a read-time fallback (`manager-env.ts`).

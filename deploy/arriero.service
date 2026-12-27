@@ -9,7 +9,8 @@ Type=simple
 WorkingDirectory=@REPO_DIR@
 Environment=NODE_ENV=production
 Environment=PATH=@PATH@
-ExecStart=@NODE_BIN@ apps/api/dist/index.js
+ExecStart=@NODE_BIN@ @ENTRY_POINT@
+@LAUNCHER_POLICY@
 Restart=always
 RestartSec=2
 TimeoutStopSec=20

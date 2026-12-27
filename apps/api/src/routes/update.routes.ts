@@ -17,6 +17,7 @@ import {
   withRuntimeInfo,
 } from "../update/restart.js";
 import { updateRunner } from "../update/runner.js";
+import { managedLaunch } from "../update/managed.js";
 import {
   cancelPreparation,
   preparationJob,
@@ -26,6 +27,19 @@ import {
 import { checkForUpdate, isSupervised } from "../update/version.js";
 
 export function registerUpdateRoutes(app: Hono) {
+  app.use("/api/update/*", async (c, next) => {
+    if (
+      managedLaunch &&
+      c.req.method === "POST" &&
+      c.req.path !== "/api/update/restart" &&
+      c.req.path !== "/api/update/check"
+    )
+      return c.json(
+        { error: "Use the release launcher for managed updates" },
+        409,
+      );
+    return next();
+  });
   app.get("/api/version", (c) => {
     return c.json({ data: appVersionWithRuntimeInfo() });
   });
@@ -35,6 +49,8 @@ export function registerUpdateRoutes(app: Hono) {
   });
 
   app.post("/api/update/check", async (c) => {
+    if (managedLaunch)
+      return c.json({ data: appVersionWithRuntimeInfo(), fetchError: null });
     const { version, fetchError } = await checkForUpdate();
     invalidateAppVersionCache();
     return c.json({ data: withRuntimeInfo(version), fetchError });
@@ -101,6 +117,11 @@ export function registerUpdateRoutes(app: Hono) {
   });
 
   app.post("/api/update", async (c) => {
+    if (managedLaunch)
+      return c.json(
+        { error: "Use the release launcher for managed updates" },
+        409,
+      );
     const body = await c.req.json().catch(() => ({}));
     const parsed = UpdateJobStartSchema.safeParse(body);
     if (preparingUpdate())

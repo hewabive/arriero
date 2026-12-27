@@ -5,9 +5,11 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.{ts,mjs}"]
+      "entry": ["scripts/*.{ts,mjs}"],
+      "ignoreBinaries": ["flock"]
     },
     "apps/api": {
+      "entry": ["src/update/maintenance.ts"],
       "ignore": ["src/jobs/store.ts", "src/jobs/exec.ts"],
       "ignoreBinaries": ["numactl", "systemd-detect-virt"]
     },

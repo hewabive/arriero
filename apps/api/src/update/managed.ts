@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import { readBuild, readJson } from "./release.js";
+import { prepareStartup } from "./startup.js";
+
+const argument = process.argv.find((value) =>
+  value.startsWith("--arriero-launch="),
+);
+const launchFields = {
+  attempt: z.string().uuid(),
+  commit: z.string().regex(/^[a-f0-9]{40}$/),
+  dataDir: z.string(),
+  configDir: z.string(),
+  runtimeDir: z.string(),
+  installationDir: z.string(),
+};
+const handshake = argument
+  ? z
+      .discriminatedUnion("protocol", [
+        z.object({ ...launchFields, protocol: z.literal(1) }).strict(),
+        z
+          .object({
+            ...launchFields,
+            protocol: z.literal(2),
+            operation: z.string().uuid(),
+            step: z.number().int().min(0).max(31),
+            from: z.string().regex(/^[a-f0-9]{40}$/),
+            storage: z.string(),
+            epoch: z.number().int().positive(),
+            reader: z.number().int().positive(),
+          })
+          .strict(),
+      ])
+      .parse(JSON.parse(argument.slice("--arriero-launch=".length)))
+  : null;
+
+export const managedLaunch = handshake !== null;
+export const maintenanceLaunch = handshake?.protocol === 2;
+
+export function managerStartup(
+  root: string,
+  dataDir: string,
+  configDir: string,
+) {
+  if (!handshake) return prepareStartup(root, "arriero", dataDir, configDir);
+  const { commit, release } = readBuild(root, "arriero");
+  const transition =
+    release.leave !== release.enter || release.writes === "state";
+  if (!transition) {
+    if (maintenanceLaunch) throw new Error("Unexpected migration request");
+    return prepareStartup(root, "arriero", dataDir, configDir);
+  }
+  const input = handshake.protocol === 2 ? handshake : null;
+  if (
+    !commit ||
+    commit !== handshake.commit ||
+    !process.connected ||
+    !process.send ||
+    process.argv[1] !==
+      join(
+        root,
+        "apps/api/dist",
+        input ? "update/maintenance.js" : "index.js",
+      ) ||
+    (input &&
+      (input.from === commit ||
+        input.epoch !== release.enter ||
+        input.reader < release.needs ||
+        input.reader > release.ships))
+  )
+    throw new Error("Unapproved release transition");
+  const valid = () => {
+    const storage = [dataDir, configDir, join(dataDir, "arriero.db")]
+      .map((path) => {
+        if (realpathSync(path) !== path)
+          throw new Error("Redirected storage during transition");
+        const { dev, ino } = statSync(path, { bigint: true });
+        return String(dev) + "/" + String(ino);
+      })
+      .join(":");
+    return (
+      (!input || input.storage === storage) &&
+      isDeepStrictEqual(readJson(join(dataDir, ".update-state.json")), {
+        schema: 1,
+        app: "arriero",
+        line: "stable",
+        epoch: input?.epoch ?? release.leave,
+        reader: input?.reader ?? release.ships,
+        commit: input?.from ?? commit,
+        storage,
+      })
+    );
+  };
+  if (!valid()) throw new Error("Incompatible transition receipt");
+  let confirmed = false;
+  return {
+    bootId: randomUUID(),
+    release,
+    commit,
+    confirm() {
+      if (!valid()) throw new Error("Storage changed during transition");
+      confirmed = true;
+    },
+    current: () => confirmed && valid(),
+  };
+}
+
+export function reportMigration(bootId: string, epoch: number, reader: number) {
+  if (handshake?.protocol !== 2 || !process.send)
+    throw new Error("Expected a migration request");
+  const { protocol, attempt, operation, step, commit } = handshake;
+  process.send(
+    {
+      type: "migrated",
+      protocol,
+      attempt,
+      operation,
+      step,
+      commit,
+      bootId,
+      epoch,
+      reader,
+    },
+    (error: Error | null) => process.exit(error ? 1 : 0),
+  );
+}
+
+export function checkLaunch(locations: {
+  dataDir: string;
+  configDir: string;
+  runtimeDir: string;
+  installationDir: string;
+  commit: string | null;
+}) {
+  if (!handshake) {
+    if (
+      lstatSync(join(locations.installationDir, ".arriero-launcher.json"), {
+        throwIfNoEntry: false,
+      })
+    )
+      throw new Error("Start this installation through its release launcher");
+    return;
+  }
+  if (
+    !process.send ||
+    !process.connected ||
+    handshake.commit !== locations.commit ||
+    handshake.dataDir !== locations.dataDir ||
+    handshake.configDir !== locations.configDir ||
+    handshake.runtimeDir !== locations.runtimeDir ||
+    handshake.installationDir !== locations.installationDir
+  )
+    throw new Error("Launcher and release disagree on the installation");
+  process.once("disconnect", () => {
+    process.kill(process.pid, "SIGTERM");
+  });
+}
+
+export function reportReady(bootId: string, admit: () => void) {
+  if (!handshake) return admit();
+  if (maintenanceLaunch) throw new Error("Maintenance cannot admit traffic");
+  process.once("message", (message) => {
+    const result = z
+      .object({
+        type: z.literal("committed"),
+        attempt: z.literal(handshake.attempt),
+        bootId: z.literal(bootId),
+      })
+      .strict()
+      .safeParse(message);
+    if (!result.success) throw new Error("Invalid launcher acknowledgment");
+    admit();
+  });
+  process.send!({
+    type: "ready",
+    protocol: 1,
+    attempt: handshake.attempt,
+    commit: handshake.commit,
+    bootId,
+  });
+}

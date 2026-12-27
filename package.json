@@ -13,7 +13,7 @@
     "pnpm:devPreinstall": "node scripts/update-release.mjs guard",
     "update:plan": "node scripts/update-release.mjs plan",
     "update:prepare": "node scripts/prepare-update.mjs",
-    "update:run": "node scripts/update-release.mjs run && pnpm start",
+    "update:run": "node scripts/arriero-launcher.mjs check-unmanaged && node scripts/update-release.mjs run && pnpm start",
     "update:verify": "node scripts/update-release.mjs verify",
     "build": "node scripts/update-release.mjs guard && pnpm -r build",
     "start": "node apps/api/dist/index.js",

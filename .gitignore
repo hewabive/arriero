@@ -8,6 +8,8 @@ dist/
 
 # Local runtime state
 data/
+.arriero-recovery-*/
+/.arriero-launcher.json
 runtime/
 *.db
 *.db-shm

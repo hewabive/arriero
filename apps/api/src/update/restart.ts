@@ -6,6 +6,7 @@ import {
   runningBuildCommit,
 } from "./build-info.js";
 import { scheduleProcessRestart } from "./runner.js";
+import { managedLaunch } from "./managed.js";
 import { getAppVersion } from "./version.js";
 
 const appStartedAt = new Date().toISOString();
@@ -17,6 +18,13 @@ export function withRuntimeInfo(version: AppVersion): AppVersion {
   const runningCommit = runningBuildCommit();
   return {
     ...version,
+    ...(managedLaunch
+      ? {
+          canUpdate: false,
+          updateBlockedReason:
+            "This installation uses the release launcher. Prepare and activate updates through the launcher.",
+        }
+      : {}),
     startedAt: appStartedAt,
     builtCommit,
     runningCommit,
