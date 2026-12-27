@@ -1,5 +1,7 @@
 import {
   matchingHelpPins,
+  helpRepositoryKey,
+  helpRepositories,
   proposeHelpEdition,
   type HelpInstallation,
   type HelpSettings,
@@ -15,12 +17,26 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
+import { useState } from "react";
 import { Download, Pin, PinOff, RotateCcw, Search } from "lucide-react";
 
 import { argumentHelpHref } from "../utils/argument-links";
 import { formatLocalDateTime } from "../utils/time";
-import { editionLabel, helpReasons } from "./help-labels";
+import {
+  editionLabel,
+  helpReasons,
+  repositoryLabel,
+  seriesLabel,
+} from "./help-labels";
 import type { HelpController } from "./use-help-component";
+
+function pinSource(ctl: HelpController, id: string | null | undefined) {
+  if (!ctl.source.settings.repositories) return;
+  const repository = ctl.copies.find((copy) => copy.id === id)?.repository;
+  return repository
+    ? helpRepositoryKey(repository)
+    : ctl.source.settings.pins.find((pin) => pin.edition === id)?.source;
+}
 
 function pinFor(
   row: HelpInstallation,
@@ -53,18 +69,38 @@ function InstallationActions({
   const { source, busy, change, setPreview } = ctl;
   const { settings } = source;
   const target = status?.context.target;
+  const [choice, setChoice] = useState<string | null>(null);
+  const repositories = helpRepositories(settings).filter(
+    (item) => item.enabled !== false,
+  );
+  const selected =
+    repositories.find(
+      (r) => r.origin === (choice ?? status?.check?.repository?.origin),
+    ) ?? repositories.find((r) => r.origin === settings.origin);
   if (!target || !identity || !expected) return null;
   const { context, previous, check, downloaded, review } = status;
   const release = check?.release;
-  const pins = matchingHelpPins(settings, identity);
+  const scope = pinSource(ctl, context.edition);
+  const pins = matchingHelpPins(settings, identity, scope);
+  const previousPins = matchingHelpPins(
+    settings,
+    identity,
+    pinSource(ctl, previous),
+  );
+  const showCheck =
+    !check?.repository ||
+    !selected ||
+    check.repository.origin === selected.origin;
   const pin = pinFor(row, ctl);
   const offlineChoices =
     enabled && !settings.origin
-      ? ctl.copies.flatMap(({ id, manifest }, index, copies) => {
+      ? ctl.copies.flatMap(({ id, manifest, repository }, index, copies) => {
           if (
             !manifest ||
             id === context.edition ||
-            pins.some((pin) => pin.edition !== id) ||
+            matchingHelpPins(settings, identity, pinSource(ctl, id)).some(
+              (pin) => pin.edition !== id,
+            ) ||
             copies.findIndex((copy) => copy.id === id) !== index ||
             !proposeHelpEdition(
               identity,
@@ -77,7 +113,8 @@ function InstallationActions({
           return [
             {
               value: id,
-              label: editionLabel(manifest) + " · " + id.slice(0, 8),
+              label:
+                editionLabel(manifest, repository) + " · " + id.slice(0, 8),
             },
           ];
         })
@@ -85,11 +122,14 @@ function InstallationActions({
   const affected = ctl.installations
     .filter((item) => item.kind === row.kind && item.path === row.path)
     .map((item) => item.name);
-  const previousManifest = ctl.copies.find(
-    (copy) => copy.id === previous,
-  )?.manifest;
+  const previousCopy = ctl.copies.find((copy) => copy.id === previous);
+  const previousManifest = previousCopy?.manifest;
   function togglePin() {
-    const matches = pins.length ? pins : pin ? [pin] : [];
+    const matches = pins.length
+      ? pins
+      : pin
+        ? [{ ...pin, ...(scope ? { source: scope } : {}) }]
+        : [];
     const next = {
       ...settings,
       pins: pins.length
@@ -101,13 +141,16 @@ function InstallationActions({
       button: pins.length ? "Unpin" : "Pin edition",
       description: pins.length
         ? "Future checks can propose newer revisions. Current selections will stay in place."
-        : "Checks, activation and rollback will be limited to this edition for all installations of this target. Existing selections will stay in place.",
+        : "Checks, activation and rollback will be limited to this edition within this collection for all installations of this target. Existing selections will stay in place.",
       affected: ctl.installations
         .filter(
           (item) =>
             item.identity &&
-            matchingHelpPins({ ...settings, pins: matches }, item.identity)
-              .length,
+            matchingHelpPins(
+              { ...settings, pins: matches },
+              item.identity,
+              scope,
+            ).length,
         )
         .map((item) => item.name),
       change: { kind: "settings", source, settings: next },
@@ -115,7 +158,7 @@ function InstallationActions({
   }
   return (
     <>
-      {enabled && check && (
+      {enabled && check && showCheck && (
         <Paper p="sm" bg="var(--mantine-color-default-hover)" radius="sm">
           <Group justify="space-between" gap="sm">
             <Box>
@@ -123,7 +166,7 @@ function InstallationActions({
                 {release
                   ? release.id === context.edition
                     ? "Already active"
-                    : editionLabel(release.manifest)
+                    : editionLabel(release.manifest, check.repository)
                   : helpReasons[check.reason]}
               </Text>
               {release && (
@@ -147,7 +190,7 @@ function InstallationActions({
                     setPreview({
                       title: "Activate this edition?",
                       button: "Activate",
-                      description: `${editionLabel(release.manifest)} will become active for ${row.path}. ${context.edition ? "The current edition will be kept for rollback." : ""} The engine will keep running.`,
+                      description: `${editionLabel(release.manifest, check.repository)} will become active for ${row.path}. ${context.edition ? "The current edition will be kept for rollback." : ""} The engine will keep running.`,
                       affected,
                       change: {
                         kind: "job",
@@ -218,14 +261,37 @@ function InstallationActions({
             }}
           />
         )}
-        {enabled && settings.origin && (
+        {enabled && settings.origin && repositories.length > 1 && (
+          <Select
+            size="xs"
+            w={295}
+            maw="100%"
+            aria-label="Repository for this check"
+            allowDeselect={false}
+            disabled={busy}
+            value={selected?.origin ?? null}
+            onChange={setChoice}
+            data={repositories.map((r) => ({
+              value: r.origin,
+              label: repositoryLabel(r),
+            }))}
+          />
+        )}
+        {enabled && settings.origin && selected && (
           <Button
             variant="light"
             size="xs"
             leftSection={<Search size={14} />}
             disabled={busy}
             onClick={() =>
-              change({ kind: "job", operation: { action: "check", target } })
+              change({
+                kind: "job",
+                operation: {
+                  action: "check",
+                  target,
+                  source: helpRepositoryKey(selected),
+                },
+              })
             }
           >
             Check for updates
@@ -247,12 +313,12 @@ function InstallationActions({
             size="xs"
             variant="default"
             leftSection={<RotateCcw size={13} />}
-            disabled={busy || pins.some((p) => p.edition !== previous)}
+            disabled={busy || previousPins.some((p) => p.edition !== previous)}
             onClick={() =>
               setPreview({
                 title: "Restore previous help?",
                 button: "Roll back",
-                description: `Switch to ${previousManifest ? editionLabel(previousManifest) : previous.slice(0, 12)} from this node’s local files. The current edition will stay available.`,
+                description: `Switch to ${previousManifest ? editionLabel(previousManifest, previousCopy?.repository) : previous.slice(0, 12)} from this node’s local files. The current edition will stay available.`,
                 affected,
                 change: {
                   kind: "selection",
@@ -305,7 +371,12 @@ export function HelpInstallationRow({
   const { identity, status, lastCheckedAt } = row;
   const context = status?.context;
   const pinned =
-    identity && matchingHelpPins(ctl.source.settings, identity).length > 0;
+    identity &&
+    matchingHelpPins(
+      ctl.source.settings,
+      identity,
+      pinSource(ctl, context?.edition),
+    ).length > 0;
   return (
     <Stack component="article" aria-label={row.name} gap="xs">
       <Group justify="space-between" align="flex-start" gap="xs">
@@ -355,6 +426,7 @@ export function HelpInstallationRow({
         >
           Open {context.provider} help · {context.version ?? "snapshot"} · r
           {context.revision}
+          {context.series ? " · " + seriesLabel(context.series) : ""}
         </Anchor>
       )}
       <InstallationActions row={row} ctl={ctl} />

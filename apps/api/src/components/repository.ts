@@ -48,8 +48,9 @@ export function saveHelpSettings(
 export function helpPin(
   settings: HelpSettings,
   identity: EngineInstallationIdentity,
+  source?: string,
 ) {
-  const matches = matchingHelpPins(settings, identity);
+  const matches = matchingHelpPins(settings, identity, source);
   if (new Set(matches.map((pin) => pin.edition)).size > 1)
     throw new Error("Conflicting version and commit pins");
   return matches[0]?.edition ?? null;

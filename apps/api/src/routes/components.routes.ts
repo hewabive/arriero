@@ -1,5 +1,6 @@
 import {
   HelpComponentSchema,
+  HelpInspectSchema,
   HelpEditionIdSchema,
   HelpOperationSchema,
   HelpSettingsSchema,
@@ -8,6 +9,8 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 
+import { ConfigBusyError } from "../config-git/busy.js";
+import { redactGitOutput } from "../git/process.js";
 import { HelpDelivery } from "../components/help.js";
 import {
   cancelHelpJob,
@@ -32,6 +35,33 @@ export function registerComponentRoutes(
       }),
     }),
   );
+  app.post("/api/components/help/:component/inspect", async (c) => {
+    const component = HelpComponentSchema.safeParse(c.req.param("component"));
+    if (!component.success)
+      return c.json({ error: "Unknown help component" }, 400);
+    const { origin } = await parseJsonBody(c, HelpInspectSchema);
+    try {
+      return c.json({
+        data: await delivery.inspectRepository(
+          component.data,
+          origin,
+          c.req.raw.signal,
+        ),
+      });
+    } catch (error) {
+      if (error instanceof ConfigBusyError) throw error;
+      return c.json(
+        {
+          error: redactGitOutput(
+            error instanceof Error
+              ? error.message
+              : "Cannot inspect repository",
+          ).slice(0, 1024),
+        },
+        400,
+      );
+    }
+  });
   app.put("/api/components/help/:component", async (c) => {
     const component = HelpComponentSchema.safeParse(c.req.param("component"));
     if (!component.success)

@@ -1,5 +1,6 @@
 import type {
   HelpComponent,
+  HelpRepositorySpec,
   HelpCopy,
   HelpInstallation,
   HelpJob,
@@ -13,6 +14,16 @@ import type {
 import { request } from "./http.js";
 
 const base = "/api/components/help";
+
+export function inspectHelpRepository(
+  component: HelpComponent,
+  origin: string,
+) {
+  return request<{ data: HelpRepositorySpec }>(
+    base + "/" + component + "/inspect",
+    { method: "POST", body: JSON.stringify({ origin }) },
+  );
+}
 
 export function listHelpSources() {
   return request<{ data: HelpSource[] }>(base);

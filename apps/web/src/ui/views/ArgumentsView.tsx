@@ -141,7 +141,7 @@ function EditionPicker({
     if (!copy.manifest) continue;
     choices.set(
       copy.id,
-      `${copy.provider === "local" ? "Local" : "Bundled"} · ${editionLabel(copy.manifest)} · ${copy.id.slice(0, 7)}`,
+      `${copy.provider === "local" ? "Local" : "Bundled"} · ${editionLabel(copy.manifest, copy.repository)} · ${copy.id.slice(0, 7)}`,
     );
   }
   if (edition && !choices.has(edition))
@@ -151,7 +151,7 @@ function EditionPicker({
       {(choices.size > 0 || target) && (
         <TouchSelect
           aria-label="Help edition"
-          w={290}
+          w={430}
           maw="100%"
           data={[
             { value: "default", label: "Standalone reference" },
@@ -163,7 +163,7 @@ function EditionPicker({
             if (!value) return;
             const standalone = value === "default";
             window.location.hash = argumentHelpHref(
-              arg,
+              fm.selectedOption?.primaryName ?? arg,
               {
                 component,
                 edition: standalone ? null : value,

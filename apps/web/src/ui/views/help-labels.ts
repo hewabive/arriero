@@ -1,4 +1,10 @@
-import type { HelpComponent, HelpContext, HelpManifest } from "@arriero/core";
+import type {
+  HelpComponent,
+  HelpContext,
+  HelpManifest,
+  HelpRepositorySpec,
+  HelpSeries,
+} from "@arriero/core";
 export const helpNames: Record<HelpComponent, string> = {
   "llama.cpp": "llama.cpp",
   vllm: "vLLM",
@@ -17,7 +23,18 @@ export const helpReasons: Record<HelpContext["reason"], string> = {
   manual: "Reference only",
   invalid: "Invalid edition",
 };
-export function editionLabel(manifest: HelpManifest) {
+export function seriesLabel(series: HelpSeries) {
+  return [series.locale, series.publisher, series.title].join(" · ");
+}
+export function repositoryLabel(repository: HelpRepositorySpec) {
+  return repository.series
+    ? seriesLabel(repository.series)
+    : "Legacy · " + repository.origin;
+}
+export function editionLabel(
+  manifest: HelpManifest,
+  repository?: HelpRepositorySpec,
+) {
   const { target } = manifest;
   const version = target.version ?? target.commit?.slice(0, 10);
   return [
@@ -25,6 +42,7 @@ export function editionLabel(manifest: HelpManifest) {
     version,
     target.kernelVersion ? `kernel ${target.kernelVersion}` : null,
     `r${manifest.revision}`,
+    repository ? repositoryLabel(repository) : null,
   ]
     .filter(Boolean)
     .join(" · ");

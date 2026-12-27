@@ -7,6 +7,7 @@ import {
 } from "./engine-installation.js";
 
 export const HELP_READER = 1;
+export const HELP_PROTOCOL = 1;
 export const HelpComponentSchema = z.enum(["llama.cpp", "vllm", "sglang"]);
 export type HelpComponent = z.infer<typeof HelpComponentSchema>;
 export const HelpEditionIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -77,7 +78,39 @@ export const HelpTargetSchema = z.strictObject({
   fingerprint: HelpEditionIdSchema,
 });
 export type HelpTarget = z.infer<typeof HelpTargetSchema>;
+const seriesId = z
+  .string()
+  .max(160)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9._-]*)*$/);
+const displayText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((value) => !/\p{C}/u.test(value));
+export const HelpSeriesSchema = z.strictObject({
+  schema: z.literal(1),
+  protocol: z.literal(HELP_PROTOCOL),
+  id: seriesId,
+  component: HelpComponentSchema,
+  locale: z
+    .string()
+    .max(63)
+    .refine((value) => {
+      try {
+        return Intl.getCanonicalLocales(value).length === 1;
+      } catch (error) {
+        if (error instanceof RangeError) return false;
+        throw error;
+      }
+    }, "Invalid help language tag"),
+  publisher: displayText,
+  title: displayText,
+});
+export type HelpSeries = z.infer<typeof HelpSeriesSchema>;
+
 export const HelpContextSchema = z.object({
+  series: HelpSeriesSchema.optional(),
   component: HelpComponentSchema,
   target: HelpTargetSchema.nullable(),
   edition: HelpEditionIdSchema.nullable(),
@@ -230,7 +263,9 @@ export const HelpSelectionChangeSchema = z.discriminatedUnion("action", [
 ]);
 export type HelpSelectionChange = z.infer<typeof HelpSelectionChangeSchema>;
 
+const sourceKey = z.string().min(1).max(2048);
 const pinBase = {
+  source: sourceKey.optional(),
   distribution: HelpManifestSchema.shape.distribution,
   edition: HelpEditionIdSchema,
 };
@@ -256,18 +291,46 @@ const origin = z
     );
   }, "Expected a credential-free HTTPS, SSH or local file repository URL");
 
+export const HelpInspectSchema = z.strictObject({ origin });
+export const HelpRepositorySchema = z.strictObject({
+  origin,
+  series: HelpSeriesSchema.nullable(),
+});
+export type HelpRepositorySpec = z.infer<typeof HelpRepositorySchema>;
+export function helpRepositoryKey(repository: HelpRepositorySpec) {
+  return repository.series?.id ?? repository.origin;
+}
+
 export const HelpSettingsSchema = z
   .strictObject({
     origin: origin.nullable(),
+    repositories: z
+      .array(HelpRepositorySchema.extend({ enabled: z.boolean().optional() }))
+      .max(32)
+      .optional(),
     enabled: z.boolean(),
     policy: z.enum(["exact", "compatible"]),
     pins: z.array(helpPin).max(1024),
   })
   .refine(
+    ({ repositories, origin }) =>
+      !repositories ||
+      (new Set(repositories.map(helpRepositoryKey)).size ===
+        repositories.length &&
+        new Set(repositories.map((r) => r.origin)).size ===
+          repositories.length &&
+        (origin === null ||
+          repositories.some(
+            (r) => r.origin === origin && r.enabled !== false,
+          ))),
+    "Each repository must be unique and the default must be configured and enabled",
+  )
+  .refine(
     ({ pins }) =>
       new Set(
         pins.map((pin) =>
           JSON.stringify([
+            pin.source ?? null,
             pin.distribution,
             "version" in pin ? pin.version : null,
             "commit" in pin ? pin.commit : null,
@@ -283,6 +346,16 @@ export const HelpSourcesSchema = z
     (sources) =>
       HelpComponentSchema.options.every(
         (component) =>
+          sources[component]?.repositories?.every(
+            (r) => !r.series || r.series.component === component,
+          ) ?? true,
+      ),
+    "Repository must belong to its component",
+  )
+  .refine(
+    (sources) =>
+      HelpComponentSchema.options.every(
+        (component) =>
           sources[component]?.pins.every(
             (pin) =>
               (pin.distribution === "sglang-kt"
@@ -294,18 +367,32 @@ export const HelpSourcesSchema = z
   );
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
 
+export function helpRepositories(
+  settings: HelpSettings,
+): NonNullable<HelpSettings["repositories"]> {
+  return (
+    settings.repositories ??
+    (settings.origin ? [{ origin: settings.origin, series: null }] : [])
+  );
+}
+
 export const HelpReviewSchema = z.strictObject({
   schema: z.literal(1),
   target: HelpTargetSchema,
   checkedAt: z.iso.datetime(),
   indexCommit: commit,
+  repository: HelpRepositorySchema.optional(),
   expected: HelpEditionIdSchema,
   reason: HelpContextSchema.shape.reason,
   release: HelpReleaseIndexSchema.shape.releases.element.nullable(),
 });
 export type HelpReview = z.infer<typeof HelpReviewSchema>;
 export const HelpOperationSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("check"), target: HelpTargetSchema }),
+  z.strictObject({
+    action: z.literal("check"),
+    target: HelpTargetSchema,
+    source: sourceKey.optional(),
+  }),
   z.strictObject({
     action: z.enum(["download", "activate"]),
     target: HelpTargetSchema,
@@ -357,6 +444,7 @@ export const HelpInstallationSchema = z.object({
 export type HelpInstallation = z.infer<typeof HelpInstallationSchema>;
 
 export const HelpCopySchema = z.object({
+  repository: HelpRepositorySchema.optional(),
   id: HelpEditionIdSchema,
   manifest: HelpManifestSchema.nullable(),
   provider: z.enum(["bundled", "local"]),
@@ -369,9 +457,11 @@ export type HelpCopy = z.infer<typeof HelpCopySchema>;
 export function matchingHelpPins(
   settings: HelpSettings,
   identity: EngineInstallationIdentity,
+  source?: string,
 ) {
   return settings.pins.filter(
     (pin) =>
+      (!settings.repositories || pin.source === source) &&
       pin.distribution === identity.distribution &&
       ("version" in pin
         ? pin.version === identity.version

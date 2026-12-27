@@ -1,5 +1,10 @@
 import {
   HelpComponentSchema,
+  HELP_PROTOCOL,
+  HelpSeriesSchema,
+  helpRepositories,
+  helpRepositoryKey,
+  type HelpRepositorySpec,
   HelpEditionIdSchema,
   helpComponent,
   pathCatalogBinaryEngineKind,
@@ -32,6 +37,10 @@ import {
   localEdition,
 } from "../engine-help/editions.js";
 import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
+import {
+  recordEditionOrigin,
+  editionOrigin,
+} from "../engine-help/provenance.js";
 import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
@@ -87,6 +96,18 @@ function validateIndex(raw: unknown, component: HelpComponent) {
   return index;
 }
 
+function validateSeries(raw: unknown, component: HelpComponent) {
+  if (raw === null) return null;
+  const parsed = HelpSeriesSchema.safeParse(raw);
+  if (!parsed.success)
+    throw new Error(
+      `Invalid series.json or unsupported help protocol. This reader supports protocol ${HELP_PROTOCOL}.`,
+    );
+  if (parsed.data.component !== component)
+    throw new Error("This help repository belongs to another engine");
+  return parsed.data;
+}
+
 async function readIndex(
   git: GitDataSource,
   root: string,
@@ -106,9 +127,14 @@ async function readIndex(
       typeof cached === "object" &&
       "commit" in cached &&
       cached.commit === indexCommit &&
-      "index" in cached
+      "index" in cached &&
+      "series" in cached
     ) {
-      return { indexCommit, index: validateIndex(cached.index, component) };
+      return {
+        indexCommit,
+        index: validateIndex(cached.index, component),
+        series: validateSeries(cached.series, component),
+      };
     }
   } catch (err) {
     logger.warn(
@@ -118,9 +144,14 @@ async function readIndex(
   }
   if ((await git.fetch(ref)) !== indexCommit)
     throw new Error("Release index changed during the check");
-  const index = validateIndex(await git.readIndex(indexCommit), component);
-  atomicWriteFile(path, JSON.stringify({ commit: indexCommit, index }) + "\n");
-  return { indexCommit, index };
+  const raw = await git.readIndex(indexCommit);
+  const series = validateSeries(raw.series, component);
+  const index = validateIndex(raw.index, component);
+  atomicWriteFile(
+    path,
+    JSON.stringify({ commit: indexCommit, index, series }) + "\n",
+  );
+  return { indexCommit, index, series };
 }
 
 function sourceRoot(runtime: string, component: HelpComponent) {
@@ -129,26 +160,50 @@ function sourceRoot(runtime: string, component: HelpComponent) {
   return root;
 }
 
-function ready(snapshot: Snapshot) {
-  const { settings, state } = snapshot;
-  if (!settings.enabled || !state.enabled) throw new Error("Help is disabled");
+function configured(snapshot: Snapshot, key?: string) {
+  const { settings } = snapshot;
   if (!settings.origin)
     throw new Error("No Git origin configured for this component");
-  return settings.origin;
+  const repository = helpRepositories(settings).find((item) =>
+    key ? helpRepositoryKey(item) === key : item.origin === settings.origin,
+  );
+  if (!repository || repository.enabled === false)
+    throw new Error("No configured help repository for this check");
+  return repository;
+}
+
+function assertReviewed(
+  settings: Snapshot["settings"],
+  configured: HelpRepositorySpec,
+  actual: HelpRepositorySpec,
+) {
+  if (
+    configured.origin !== actual.origin ||
+    (settings.repositories &&
+      canonicalJsonDigest(configured.series) !==
+        canonicalJsonDigest(actual.series))
+  )
+    throw new Error("Repository descriptor changed. Review this source again.");
 }
 
 function bindRelease(root: string, origin: string, review: HelpReview) {
   const release = review.release;
   if (!release) return;
   const dir = ensureDirectory(join(root, "bindings"));
-  const file = join(
-    dir,
-    canonicalJsonDigest({ origin, id: release.id }) + ".json",
-  );
-  const previous = readJson(file);
-  if (previous !== null && previous !== release.packageCommit)
-    throw new Error("A previously checked tag moved");
-  if (previous === null)
+  const series = review.repository?.series;
+  const keys = [
+    { origin, id: release.id },
+    ...(series ? [{ series: series.id, id: release.id }] : []),
+  ];
+  const missing: string[] = [];
+  for (const key of keys) {
+    const file = join(dir, canonicalJsonDigest(key) + ".json");
+    const previous = readJson(file);
+    if (previous === null) missing.push(file);
+    else if (previous !== release.packageCommit)
+      throw new Error("A previously checked tag moved");
+  }
+  for (const file of missing)
     atomicWriteFile(file, JSON.stringify(release.packageCommit) + "\n");
 }
 
@@ -173,6 +228,22 @@ function status(
 
 export class HelpDelivery {
   constructor(private readonly help = new HelpRepository()) {}
+
+  inspectRepository(
+    component: HelpComponent,
+    origin: string,
+    signal: AbortSignal,
+  ) {
+    return withComponentLock(component, async () => {
+      if (!helpSettings(component).enabled)
+        throw new ConfigBusyError("Help is disabled");
+      const root = ensureDirectory(sourceRoot(this.help.runtime, component));
+      return withGitStage(root, origin, signal, async (git) => {
+        const { series } = await readIndex(git, root, origin, component);
+        return { origin, series };
+      });
+    });
+  }
 
   copies(component: HelpComponent) {
     return this.help.copies(component);
@@ -255,7 +326,11 @@ export class HelpDelivery {
         throw new StaleHelpError();
       const stage = mkdtempSync(join(root, stagingPrefix));
       try {
+        const provenance = join(root, "provenance");
+        const hasProvenance = checkedDirectory(provenance);
         renameSync(directory, join(stage, id));
+        if (hasProvenance)
+          rmSync(join(provenance, id + ".json"), { force: true });
       } finally {
         await rm(stage, { recursive: true, force: true }).catch((err) =>
           logger.warn({ err, stage }, "Edition cleanup deferred to restart"),
@@ -291,20 +366,25 @@ export class HelpDelivery {
     signal.throwIfAborted();
     const snapshot = await this.help.inspect(target);
     const { identity, settings, expected, component } = snapshot;
-    const origin = ready(snapshot);
+    if (!settings.enabled || !snapshot.state.enabled)
+      throw new Error("Help is disabled");
     const root = ensureDirectory(sourceRoot(this.help.runtime, component));
-    const pin = helpPin(settings, identity);
     signal.throwIfAborted();
 
     if (operation.action === "check") {
+      const selected = configured(snapshot, operation.source);
+      const { origin } = selected;
       return withGitStage(root, origin, signal, async (git) => {
         log("Fetching the release index");
-        const { indexCommit, index } = await readIndex(
+        const { indexCommit, index, series } = await readIndex(
           git,
           root,
           origin,
           component,
         );
+        const repository = { origin, series };
+        assertReviewed(settings, selected, repository);
+        const pin = helpPin(settings, identity, helpRepositoryKey(repository));
         const { edition: release, reason } = proposeHelpEdition(
           identity,
           index.releases,
@@ -323,6 +403,7 @@ export class HelpDelivery {
           target,
           expected,
           indexCommit,
+          repository,
           checkedAt: new Date().toISOString(),
           release,
           reason,
@@ -340,9 +421,21 @@ export class HelpDelivery {
     const release = review?.release;
     if (
       !review ||
-      !release ||
       review.expected !== expected ||
-      canonicalJsonDigest(review) !== operation.review ||
+      canonicalJsonDigest(review) !== operation.review
+    )
+      throw new StaleHelpError();
+    const repository = review.repository ?? configured(snapshot);
+    const key = helpRepositoryKey(repository);
+    const selected = configured(
+      snapshot,
+      settings.repositories ? key : undefined,
+    );
+    assertReviewed(settings, selected, repository);
+    const { origin } = repository;
+    const pin = helpPin(settings, identity, key);
+    if (
+      !release ||
       release.id !== operation.edition ||
       canonicalJsonDigest(release.manifest) !== release.id ||
       !proposeHelpEdition(identity, [release], pin, settings.policy).edition
@@ -350,11 +443,15 @@ export class HelpDelivery {
       throw new StaleHelpError();
     const { id, packageCommit } = release;
     bindRelease(root, origin, review);
+    const recorded = editionOrigin(root, id);
+    if (recorded?.series && helpRepositoryKey(recorded) !== key)
+      throw new Error("Edition already belongs to another collection");
     if (operation.action === "activate") {
       log("Verifying the local edition and installation");
       const before = status(root, snapshot, review);
       if (!before.downloaded)
         throw new Error("Download the reviewed edition first");
+      recordEditionOrigin(root, review);
       const context = await this.help.activate(target, id, expected, signal);
       log("Selection saved");
       const previous = snapshot.state.active ?? snapshot.context.edition;
@@ -387,6 +484,7 @@ export class HelpDelivery {
           throw new Error("Destination changed during download");
         renameSync(staged, destination);
       } else await this.recheck(target, snapshot, signal);
+      recordEditionOrigin(root, review);
       log("Edition available locally");
       return {
         context: snapshot.context,

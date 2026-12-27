@@ -1,6 +1,7 @@
 import {
   HelpEditionIdSchema,
   helpComponent,
+  helpRepositoryKey,
   pathCatalogBinaryEngineKind,
   proposeHelpEdition,
   type ArgumentCatalog,
@@ -19,6 +20,7 @@ import { z } from "zod";
 
 import { helpSettings, helpPin } from "../components/repository.js";
 import { withComponentLock } from "../components/lock.js";
+import { editionOrigin } from "./provenance.js";
 import { newId } from "../utils/id.js";
 import { llamaReferenceOptions } from "../arguments/catalog.js";
 import { config } from "../config.js";
@@ -66,6 +68,7 @@ function selection(
       target,
       reason,
       edition: content?.id ?? null,
+      ...(content?.series ? { series: content.series } : {}),
       provider: content?.provider ?? null,
       revision: content?.manifest.revision ?? null,
       version: content?.manifest.target.version ?? null,
@@ -115,9 +118,6 @@ function attach(options: ArgumentOption[], content: EditionContent) {
         updatedAt,
         primaryName: article.primaryName,
       },
-      ...(summary
-        ? { helpRu: summary, helpRuSource: "registry" as const }
-        : {}),
     };
   });
 }
@@ -200,7 +200,9 @@ export class HelpRepository {
       for (const id of readdirSync(editions).sort()) {
         if (!HelpEditionIdSchema.safeParse(id).success) continue;
         let manifest = null;
+        let repository;
         try {
+          repository = editionOrigin(root, id);
           manifest = localEdition(component, root, id)?.manifest ?? null;
         } catch (err) {
           logger.warn(
@@ -210,7 +212,13 @@ export class HelpRepository {
         }
         const protectedBy = [...(ids.get(id) ?? [])];
         if (invalid) protectedBy.push("invalid-selection");
-        copies.push({ id, manifest, provider: "local", protectedBy });
+        copies.push({
+          id,
+          manifest,
+          provider: "local",
+          protectedBy,
+          ...(repository ? { repository } : {}),
+        });
       }
     }
     return copies;
@@ -242,7 +250,10 @@ export class HelpRepository {
   private edition(component: HelpComponent, id: string | null) {
     if (id && checkedDirectory(this.runtime)) {
       const local = localEdition(component, join(this.runtime, component), id);
-      if (local) return local;
+      if (local) {
+        const series = editionOrigin(join(this.runtime, component), id)?.series;
+        return series ? { ...local, series } : local;
+      }
     }
     const bundled = bundledEdition(component, this.contentRoot);
     return !id || bundled?.id === id ? bundled : null;
@@ -421,7 +432,14 @@ export class HelpRepository {
       if (!id) throw new Error("No previous help edition");
       if (!settings.enabled || !current.enabled)
         throw new Error("Help is disabled");
-      const pin = helpPin(settings, identity);
+      const repository = editionOrigin(join(this.runtime, component), id);
+      const pin = helpPin(
+        settings,
+        identity,
+        repository
+          ? helpRepositoryKey(repository)
+          : settings.pins.find((pin) => pin.edition === id)?.source,
+      );
       if (pin && pin !== id)
         throw new Error("Selection conflicts with the help pin");
       const candidate = this.pinned(component, id);

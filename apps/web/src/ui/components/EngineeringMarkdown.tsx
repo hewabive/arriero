@@ -41,6 +41,7 @@ export function displayEngineeringMarkdown(input: {
   markdown: string;
   primaryName: string;
   title?: string | null;
+  locale?: string | undefined;
 }) {
   const titleHeadings = new Set(
     [input.primaryName, input.title]
@@ -66,7 +67,11 @@ export function displayEngineeringMarkdown(input: {
         if (level === 1 && titleHeadings.has(normalized)) {
           continue;
         }
-        if (level <= 2 && hiddenEngineeringDocSections.has(normalized)) {
+        if (
+          (!input.locale || /^ru(?:-|$)/i.test(input.locale)) &&
+          level <= 2 &&
+          hiddenEngineeringDocSections.has(normalized)
+        ) {
           skipLevel = level;
           continue;
         }

@@ -16,14 +16,18 @@ Choose the node in the header and open **Engines → Components** (`#/components
 llama.cpp, vLLM or SGLang. The SGLang source also serves KTransformers. The page lists launchers
 from that node's path catalog, including inaccessible paths. Register a missing launcher there.
 
-1. Set a trusted Git origin and match policy. Checks are manual. Refreshing the inventory reads
-   local state without contacting Git.
-2. Choose **Check for updates** on an installation. Review the proposed version, revision,
-   match reason and commit. **Download** prepares a local copy. **Activate** shows the affected
+1. Choose **Add repository** or **Manage repositories**. Enter a trusted Git URL or fill in
+   the suggested Russian repository. Choose **Inspect repository**, review the publisher,
+   language, collection ID and protocol, then **Add repository**. Select a default for
+   update checks and a match policy. Choose **Save sources**. No default repository is
+   contacted automatically. Refreshing the inventory reads only local state.
+2. Choose a repository on an installation and select **Check for updates**. This choice
+   applies to the check. Review the proposed version, revision, source, match reason and commit. **Download** prepares a local copy. **Activate** shows the affected
    installations before saving the selection. Neither step restarts the engine.
 3. Use **Pin edition** to keep a target on the current edition. A pin applies to every installation
-   with that distribution and version or commit. Remove a pin before rolling back to a different
-   ID. **Roll back** swaps the current and previous choices after local validation.
+   with that distribution and version or commit in the same collection. Two translations can
+   be pinned independently. **Roll back** restores the previous selection after checking the
+   destination collection's pin. Unpin before restoring a conflicting revision in that collection.
 4. Use **Disable here** for a single installation or the source switch for the entire engine family.
    Both keep downloaded files and selections. Clearing the origin leaves a local-only source.
    Compatible available editions can then be selected directly without a Git check.
@@ -33,7 +37,7 @@ from that node's path catalog, including inaccessible paths. Register a missing 
 
 **Open help** in an instance form follows the selected launcher. The edition picker in
 **Arguments** browses local and bundled editions without changing an installation. Switching
-editions from an installation link keeps the target for compatibility feedback. **Standalone
+editions keeps the current argument in the link. An installation link also keeps the target for compatibility feedback. **Standalone
 reference** drops that target. The **Sources** page compares bundled authoring inputs with the
 upstream checkout independently of installed editions.
 
@@ -76,6 +80,54 @@ The llama.cpp reference takes its flags, defaults and allowed values from the ed
 table. The registry supplies canonical names, controls and preset keys. The runtime argument cache
 retains only engine metadata. Help is attached after reading that cache.
 
+## Repository protocol
+
+One collection has one engine family, publisher and language. Different publishers can
+cover the same language. A mirror serves the same collection at another URL. To move a
+source, inspect the mirror and accept the replacement for the same ID. Existing pins
+and tag bindings follow that ID. A repository that changes its description requires
+a new review. Removing it from the list retains downloaded copies and their provenance.
+Turn off **Updates** for a repository to keep its URL, articles and pins while pausing checks.
+Pausing the default clears it. Choose another enabled repository to continue checking for updates
+or keep **Local editions only** to stop checks for the whole engine family.
+
+The initial public Russian collections are [llama.cpp](https://github.com/hewabive/llama-cpp-help-ru),
+[vLLM](https://github.com/hewabive/vllm-help-ru) and [SGLang](https://github.com/hewabive/sglang-help-ru).
+Other publishers can use any trusted Git host. The installer reads `series.json` and `index.json`
+from the same commit on `refs/heads/main`. An example descriptor follows.
+
+```json
+{
+  "schema": 1,
+  "protocol": 1,
+  "id": "hewabive/vllm-help-ru",
+  "component": "vllm",
+  "locale": "ru",
+  "publisher": "hewabive",
+  "title": "vLLM · Инженерная справка"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `series.protocol` | Major version of the repository layout and discovery rules. The current client supports 1. |
+| `schema` | Version of the individual document, independently checked for descriptor, index and package. |
+| `manifest.reader` | Required package reader. Unsupported editions are excluded from proposals. |
+| `manifest.target` | Engine version and/or source commit, with kernel constraints where relevant. |
+| `manifest.revision` | Editorial revision within one collection and target. |
+
+A descriptor is a regular UTF-8 JSON file of at most 16 KiB. Its stable ID is independent
+of the location. `locale` is a language tag such as `ru`, `en` or `pt-BR`. A missing descriptor
+denotes a legacy source with unknown language and URL-scoped identity. An invalid descriptor,
+wrong engine or unknown protocol stops the check and leaves the active edition intact.
+The origin must be trusted independently of any publisher name the descriptor claims.
+
+Edition IDs remain content-based. The descriptor is outside the package and changing the
+transport preserves existing tags, IDs and links. New translations should start with their
+own collection ID, empty index and independent release tags. The reader never compares
+revisions between collections. Help text comes from the selected article's `doc.summary`.
+The original engine help remains separate. Article navigation stays within one edition.
+
 ## Git publication
 
 Each component has its own optional [source settings](CONFIG_FILES.md#engine-helpjson).
@@ -86,7 +138,7 @@ contains the edition ID, the full manifest and the 40-character package commit. 
 a new editorial revision, ID and tag. Keep old tags available for older installations.
 
 Configure a trusted origin. The node compares the advertised tag with the index, remembers the
-first observed mapping for that origin and edition, then verifies the fetched commit again.
+first observed mapping for that collection and edition, then verifies the fetched commit again.
 This detects a moved tag after review. The operator establishes trust in the initial publication.
 The index cache is keyed by origin and reused only when the advertised branch commit matches.
 
@@ -121,6 +173,7 @@ git -C vllm.git show main:index.json
 ```
 
 The bare repository must contain the index on `main` and all referenced `help/<id>` tags.
+Protocol 1 exports also carry `series.json` on `main`. Check it with `git -C vllm.git show main:series.json`.
 Set the vLLM source in **Engines → Components** to its absolute local URL, for example
 `file:///srv/engine-help/vllm.git`. Record the previous source first. Check the installation,
 review the proposed target and revision, then download and activate. A different version of
@@ -139,6 +192,8 @@ settings. PUT `/:component` replaces one component's settings. A component accep
 at a time, including local selection changes. Competing writers receive HTTP 409.
 Pass the source's `revision` as a quoted `If-Match` header when saving. A stale edit returns 412.
 
+- POST `/:component/inspect` takes `{ "origin": "<trusted URL>" }` and returns the validated
+  origin and series descriptor or a null series for legacy repositories. It leaves settings unchanged.
 - GET `/:component/installations` lists identities, last check times, current proposals and
   per-installation status. The `expected` value guards local selection changes against stale previews.
 - GET `/:component/editions` lists local and bundled manifests and protection reasons. DELETE
@@ -148,7 +203,8 @@ Pass the source's `revision` as a quoted `If-Match` header when saving. A stale 
 
 1. Obtain `target` from the installed argument catalog. GET `/status` with its `kind`, `refId` and
    `fingerprint` as query parameters to read local state. This works offline.
-2. POST `/jobs` with `action` set to `check` and the target. Review `result.check.release` and
+2. POST `/jobs` with `action` set to `check` and the target. The optional `source` is a configured
+   collection ID or legacy URL. Omit it to use the default repository. Review `result.check.release` and
    the match reason. An unresolved proposal has a null release. A successful check leaves all
    installed editions and selections untouched.
 3. POST `/jobs` with `action` set to `download`, the same `target`, `edition` from the proposed

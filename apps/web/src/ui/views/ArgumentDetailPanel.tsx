@@ -45,7 +45,7 @@ function ArgumentBadges(props: { option: ArgumentOption }) {
         </Badge>
       )}
       <Badge color={sourceColor(props.option.helpRuSource)} variant="outline">
-        {props.option.helpRuSource}
+        {props.option.doc.summary ? "article" : props.option.helpRuSource}
       </Badge>
       {props.option.control.presetSupport !== "supported" && (
         <Badge
@@ -155,6 +155,7 @@ function InstanceDefaultsCard({ fm }: { fm: ArgumentsViewController }) {
 }
 
 function curatedShortHelp(option: ArgumentOption): string | null {
+  if (option.doc.summary) return option.doc.summary;
   const { help, helpRu } = option;
   if (!helpRu || helpRu === help) {
     return null;

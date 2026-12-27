@@ -140,6 +140,15 @@ full `commit`, and the desired `edition` ID. Pins constrain proposals, activatio
 Editing pins never switches an active installation automatically. The `sglang` source can cover
 both `sglang` and `sglang-kt`. Each node keeps its own downloads, checks and selections.
 
+The optional `repositories` list holds up to 32 reviewed `{ origin, series, enabled? }` entries per engine.
+Use the descriptor returned by [repository inspection](ENGINE_HELP_EDITIONS.md#repository-protocol)
+as `series`, or null for a legacy source. Collection IDs and URLs must each be unique. With a list,
+`origin` selects an enabled repository or null for local-only operation. A repository defaults to
+enabled. Set its `enabled` to false to pause its updates and keep local copies. Each repository pin uses
+`source` to identify the collection by ID (legacy sources use the URL). Removed sources can retain
+pins. The older single-origin format still works without rewriting the file on startup.
+Selecting a different source for one check leaves the configured default unchanged.
+
 ## `argument-defaults.json` — default args in the New-instance form
 
 `instance` is the llama-server list; `engines.<id>` (`vllm` / `sglang`) covers the Python engines.

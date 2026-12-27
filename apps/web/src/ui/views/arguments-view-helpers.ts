@@ -29,8 +29,7 @@ export function optionSearchText(option: ArgumentOption) {
     option.env.join(" "),
     option.allowedValues.join(" "),
     option.help,
-    option.helpRu,
-    option.doc.summary,
+    option.doc.summary || option.helpRu,
   ]
     .filter(Boolean)
     .join(" ")

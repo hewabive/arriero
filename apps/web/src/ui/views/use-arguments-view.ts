@@ -323,6 +323,7 @@ export function useArgumentsView(engineId?: string) {
     selectedDoc && selectedDoc.exists && selectedOption
       ? displayEngineeringMarkdown({
           markdown: selectedDoc.markdown,
+          locale: engineeringHelp?.series?.locale,
           primaryName: selectedOption.primaryName,
           title: selectedDoc.title,
         })

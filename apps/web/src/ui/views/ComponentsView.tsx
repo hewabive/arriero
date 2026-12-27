@@ -1,6 +1,6 @@
 import {
   HelpComponentSchema,
-  HelpSettingsSchema,
+  helpRepositories,
   matchingHelpPins,
   type HelpSource,
   type HelpSettings,
@@ -19,11 +19,9 @@ import {
   Modal,
   Paper,
   SegmentedControl,
-  Select,
   Stack,
   Switch,
   Text,
-  TextInput,
   Title,
   Tooltip,
 } from "@mantine/core";
@@ -35,7 +33,7 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 
 import { listHelpSources } from "../../api/client";
 import { useActiveNode } from "../NodeContext";
@@ -43,101 +41,16 @@ import { useHashSubpath } from "../routing";
 import { argumentHelpHref } from "../utils/argument-links";
 import { countLabel } from "../utils/plural";
 import { formatLocalDateTime } from "../utils/time";
+import { HelpSourceEditor } from "./HelpSourceEditor";
 import { HelpInstallationRow } from "./HelpInstallationRow";
-import { editionLabel, helpNames } from "./help-labels";
+import { editionLabel, helpNames, seriesLabel } from "./help-labels";
 import { useHelpComponent, type HelpController } from "./use-help-component";
-
-function SourceEditor({
-  ctl,
-  source,
-}: {
-  ctl: HelpController;
-  source: HelpSource;
-}) {
-  const [origin, setOrigin] = useState(source.settings.origin ?? "");
-  const [policy, setPolicy] = useState(source.settings.policy);
-  const settings = {
-    ...source.settings,
-    origin: origin.trim() || null,
-    policy,
-  };
-  const valid = HelpSettingsSchema.safeParse(settings);
-  return (
-    <Modal
-      opened
-      title={`${helpNames[source.component]} help source`}
-      onClose={() => ctl.setEditing(null)}
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (valid.success && !ctl.busy)
-            ctl.change({ kind: "settings", source, settings: valid.data });
-        }}
-      >
-        <Stack>
-          <TextInput
-            label="Git origin"
-            placeholder="https://host/engine-help.git"
-            description="Use a trusted HTTPS, SSH or file:/// URL. Leave blank for local help only."
-            value={origin}
-            onChange={(event) => setOrigin(event.currentTarget.value)}
-            error={valid.success ? null : valid.error.issues[0]?.message}
-          />
-          <Select
-            label="Match policy"
-            allowDeselect={false}
-            data={[
-              {
-                value: "compatible",
-                label: "Exact and explicitly compatible targets",
-              },
-              { value: "exact", label: "Exact targets only" },
-            ]}
-            value={policy}
-            onChange={(value) =>
-              setPolicy(value === "exact" ? "exact" : "compatible")
-            }
-          />
-          <Text size="sm" c="dimmed">
-            Changes apply to every {helpNames[source.component]} installation on
-            this node. Switching to exact matches hides compatible-only
-            articles. Saved selections and local copies are retained.
-          </Text>
-          {ctl.installations.length > 0 && source.settings.enabled && (
-            <Box>
-              <Text fw={600} size="sm">
-                Affected installations
-              </Text>
-              {ctl.installations.map((row) => (
-                <Text key={row.refId} size="sm">
-                  {row.name}
-                </Text>
-              ))}
-            </Box>
-          )}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => ctl.setEditing(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!valid.success || ctl.busy}
-              loading={ctl.saving}
-            >
-              Save source
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
-  );
-}
 
 function HelpSourcePanel({ ctl }: { ctl: HelpController }) {
   const { source, busy, setPreview, installations } = ctl;
   const { settings } = source;
   const { enabled, origin } = settings;
+  const repositories = helpRepositories(settings);
   return (
     <Paper withBorder p="md" radius="sm">
       <Stack gap="sm">
@@ -177,21 +90,42 @@ function HelpSourcePanel({ ctl }: { ctl: HelpController }) {
             <Button
               variant="default"
               size="xs"
-              disabled={busy}
+              disabled={busy || !enabled}
               onClick={() => ctl.setEditing(source)}
               leftSection={<Settings2 size={14} />}
             >
-              {origin ? "Edit source" : "Set source"}
+              {repositories.length ? "Manage repositories" : "Add repository"}
             </Button>
           </Group>
         </Group>
-        {origin ? (
-          <Text ff="monospace" size="sm" style={{ overflowWrap: "anywhere" }}>
-            {origin}
-          </Text>
-        ) : (
+        {repositories.map((r) => (
+          <Box key={r.origin} style={{ overflowWrap: "anywhere" }}>
+            <Group gap="xs">
+              <Text size="sm" fw={500}>
+                {r.series
+                  ? seriesLabel(r.series)
+                  : "Legacy repository · Language unknown"}
+              </Text>
+              {r.enabled === false && (
+                <Badge color="gray" size="xs" variant="light">
+                  Updates off
+                </Badge>
+              )}
+              {r.origin === origin && (
+                <Badge size="xs" variant="light">
+                  Default
+                </Badge>
+              )}
+            </Group>
+            <Text ff="monospace" size="xs" c="dimmed">
+              {r.origin}
+            </Text>
+          </Box>
+        ))}
+        {!origin && (
           <Text c="dimmed" size="sm">
-            Local help only. Set a Git source to check for updates.
+            Local help only. Choose a default repository to enable update
+            checks.
           </Text>
         )}
       </Stack>
@@ -299,7 +233,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
         .filter(
           (row) =>
             row.identity &&
-            matchingHelpPins(settings, row.identity).includes(pin),
+            matchingHelpPins(settings, row.identity, pin.source).includes(pin),
         )
         .map((row) => row.name),
       change: { kind: "settings", source, settings: next },
@@ -314,7 +248,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
             No editions available offline.
           </Text>
         )}
-        {copies.map(({ id, manifest, provider, protectedBy }) => (
+        {copies.map(({ id, manifest, provider, protectedBy, repository }) => (
           <Group key={provider + id} justify="space-between" gap="xs">
             <Group gap="xs">
               <Badge
@@ -332,7 +266,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
                     ctl.activeNodeId,
                   )}
                 >
-                  {editionLabel(manifest)}
+                  {editionLabel(manifest, repository)}
                 </Anchor>
               ) : (
                 <Text c="orange" size="sm">
@@ -364,7 +298,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
                     title: "Remove this local edition?",
                     button: "Remove",
                     danger: true,
-                    description: `Remove ${manifest ? editionLabel(manifest) : id.slice(0, 10)} from this node. Open reference links will expire. You will need the source to download it again.`,
+                    description: `Remove ${manifest ? editionLabel(manifest, repository) : id.slice(0, 10)} from this node. Open reference links will expire. You will need the source to download it again.`,
                     affected: [],
                     change: { kind: "remove", id },
                   })
@@ -382,6 +316,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
             {settings.pins.map((pin) => (
               <Group key={JSON.stringify(pin)} justify="space-between" gap="xs">
                 <Text size="sm">
+                  {pin.source ? pin.source + " · " : ""}
                   {pin.distribution}{" "}
                   {"version" in pin ? pin.version : pin.commit.slice(0, 12)} ·{" "}
                   {pin.edition.slice(0, 10)}
@@ -468,7 +403,7 @@ function ComponentPanel({ source }: { source: HelpSource }) {
           {!ctl.loading && <Editions ctl={ctl} />}
         </>
       )}
-      {ctl.editing && <SourceEditor source={ctl.editing} ctl={ctl} />}
+      {ctl.editing && <HelpSourceEditor source={ctl.editing} ctl={ctl} />}
       {preview && (
         <Modal
           opened
@@ -547,7 +482,9 @@ export function ComponentsView() {
       </Group>
       {sources.isLoading && <Loader size="sm" />}
       {sources.error && <Alert color="red">{sources.error.message}</Alert>}
-      {source && <ComponentPanel key={component} source={source} />}
+      {source && (
+        <ComponentPanel key={activeNodeId + ":" + component} source={source} />
+      )}
     </Stack>
   );
 }

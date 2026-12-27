@@ -37,7 +37,12 @@ export function ArgumentInfo(props: {
             </Badge>
           )}
         </Group>
-        <Text size="sm">{option.helpRu}</Text>
+        <Text size="sm">
+          {option.doc.summary ||
+            (help?.series && !/^ru(?:-|$)/i.test(help.series.locale)
+              ? option.help
+              : option.helpRu || option.help)}
+        </Text>
         {option.allowedValues.length > 0 && (
           <Text c="dimmed" size="xs" mt={6}>
             Values: {option.allowedValues.join(", ")}

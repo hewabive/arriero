@@ -163,13 +163,26 @@ export class GitDataSource {
       commit,
       "--",
       "index.json",
+      "series.json",
     ]);
     const data = await this.blobs(
-      parseTree(result.stdout, (path) => path === "index.json"),
+      parseTree(
+        result.stdout,
+        (path, tree) =>
+          !tree && (path === "index.json" || path === "series.json"),
+      ),
     );
-    return JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(data.get("index.json")!),
-    ) as unknown;
+    const read = (name: string): unknown => {
+      const blob = data.get(name);
+      if (!blob) throw new Error("Missing " + name);
+      if (name === "series.json" && blob.length > 16384)
+        throw new Error("Oversized series descriptor");
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(blob));
+    };
+    const series = data.has("series.json") ? read("series.json") : null;
+    if (data.has("series.json") && series === null)
+      throw new Error("Invalid series descriptor");
+    return { index: read("index.json"), series };
   }
 
   async materialize(commit: string, root: string, allowed: PathPolicy) {

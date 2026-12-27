@@ -6,6 +6,7 @@ import {
   type ArgumentOption,
   type HelpComponent,
   type HelpEdition,
+  type HelpSeries,
   type LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
 import { createHash } from "node:crypto";
@@ -23,6 +24,7 @@ import {
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
 
 export type EditionContent = HelpEdition & {
+  series?: HelpSeries;
   provider: "local" | "bundled";
   articles: Map<string, LlamaArgumentEngineeringDoc>;
   options: ArgumentOption[];

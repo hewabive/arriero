@@ -1,5 +1,7 @@
 import {
   HelpSourceSchema,
+  HelpRepositorySchema,
+  HelpSeriesSchema,
   HelpInstallationSchema,
   HelpCopySchema,
   HelpJobSchema,
@@ -78,14 +80,19 @@ async function fixture(t: TestContext) {
     git("commit", "-qm", "Test data");
     return git("rev-parse", "HEAD");
   }
-  function publish(revision: number, patch?: (dir: string) => void) {
+  function publish(
+    revision: number,
+    patch?: (dir: string) => void,
+    text?: string,
+  ) {
     const { id, manifest, directory } = stage(
       base,
       "1.0",
       revision,
-      "Исправление " + revision,
+      text ?? "Исправление " + revision,
     );
     rmSync(join(upstream, "index.json"), { force: true });
+    rmSync(join(upstream, "series.json"), { force: true });
     cpSync(directory, upstream, { recursive: true });
     patch?.(upstream);
     const packageCommit = commit();
@@ -655,5 +662,221 @@ test("local selection uses a fresh installation preview after the origin is deta
   assert.equal(
     data.data.find((entry) => entry.engineId === "vllm")?.total,
     null,
+  );
+});
+
+function series(id: string, locale: string) {
+  return HelpSeriesSchema.parse({
+    schema: 1,
+    protocol: 1,
+    id,
+    component: "vllm",
+    locale,
+    publisher: id.split("/")[0],
+    title: "vLLM reference",
+  });
+}
+
+test("a check compares revisions only within one reviewed series, with independent pins and offline rollback", async (t) => {
+  const {
+    base,
+    upstream,
+    index,
+    publish,
+    git,
+    app,
+    run,
+    target,
+    service,
+    help,
+  } = await fixture(t);
+  const ru = series("test/ru", "ru");
+  const en = series("test/en", "en");
+  const describe = (descriptor: unknown) => {
+    writeFileSync(join(upstream, "series.json"), JSON.stringify(descriptor));
+    git("add", "series.json");
+    git("commit", "-qm", "Describe publication");
+  };
+  const a = publish(1);
+  index(a);
+  describe(ru);
+  const first = join(base, "russian");
+  cpSync(upstream, first, { recursive: true });
+  const b = publish(1, undefined, "Server port");
+  index(b);
+  describe(en);
+  const inspect = async (path: string) => {
+    const origin = pathToFileURL(path).href;
+    const response = await post(app, "vllm/inspect", { origin });
+    assert.equal(response.status, 200);
+    return HelpRepositorySchema.parse(
+      ((await response.json()) as { data: unknown }).data,
+    );
+  };
+  const russian = await inspect(first);
+  const english = await inspect(upstream);
+  assert.deepEqual(russian.series, ru);
+  const settings = saveHelpSettings("vllm", {
+    ...helpSettings("vllm"),
+    origin: russian.origin,
+    repositories: [russian, english],
+  });
+  const checked = await run({ action: "check", target });
+  assert.equal(checked.check?.release?.id, a.id);
+  const original = { target, review: checked.review!, edition: a.id };
+  await run({ ...original, action: "download" });
+  await run({ ...original, action: "activate" });
+  const pin = {
+    distribution: "vllm" as const,
+    version: "1.0",
+    edition: a.id,
+    source: ru.id,
+  };
+  const paused = saveHelpSettings("vllm", {
+    ...settings,
+    repositories: [russian, { ...english, enabled: false }],
+    pins: [pin],
+  });
+  assert.throws(
+    () => saveHelpSettings("vllm", { ...paused, origin: english.origin }),
+    /enabled/,
+  );
+  await assert.rejects(
+    run({ action: "check", target, source: en.id }),
+    /configured/,
+  );
+  assert.equal(
+    (await run({ action: "check", target })).check?.release?.id,
+    a.id,
+  );
+  const pinned = saveHelpSettings("vllm", { ...settings, pins: [pin] });
+  await assert.rejects(
+    run({ action: "check", target, source: "unknown" }),
+    /configured/,
+  );
+  const next = await run({ action: "check", target, source: en.id });
+  assert.deepEqual(next.check?.repository, english);
+  assert.equal(next.check?.release?.id, b.id);
+  const operation = { target, review: next.review!, edition: b.id };
+  await run({ ...operation, action: "download" });
+  assert.equal((await help.inspect(target)).context.edition, a.id);
+  const cat = await help.reference("vllm", b.id, target);
+  assert.equal(cat.engineeringHelp?.series?.locale, "en");
+  assert.equal(cat.options[0]?.doc.summary, "Server port");
+  assert.notEqual(cat.options[0]?.helpRu, "Server port");
+  assert.equal(helpSettings("vllm").origin, russian.origin);
+  const mirror = join(base, "mirror");
+  cpSync(first, mirror, { recursive: true });
+  const mirrored = await inspect(mirror);
+  const updated = saveHelpSettings("vllm", {
+    ...pinned,
+    origin: mirrored.origin,
+    repositories: [mirrored, english],
+  });
+  await assert.rejects(run({ ...operation, action: "activate" }), /Refresh/);
+  assert.equal(
+    (await run({ action: "check", target })).check?.release?.id,
+    a.id,
+  );
+  const fresh = await run({ action: "check", target, source: en.id });
+  renameSync(upstream, upstream + ".disabled");
+  const switched = await run({
+    ...operation,
+    review: fresh.review!,
+    action: "activate",
+  });
+  assert.equal(switched.context.series?.locale, "en");
+  assert.equal(switched.previous, a.id);
+  saveHelpSettings("vllm", {
+    ...updated,
+    repositories: [],
+    origin: null,
+    pins: [pin, { ...pin, edition: b.id, source: en.id }],
+  });
+  const restart = service().help;
+  const copies = restart.copies("vllm");
+  assert.equal(
+    copies.find((c) => c.id === b.id)?.repository?.series?.locale,
+    "en",
+  );
+  assert.equal(copies.filter((c) => c.protectedBy.includes("pin")).length, 2);
+  assert.equal(
+    (await restart.change({ target, action: "rollback" })).edition,
+    a.id,
+  );
+  assert.equal(
+    (await restart.change({ target, action: "rollback" })).edition,
+    b.id,
+  );
+  assert.equal(
+    restart.article("vllm", a.id, target, "--port").summary,
+    "Исправление 1",
+  );
+});
+
+test("series inspection rejects unsupported protocols, engine and language changes without modifying the selection", async (t) => {
+  const { upstream, git, app, publish, index, run, check, target, help } =
+    await fixture(t);
+  const release = publish(1);
+  index(release);
+  const origin = pathToFileURL(upstream).href;
+  const inspect = () => post(app, "vllm/inspect", { origin });
+  const legacy = await inspect();
+  assert.equal(legacy.status, 200);
+  assert.deepEqual(await legacy.json(), { data: { origin, series: null } });
+  const op = await check(release);
+  await run({ ...op, action: "download" });
+  await run({ ...op, action: "activate" });
+  const descriptor = series("publisher/docs", "ru");
+  const repo = { origin, series: descriptor };
+  saveHelpSettings("vllm", { ...helpSettings("vllm"), repositories: [repo] });
+  await assert.rejects(run({ action: "check", target }), /descriptor changed/);
+  for (const changed of [
+    { protocol: 2 },
+    { schema: 2 },
+    { locale: "wrong_locale" },
+    { component: "llama.cpp" },
+    { id: "../bad" },
+  ]) {
+    writeFileSync(
+      join(upstream, "series.json"),
+      JSON.stringify({ ...descriptor, ...changed }),
+    );
+    git("add", "series.json");
+    git("commit", "-qm", "Invalid series");
+    assert.equal((await inspect()).status, 400);
+    await assert.rejects(run({ action: "check", target }), /protocol|engine/);
+  }
+  writeFileSync(
+    join(upstream, "series.json"),
+    JSON.stringify({ ...descriptor, locale: "en" }),
+  );
+  git("commit", "-qam", "Changed language");
+  assert.equal((await inspect()).status, 200);
+  await assert.rejects(run({ action: "check", target }), /descriptor changed/);
+  assert.equal((await help.inspect(target)).context.edition, release.id);
+  const settings = helpSettings("vllm");
+  assert.equal(
+    HelpSourcesSchema.safeParse({
+      vllm: {
+        ...settings,
+        repositories: [repo, { ...repo, origin: "https://example.org/other" }],
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    HelpSourcesSchema.safeParse({
+      vllm: { ...settings, origin: "https://example.org/other" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    HelpSourcesSchema.safeParse({ sglang: settings }).success,
+    false,
+  );
+  assert.equal(
+    HelpSeriesSchema.safeParse({ ...descriptor, locale: "pt-BR" }).success,
+    true,
   );
 });
