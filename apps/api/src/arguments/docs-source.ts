@@ -24,7 +24,7 @@ const helpBlockName = "HELP_START..HELP_END";
 const sourceRelativePath = "tools/server/README.md";
 
 const argumentHelpSourceDirectory = resolve(
-  config.rootDir,
+  config.releaseRoot,
   "content",
   "llama-args",
   "source",
@@ -347,7 +347,7 @@ function diffLines(left: string[], right: string[]): DiffOp[] {
 }
 
 function label(path: string) {
-  return relative(config.rootDir, path) || path;
+  return relative(config.releaseRoot, path) || path;
 }
 
 export function generatedHelpDiff() {

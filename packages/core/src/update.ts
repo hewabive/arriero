@@ -84,6 +84,37 @@ export const UpdateOperationSchema = UpdateJobStartSchema.extend({
 }).strict();
 export type UpdateOperation = z.infer<typeof UpdateOperationSchema>;
 
+export const UpdatePreparationRequestSchema = UpdateOperationSchema.omit({
+  restart: true,
+})
+  .extend({ offline: z.boolean().default(false) })
+  .strict();
+export type UpdatePreparationRequest = z.infer<
+  typeof UpdatePreparationRequestSchema
+>;
+
+export const UpdatePreparationSchema = z.object({
+  id: z.string(),
+  status: BackgroundJobStatusSchema,
+  from: z.string(),
+  target: z.string(),
+  offline: z.boolean(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  error: z.string().nullable(),
+  step: z.string().nullable(),
+  phase: z.enum([
+    "planning",
+    "checkout",
+    "install",
+    "build",
+    "verify",
+    "prepared",
+  ]),
+  directory: z.string().nullable(),
+});
+export type UpdatePreparation = z.infer<typeof UpdatePreparationSchema>;
+
 export const UpdatePlanSchema = z.object({
   from: z.string(),
   target: z.string(),

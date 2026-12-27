@@ -22,7 +22,7 @@ import {
 } from "./custom-prompts.js";
 
 const benchmarkPromptsDirectory = resolve(
-  config.rootDir,
+  config.releaseRoot,
   "content",
   "benchmark-prompts",
 );

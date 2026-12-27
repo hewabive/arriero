@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { parseEngineArgumentExtract } from "./help-source.js";
 
 export function engineArgumentContentPaths(engineId: string) {
-  const root = resolve(config.rootDir, "content", "engine-args", engineId);
+  const root = resolve(config.releaseRoot, "content", "engine-args", engineId);
   return {
     docsDirectory: resolve(root, "args"),
     snapshotPath: resolve(root, "source", "extract.json"),

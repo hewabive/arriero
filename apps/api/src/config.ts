@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -9,7 +9,7 @@ import { isPathWithin } from "./path-utils.js";
 import { prepareStartup } from "./update/startup.js";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
-const defaultRootDir = resolve(moduleDir, "../../..");
+const releaseRoot = resolve(moduleDir, "../../..");
 
 function isTestProcess(): boolean {
   const entrypoint = process.argv[1] ?? "";
@@ -45,14 +45,24 @@ function resolveTestRoot(): string | null {
 
 const testRoot = resolveTestRoot();
 
-const envFile = resolve(defaultRootDir, ".env");
+const installation = process.env.ARRIERO_INSTALLATION_DIR;
+if (
+  installation &&
+  (!isAbsolute(installation) || !statSync(installation).isDirectory())
+) {
+  throw new Error(
+    "ARRIERO_INSTALLATION_DIR must be an existing absolute directory",
+  );
+}
+const installationDir = installation || releaseRoot;
+const envFile = resolve(installationDir, ".env");
 if (testRoot === null && existsSync(envFile)) {
   process.loadEnvFile(envFile);
 }
 
 function envPath(suffix: string): string | undefined {
   const value = managerEnv(suffix);
-  return value ? resolve(value) : undefined;
+  return value ? resolve(installation || process.cwd(), value) : undefined;
 }
 
 const isolatedPaths: Record<string, string> = {};
@@ -63,7 +73,7 @@ function managedPath(suffix: string, fallback: string): string {
   return path;
 }
 
-const rootDir = envPath("HOME") ?? defaultRootDir;
+const rootDir = envPath("HOME") ?? installationDir;
 const runtimeDir = managedPath("RUNTIME_DIR", resolve(rootDir, "runtime"));
 const dataDir = managedPath("DATA_DIR", resolve(rootDir, "data"));
 const configDir = managedPath("CONFIG_DIR", resolve(dataDir, "config"));
@@ -103,7 +113,7 @@ if (
   );
 }
 export const updateBoot = prepareStartup(
-  defaultRootDir,
+  releaseRoot,
   "arriero",
   dataDir,
   configDir,
@@ -116,15 +126,17 @@ export const config = {
   host: managerEnvNonEmpty("HOST") ?? "127.0.0.1",
   port: Number(managerEnvNonEmpty("PORT") ?? "8787"),
   rootDir,
+  releaseRoot,
+  installationDir,
   dataDir,
   configDir,
   argumentDefaultsFile: resolve(configDir, "argument-defaults.json"),
   argumentDefaultsSeedFile: resolve(
-    defaultRootDir,
+    releaseRoot,
     "config/argument-defaults.json",
   ),
   settingsFile: resolve(configDir, "settings.json"),
-  settingsSeedFile: resolve(defaultRootDir, "config/settings.json"),
+  settingsSeedFile: resolve(releaseRoot, "config/settings.json"),
   presetsDir,
   instancesDir,
   proxyConfigDir,

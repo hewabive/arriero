@@ -125,7 +125,7 @@ function attach(options: ArgumentOption[], content: EditionContent) {
 export class HelpRepository {
   constructor(
     readonly runtime = join(config.runtimeDir, "engine-help"),
-    private readonly contentRoot = join(config.rootDir, "content"),
+    private readonly contentRoot = join(config.releaseRoot, "content"),
   ) {}
 
   private statePath(

@@ -98,8 +98,14 @@ TLS), `ARRIERO_SESSION_TTL_SECONDS`. `/#/status` is a public, redacted diagnosti
 landing route while signed out; an authenticated session opening the bare root is sent to
 `/#/dashboard`.
 
-All variables seed from a gitignored repo-root `.env`, loaded in `config.ts` before any variable is
-read; the real launch environment wins. `.env.example` is the tracked template, kept honest by
+By default `config.ts` loads the gitignored `.env` beside the application. A supervisor can set
+`ARRIERO_INSTALLATION_DIR` to an existing absolute directory before launch to locate the installation's
+`.env`, default home and relative path overrides there. The normal launch environment wins.
+`ARRIERO_HOME` continues to define the base for data, runtime and portable path expansion. Bundled
+content, extraction scripts, seed configuration, compiled assets and update Git inspection follow
+the release containing the API. [Update preparation](SELF_UPDATE.md#preparing-a-release-without-switching)
+keeps the candidate builds outside the serving checkout.
+`.env.example` is the tracked template, kept honest by
 `pnpm check:env`. Legacy `LLAMA_MANAGER_*` keys are renamed in place
 (`env-file-migration.ts`) and keep a read-time fallback (`manager-env.ts`).
 

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 
@@ -49,6 +49,46 @@ function seedSentinel(configDir: string): string {
   writeFileSync(settingsFile, sentinel, "utf8");
   return settingsFile;
 }
+
+test("an external installation keeps state paths separate from release assets", () => {
+  const root = scenarioRoot("arriero-release-roots-");
+  const installation = join(root, "installation");
+  mkdirSync(installation);
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !/^(ARRIERO_|LLAMA_MANAGER_)/.test(name),
+    ),
+  );
+  const output = execFileSync(
+    process.execPath,
+    [
+      "--conditions=development",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      'import {config} from "./src/config.ts"; import {argumentDocsDirectory} from "./src/arguments/docs.ts"; console.log(JSON.stringify([config.rootDir,config.dataDir,config.runtimeDir,config.settingsSeedFile,argumentDocsDirectory]))',
+    ],
+    {
+      cwd: apiDir,
+      encoding: "utf8",
+      env: {
+        ...env,
+        ARRIERO_TEST_ROOT: root,
+        ARRIERO_INSTALLATION_DIR: installation,
+        ARRIERO_DATA_DIR: "state",
+      },
+    },
+  );
+  const release = resolve(apiDir, "../..");
+  assert.deepEqual(JSON.parse(output), [
+    installation,
+    join(installation, "state"),
+    join(installation, "runtime"),
+    join(release, "config/settings.json"),
+    join(release, "content/llama-args/llama-server"),
+  ]);
+});
 
 const probeTimeoutMs = 120_000;
 

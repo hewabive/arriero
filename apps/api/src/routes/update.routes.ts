@@ -2,6 +2,7 @@ import {
   UpdateJobStartSchema,
   UpdatePlanSchema,
   UpdateOperationSchema,
+  UpdatePreparationRequestSchema,
 } from "@arriero/core";
 import { parseJsonBody } from "./validation.js";
 import type { Hono } from "hono";
@@ -16,6 +17,12 @@ import {
   withRuntimeInfo,
 } from "../update/restart.js";
 import { updateRunner } from "../update/runner.js";
+import {
+  cancelPreparation,
+  preparationJob,
+  preparingUpdate,
+  startPreparation,
+} from "../update/preparation-jobs.js";
 import { checkForUpdate, isSupervised } from "../update/version.js";
 
 export function registerUpdateRoutes(app: Hono) {
@@ -38,11 +45,8 @@ export function registerUpdateRoutes(app: Hono) {
     if (blocked) {
       return c.json({ error: blocked }, 409);
     }
-    if (updateRunner.isRunning()) {
-      return c.json(
-        { error: "an update job is running; it restarts the process itself" },
-        409,
-      );
+    if (updateRunner.isRunning() || preparingUpdate()) {
+      return c.json({ error: "an update or preparation is running" }, 409);
     }
     return c.json({ data: scheduleAppRestart() }, 202);
   });
@@ -61,8 +65,31 @@ export function registerUpdateRoutes(app: Hono) {
     }
   });
 
+  app.post("/api/update/preparations", async (c) => {
+    const input = await parseJsonBody(c, UpdatePreparationRequestSchema);
+    try {
+      return c.json({ data: startPreparation(input) }, 202);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 409);
+    }
+  });
+
+  app.get("/api/update/preparations/:id", (c) => {
+    const job = preparationJob(c.req.param("id"));
+    if (!job) return c.json({ error: "preparation not found" }, 404);
+    return c.json({ data: job });
+  });
+
+  app.post("/api/update/preparations/:id/cancel", (c) => {
+    const job = cancelPreparation(c.req.param("id"));
+    if (!job) return c.json({ error: "preparation not found" }, 404);
+    return c.json({ data: job });
+  });
+
   app.post("/api/update/operations", async (c) => {
     const request = await parseJsonBody(c, UpdateOperationSchema);
+    if (preparingUpdate())
+      return c.json({ error: "preparation is running" }, 409);
     try {
       return c.json(
         { data: updateRunner.start({ restart: request.restart }, request) },
@@ -76,6 +103,8 @@ export function registerUpdateRoutes(app: Hono) {
   app.post("/api/update", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const parsed = UpdateJobStartSchema.safeParse(body);
+    if (preparingUpdate())
+      return c.json({ error: "preparation is running" }, 409);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }

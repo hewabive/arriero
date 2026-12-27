@@ -13,7 +13,7 @@ type ExtractorRun =
   | { payload: null; error: string };
 
 function extractorScriptPath(script: string) {
-  return resolve(config.rootDir, "scripts", "extract-args", script);
+  return resolve(config.releaseRoot, "scripts", "extract-args", script);
 }
 
 const EXTRACTOR_TIMEOUT_MS = 60_000;

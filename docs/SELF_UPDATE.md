@@ -44,8 +44,11 @@ can use this procedure too.
 2. Drain traffic and stop the old manager before starting the new one. Point the supervisor
    at the prepared checkout. Keep the node's existing `ARRIERO_DATA_DIR`, `ARRIERO_CONFIG_DIR`
    and `ARRIERO_RUNTIME_DIR` as absolute paths, including any individually overridden paths.
-   Preserve the service environment and secrets. If set, `ARRIERO_HOME` must resolve to
-   the new application tree. Run only one manager against the node's state at a time.
+   Preserve the service environment and secrets. On builds supporting
+   [separate installation paths](RUNTIME_LAYOUT.md), set `ARRIERO_INSTALLATION_DIR` in
+   the supervisor to the directory containing the original `.env`. Older builds read
+   bundled content relative to `ARRIERO_HOME` and need it to resolve to the new
+   application tree. Run only one manager against the node's state at a time.
 3. Verify the running revision, existing installations and argument controls. Follow the
    [offline help procedure](ENGINE_HELP_EDITIONS.md#offline-import) for disconnected nodes.
    For an application rollback, stop the new process and restore the previous service
@@ -94,7 +97,19 @@ node "$helper" "$ADOPTION_SHA" --apply-stopped
 
 This advances the current branch only to the selected commit and builds it with a frozen lockfile. Start that service and verify the result before the next update. If the old update already moved beyond the pinned commit, or any check fails, stop and inspect the checkout and actual data. Use a separate staged checkout for recovery. Never downgrade a database by resetting code.
 
-## What it does
+## Preparing a release without switching
+
+Preparation is an optional operation on a clean, compiled Arriero checkout. It builds the whole route in separate directories. The running service keeps serving requests. There is no automatic activation of these artifacts. The existing Update button still uses the in-place path below for compatible direct updates.
+
+1. Run `pnpm update:plan` and review the full target SHA and each intervening release. For disconnected use, populate the local upstream tracking ref, all route commits and the pnpm store ahead of time.
+2. Run `node scripts/prepare-update.mjs TARGET_SHA --offline` in the current release, or use `pnpm update:prepare TARGET_SHA --offline` on an installed workspace. Omit `--offline` to allow dependency downloads. The command uses the already fetched upstream. The native Node command also avoids any package-manager setup in the serving workspace. Interrupt with Ctrl+C to cancel.
+3. Check the returned directory and its `prepared.json`. Keep sufficient space for a checkout, independent dependencies and build output for each step. The directory is under `$XDG_STATE_HOME/arriero/updates/<checkout-key>/<target>/`, defaulting to `~/.local/state` for the state base. Each commit has its own shallow Git repository. The local record includes the route, Node, pnpm and platform. It documents preparation only. Starting the service from one of these directories is unsupported.
+
+The authenticated API accepts `POST /api/update/preparations` with the `from`, `target` and `boot` returned by `POST /api/update/plan`, plus an optional boolean `offline`. Poll `GET /api/update/preparations/:id` or request cancellation with `POST /api/update/preparations/:id/cancel`. API updates and restarts are blocked while preparation runs. The CLI and API reserve a target directory exclusively. Avoid concurrent maintenance by other processes. Job status is in memory. An interrupted process can leave a directory behind. Check for surviving workers and inspect the exact directory before moving it aside. Repeated requests never overwrite existing artifacts.
+
+The installer uses frozen inputs and copies packages from the pnpm store under `$XDG_DATA_HOME/pnpm/store` (default `~/.local/share/pnpm/store`). Builds receive a private home and temporary directory with a minimal environment. Smoke checks verify the API and web outputs, both commit stamps, API syntax and a SQLite query in memory. Preparation runs trusted release scripts as the service account. It provides filesystem separation without an OS sandbox. The offline option restricts package retrieval. Independent lifecycle scripts can still access the network or files available to that account. Use only reviewed application commits.
+
+## In-place update
 
 The `update` domain (`apps/api/src/update/`) runs the same steps as the
 `update:run` script, as a tracked job with step-by-step progress and live logs

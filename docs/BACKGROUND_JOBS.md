@@ -47,13 +47,14 @@ schemas and public API shapes.
 | build | `buildJobs` (history 20) | steps | `build` |
 | envs | `environmentJobs` (history 20) | steps | `envs` |
 | update | `updateJobs` (history 10) | steps | — (see below) |
+| [update preparation](SELF_UPDATE.md#preparing-a-release-without-switching) | in-memory history of 10 | phase and commit | `update-preparation` |
 | sources | latest-per-`sourceId` | phase + progress % | `source` (entity = sourceId) |
 | [components](ENGINE_HELP_EDITIONS.md) | help jobs (history 32) | phase log and result | `component` (entity = component) |
 | hf | persisted queue in `data/hf-download-queue.json` (history 20) | per-file bytes + chunk maps | `hf-download` (entity = destDir of the active job) |
 
 Deliberate asymmetries:
 
-- **update does not register in the registry.** Its restart step ends with a
+- **In-place update does not register in the registry.** Its restart step ends with a
   self-`SIGTERM`; a registry entry would let `shutdownActiveJobs` cancel the
   very job that initiated the restart. Update jobs were never
   shutdown-canceled and still are not.
