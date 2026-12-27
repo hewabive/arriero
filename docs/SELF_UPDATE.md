@@ -99,6 +99,12 @@ Detection: `serve` when the entrypoint is `…/dist/index.js`, `dev` when it is 
 A dirty working tree blocks the update up front (`git pull --ff-only` would
 fail) and is surfaced in the UI.
 
+Version queries use `git --no-optional-locks status --porcelain` to detect changes
+without competing with the updater for `index.lock`. Pull and rollback retain Git's
+normal locking. Avoid concurrent Git operations in the application checkout during
+Update, especially on the first upgrade from a build that still polls with plain
+`git status`. A failed pull can be retried after the other operation finishes.
+
 ## Install the supervisor
 
 ```bash

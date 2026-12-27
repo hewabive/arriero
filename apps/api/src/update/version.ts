@@ -29,7 +29,7 @@ export function isSupervised(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 function runGit(args: string[]): string {
-  return execFileSync("git", args, {
+  return execFileSync("git", ["--no-optional-locks", ...args], {
     cwd: updateAdapter.rootDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
