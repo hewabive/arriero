@@ -159,6 +159,18 @@ test "$(git rev-parse --verify '@{u}')" = "$target" &&
 
 Review the plan before switching. Keep the kit and cache for recovery. A later network fetch can move the tracking ref again. Recheck the approved route before preparing a new update.
 
+## Disk space checks
+
+Run the launcher's `prepare` and `plan` commands while the service is still available. Check `space` in `prepared.json` for the initial estimate and in the plan for the remaining work. The plan prints its figures even on a shortfall and exits unsuccessfully. Free space on the named filesystem and repeat the check before stopping the service. Keep every active release, recovery directory and backup.
+
+The estimate adds costs on the same device and checks available bytes for the service user. It checks free inodes when reported. Each device gets a margin of 16 MiB and 128 inodes. Each copied entry adds one allocation block beyond the file's logical size. Sparse files count at their full size. The estimate takes no credit for compression or copy-on-write.
+
+- Preparation budgets two copies of the Git tree for source and Git objects, plus the active installation's dependencies and build output per release. Online preparation also budgets a package store copy per release. The launcher includes maintenance costs in this first check. Standalone preparation covers builds only. Each subsequent checkout rechecks the remaining estimate.
+- Managed activation budgets one data and environment backup per remaining release, a temporary SQLite verification copy including WAL and shared memory, and one staged recovery copy beside the data directory. The data directory must be on the same filesystem as its parent for recovery renames. The launcher rechecks under lock at approval and around each backup. A shortage before the first step cancels activation. After a confirmed migration the service stays in maintenance until the remaining steps can proceed. Restore measures the verified backup before staging a fresh copy.
+- In-place updates check the checkout and online pnpm store before merge. The manual adoption helper runs the space check from the reviewed adoption commit before merging it. Older helpers and manual Git commands cannot enforce these checks.
+
+Estimates do not reserve space. Allow additional room for larger future dependencies, data growth during migrations, concurrent writes, quotas, offline transfers and any operator-managed backups. A launcher installed before this feature needs a separate reviewed upgrade. Keep `update-space.mjs` beside the installed launcher engine.
+
 ## Managed activation
 
 This opt-in Linux deployment supports a direct update or a pinned sequence of up to 32 stable releases. The operator schedules one maintenance window. The launcher keeps the API offline across the mandatory intermediate releases and admits traffic only on the approved target. Ordinary startup migrations still run. Leave the existing unit in place if you need UI updates. A pull alone never installs the launcher.
@@ -443,14 +455,14 @@ Three layers keep the managing browser off a stale bundle after a restart:
 
 ## Shared kit contract
 
-All three applications share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry and engine into the same private control directory. Keep both files there together. Installing a different supervisor requires a separate compatible upgrade.
+All three applications share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry, engine and `update-space.mjs` into the same private control directory. Keep all three files together. Installing a different supervisor requires a separate compatible upgrade.
 
 The update domain doubles as a **copyable kit** shared with the sibling repos
 (`llm-arena`, `rag-manager`; the canonical contract text lives in
 `llm-arena/docs/self-update.md`). The seam is `apps/api/src/update/adapter.ts`
 — the only repo-specific file among the core modules: it re-exports the update
 schemas/types from the repo's own `core` package and provides
-`updateAdapter = { appName, rootDir, logsDir, updateBoot, traceBlockingSection, newJobId(), beforeMerge(), beforeRestart() }`.
+`updateAdapter = { appName, rootDir, updateSnapshot, logsDir, updateBoot, traceBlockingSection, newJobId(), beforeMerge(), beforeRestart() }`.
 The in-place runner waits for `beforeMerge` and rechecks the original branch, commit, clean tree and boot receipt before changing files. A failed hook stops the job before the merge. Arriero and rag-manager return immediately. Arena requires a database backup.
 Here `beforeRestart` performs the proxy drain (503 + bounded wait for
 non-resumable in-flight requests) before the self-`SIGTERM`.

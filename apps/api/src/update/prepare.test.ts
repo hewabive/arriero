@@ -187,6 +187,12 @@ test("preparation builds the complete pinned route offline and never starts the 
     receipt.builds.map((build: { commit: string }) => build.commit),
     [bridge, target],
   );
+  assert.equal(receipt.space.length, 1);
+  assert.deepEqual(
+    receipt.space[0].allocations.map((row: { purpose: string }) => row.purpose),
+    ["staged releases"],
+  );
+  assert.ok(receipt.space[0].requiredBytes > 0);
   assert.equal(existsSync(join(directory, "home")), false);
   await assert.rejects(prepareUpdate(options), /EEXIST/);
   assert.ok(existsSync(join(directory, "prepared.json")));
@@ -230,6 +236,79 @@ test("incomplete builds fail preparation before a route is approved", async (t) 
     empty();
     unchanged();
   }
+});
+
+test("the package store is checked on its own filesystem and only charged for online installs", (t) => {
+  const { dir, root, target, bridge, unchanged } = fixture(t);
+  const store = join(dir, "store");
+  mkdirSync(store);
+  const tool = fileURLToPath(
+    new URL("../../../../scripts/update-space.mjs", import.meta.url),
+  );
+  const hook = [
+    'import fs from "node:fs"',
+    'import {syncBuiltinESMExports} from "node:module"',
+    "const stat=fs.lstatSync, space=fs.statfsSync",
+    "const store=" + JSON.stringify(store),
+    "fs.lstatSync=(path,options)=>{const row=stat(path,options);if(path===store&&options?.bigint)row.dev=900001n;return row}",
+    "fs.statfsSync=(path,options)=>({...space(path,options),files:0n,ffree:0n,...(path===store?{bavail:0n}:{})})",
+    "syncBuiltinESMExports()",
+  ].join("\n");
+  function plan(offline: boolean) {
+    return JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "data:text/javascript," + encodeURIComponent(hook),
+          tool,
+          JSON.stringify({
+            root,
+            store,
+            offline,
+            commits: [bridge, target],
+            directory: join(dir, "new"),
+          }),
+        ],
+        { cwd: root, encoding: "utf8", stdio: "pipe" },
+      ),
+    );
+  }
+  assert.throws(
+    () => plan(false),
+    /Insufficient update space for package store/,
+  );
+  const { space } = plan(true);
+  assert.equal(space.length, 1);
+  assert.equal(space[0].availableInodes, null);
+  assert.ok(!existsSync(join(dir, "new")));
+  unchanged();
+});
+
+test("a managed build budgets every backup before creating the first checkout", async (t) => {
+  const { options, dir, unchanged, empty } = fixture(t);
+  let started = false;
+  await assert.rejects(
+    prepareUpdate({
+      ...options,
+      maintenance: [
+        {
+          purpose: "backups",
+          path: dir,
+          bytes: 2 ** 50,
+          entries: 1,
+          copies: 1,
+        },
+      ],
+      progress() {
+        started = true;
+      },
+    }),
+    /Insufficient update space.*staged releases.*backups/,
+  );
+  assert.equal(started, false);
+  empty();
+  unchanged();
 });
 
 test("a missing lockfile blocks the whole route before installation", async (t) => {

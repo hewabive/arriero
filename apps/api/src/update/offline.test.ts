@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -98,6 +99,11 @@ test("an offline route carries every required lockfile and promotes only after a
   const old = commit("legacy");
   git(dir, "clone", "--no-local", "-q", source, live);
   writeFileSync(join(live, ".env"), "operator data");
+  mkdirSync(join(source, "scripts"));
+  copyFileSync(
+    join(scripts, "update-space.mjs"),
+    join(source, "scripts/update-space.mjs"),
+  );
   const from = commit("baseline", {});
   commit("skipped", {});
   const bridge = commit("bridge", { leave: 2, writes: "state" });
@@ -107,6 +113,7 @@ test("an offline route carries every required lockfile and promotes only after a
     [
       "#!/usr/bin/env node",
       'const fs=require("node:fs"), path=require("node:path"), env=process.env',
+      'if(process.argv[2]==="store" && process.argv[3]==="path"){console.log(path.join(__dirname,"store"));process.exit(0)}',
       'if(process.argv[2]==="--version"){console.log(fs.existsSync(__filename+".different")?"11.1.0":"11.17.0"); process.exit(0)}',
       'const lock=fs.readFileSync("pnpm-lock.yaml","utf8")',
       'if(fs.existsSync(".env")){',
@@ -181,6 +188,27 @@ test("an offline route carries every required lockfile and promotes only after a
   assert.equal(git(live, "rev-parse", "@{u}"), target);
   assert.ok(!existsSync(join(dir, "rewind")));
   const bootstrap = join(scripts, "bootstrap-update.mjs");
+  const database = join(dir, "test.db");
+  writeFileSync(database, "fixture");
+  writeFileSync(database + "-wal", "fixture WAL");
+  const { space } = JSON.parse(
+    run(
+      live,
+      process.execPath,
+      join(scripts, "update-space.mjs"),
+      JSON.stringify({
+        inPlace: true,
+        target,
+        snapshot: { database, path: join(dir, "backups") },
+      }),
+    ),
+  );
+  assert.deepEqual(
+    space[0].allocations.map((row: { purpose: string }) => row.purpose),
+    ["in-place build", "database backup", "package store"],
+  );
+  assert.ok(space[0].allocations[1].requiredBytes >= 18);
+  assert.equal(git(live, "rev-parse", "HEAD"), old);
   assert.throws(
     () =>
       run(

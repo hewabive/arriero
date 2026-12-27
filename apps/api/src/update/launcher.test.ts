@@ -109,7 +109,11 @@ function installation(t: TestContext) {
     `data/\ndist/\n.env\n.${app}-recovery-*/\n.${app}-launcher.json\n`,
   );
   mkdirSync(join(upstream, "scripts"));
-  for (const file of [app + "-launcher.mjs", "release-launcher.mjs"])
+  for (const file of [
+    app + "-launcher.mjs",
+    "release-launcher.mjs",
+    "update-space.mjs",
+  ])
     copyFileSync(
       new URL("../../../../scripts/" + file, import.meta.url),
       join(upstream, "scripts/" + file),
@@ -206,6 +210,27 @@ function installation(t: TestContext) {
     builds: [{ commit: sha, fingerprint }],
   });
   const command = (...args: string[]) => node(home, launcher, ...args);
+  const limited = (limits: string, ...args: string[]) => {
+    const hook = [
+      'import fs from "node:fs"',
+      'import {syncBuiltinESMExports} from "node:module"',
+      "const read=fs.statfsSync",
+      "fs.statfsSync=(path, options)=>({...read(path,options), ...(" +
+        limits +
+        ")})",
+      "syncBuiltinESMExports()",
+    ].join("\n");
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(hook),
+        launcher,
+        ...args,
+      ],
+      { cwd: home, env, encoding: "utf8", timeout: 15000 },
+    );
+  };
   const chain = (endOnBridge = false) => {
     const steps: ReleaseStep[] = [];
     const add = (metadata: Release) => {
@@ -314,6 +339,7 @@ function installation(t: TestContext) {
     home,
     status,
     local,
+    limited,
     interrupt,
     command,
     release,
@@ -374,12 +400,33 @@ if (releaseHost.cli) {
 }
 
 test("a complete pinned route resumes between confirmed bridges without intermediate traffic", (t) => {
-  const { chain, command, refused, interrupt, status, file, control, data } =
-    installation(t);
+  const {
+    chain,
+    command,
+    refused,
+    interrupt,
+    status,
+    file,
+    control,
+    data,
+    limited,
+  } = installation(t);
   const { first, second, target } = chain();
   const preview = JSON.parse(command("plan", target));
   assert.equal(preview.requiresMigrationApproval, true);
   assert.equal(preview.backups, 3);
+  assert.equal(preview.space.length, 1);
+  assert.deepEqual(
+    preview.space[0].allocations.map(
+      (row: { purpose: string; copies: number }) => [row.purpose, row.copies],
+    ),
+    [
+      ["journal", 1],
+      ["recovery", 1],
+      ["backups", 3],
+      ["SQLite check", 1],
+    ],
+  );
   assert.deepEqual(
     preview.steps.map((s: ReleaseStep) => s.commit),
     [first, second, target],
@@ -396,6 +443,12 @@ test("a complete pinned route resumes between confirmed bridges without intermed
   assert.equal(progress.target, target);
   assert.equal(file("conversions"), first + "\n");
   assert.equal(existsSync(join(data, "admitted")), false);
+  const blocked = limited("{bavail:0n}", "run");
+  assert.equal(blocked.status, 78);
+  assert.match(blocked.stderr, /Insufficient update space/);
+  assert.equal(status().phase, "between");
+  assert.equal(status().active.commit, first);
+  assert.equal(file("conversions"), first + "\n");
   writeFileSync(join(data, "unrelated"), "external edit");
   assert.match(refused("run"), /Data changed between/);
   assert.equal(status().phase, "between");
@@ -565,6 +618,55 @@ test("a replacement with a valid receipt at the same path cannot inherit approva
   assert.equal(status().active.commit, base);
 });
 
+test("planning combines space on the same device and activation rechecks bytes and inodes under lock", (t) => {
+  const { sha, command, limited, status, control, data } = installation(t);
+  const before = status();
+  const preview = JSON.parse(command("plan", sha)).space[0];
+  const limit = Math.floor((preview.requiredBytes - 1) / 4096);
+  const plan = limited("{bsize:4096n,bavail:" + limit + "n}", "plan", sha);
+  assert.equal(plan.status, 78);
+  assert.match(plan.stderr, /Insufficient update space.*backups/);
+  const [space] = JSON.parse(plan.stdout).space;
+  assert.ok(space.requiredBytes > space.availableBytes);
+  assert.ok(
+    space.allocations.every(
+      (row: { requiredBytes: number }) =>
+        row.requiredBytes < space.availableBytes,
+    ),
+  );
+  const rejected = limited("{files:1000n,ffree:0n}", "activate", sha);
+  assert.equal(rejected.status, 78);
+  assert.match(rejected.stderr, /0 inodes/);
+  assert.deepEqual(status(), before);
+  command("activate", sha);
+  const dir = join(control, "backups", status().operation);
+  const stopped = limited("{bavail:0n}", "run");
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.equal(status().outcome, "cancelled");
+  assert.match(status().error, /Insufficient update space/);
+  assert.ok(!existsSync(dir));
+  assert.equal(
+    readFileSync(join(data, "admitted"), "utf8"),
+    before.active.commit,
+  );
+});
+
+test("loss of the recovery reserve after snapshot prevents the candidate from starting", (t) => {
+  const { sha, base, control, command, file, status, limited } =
+    installation(t);
+  command("activate", sha);
+  const copy = join(control, "backups", status().operation, "data");
+  const stopped = limited(
+    "fs.existsSync(" + JSON.stringify(copy) + ")?{bavail:0n}:{}",
+    "run",
+  );
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.ok(existsSync(copy));
+  assert.equal(status().outcome, "cancelled");
+  assert.match(status().error, /Insufficient update space.*recovery/);
+  assert.equal(file("admitted"), base);
+});
+
 test("a backup failure cancels activation before the candidate can open storage", (t) => {
   const { sha, base, data, command, file, status } = installation(t);
   command("activate", sha);
@@ -655,6 +757,7 @@ test("wrong boot proof blocks retry and restoration needs the original backup an
     file,
     control,
     interrupt,
+    limited,
   } = installation(t);
   writeFileSync(join(home, ".env"), "FIXTURE=1");
   writeFileSync(join(data, "fail"), "1");
@@ -674,6 +777,11 @@ test("wrong boot proof blocks retry and restoration needs the original backup an
     verified: true,
   });
   assert.deepEqual(status(), blocked);
+  const low = limited("{bavail:0n}", "restore", blocked.operation);
+  assert.equal(low.status, 78);
+  assert.match(low.stderr, /Insufficient update space.*recovery/);
+  assert.deepEqual(status(), blocked);
+  assert.equal(file("marker"), "changed");
   const saved = join(control, "backups", blocked.operation, "environment");
   writeFileSync(saved, "changed");
   refused("verify-backup", blocked.operation);

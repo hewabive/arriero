@@ -77,9 +77,6 @@ function bootstrap(sha, mode, offline, ...extra) {
     );
     return;
   }
-  verify(from);
-  git("merge", "--ff-only", "--no-overwrite-ignore", sha);
-  verify(sha);
   const env = offline
     ? {
         ...process.env,
@@ -87,6 +84,22 @@ function bootstrap(sha, mode, offline, ...extra) {
         COREPACK_ENABLE_NETWORK: "0",
       }
     : process.env;
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-",
+      JSON.stringify({ inPlace: true, target: sha, offline: !!offline }),
+    ],
+    {
+      input: git("show", sha + ":scripts/update-space.mjs"),
+      stdio: ["pipe", "inherit", "inherit"],
+      env,
+    },
+  );
+  verify(from);
+  git("merge", "--ff-only", "--no-overwrite-ignore", sha);
+  verify(sha);
   for (const args of [
     [
       "install",

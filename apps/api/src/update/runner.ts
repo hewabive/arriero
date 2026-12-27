@@ -1,7 +1,7 @@
 import { createWriteStream, type WriteStream } from "node:fs";
 import { resolve } from "node:path";
 
-import { runLoggedCommand } from "../jobs/exec.js";
+import { collectCommand, runLoggedCommand } from "../jobs/exec.js";
 import { markJobStep } from "../jobs/steps.js";
 import { updateAdapter } from "./adapter.js";
 import type {
@@ -265,6 +265,26 @@ class UpdateRunner {
         );
       patchUpdateJob(jobId, { toCommit: target });
       logStream.write("# verified target " + target + "\n");
+      const signal = this.running?.controller.signal;
+      const capacity = await collectCommand(
+        process.execPath,
+        [
+          resolve(rootDir, "scripts/update-space.mjs"),
+          JSON.stringify({
+            inPlace: true,
+            target,
+            snapshot: updateAdapter.updateSnapshot,
+          }),
+        ],
+        { cwd: rootDir, signal },
+      );
+      signal?.throwIfAborted();
+      if (capacity.exitCode !== 0 || !capacity.stdout.length)
+        throw new Error(
+          "Update space check failed. " +
+            capacity.stderr.toString().trim().slice(-2048),
+        );
+      logStream.write(capacity.stdout);
       const backup = await updateAdapter.beforeMerge();
       if (backup) logStream.write("# database backup: " + backup + "\n");
       if (this.isCanceled(jobId)) {
@@ -365,6 +385,12 @@ class UpdateRunner {
       logStream.end();
       this.clearRunning(jobId);
     } catch (error) {
+      if (this.isCanceled(jobId)) {
+        this.finishCanceled(jobId);
+        logStream.end();
+        this.clearRunning(jobId);
+        return;
+      }
       logStream.write(`\n# error: ${(error as Error).message}\n`);
       const active = getUpdateJob(jobId)?.steps.find(
         (step) => step.status === "running",

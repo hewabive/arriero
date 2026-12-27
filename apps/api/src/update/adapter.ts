@@ -20,6 +20,7 @@ export type {
 export const updateAdapter = {
   appName: "arriero",
   rootDir: config.releaseRoot,
+  updateSnapshot: null,
   updateBoot,
   traceBlockingSection,
   logsDir: config.logsDir,

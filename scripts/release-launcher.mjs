@@ -24,8 +24,16 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseEnv } from "node:util";
+import {
+  maintenanceCosts,
+  maintenanceSpace,
+  requireSpace,
+} from "./update-space.mjs";
 
 const kernel = fileURLToPath(import.meta.url);
+const spaceModule = fileURLToPath(
+  new URL("./update-space.mjs", import.meta.url),
+);
 export async function runLauncher(host) {
   const { app, prefix } = host;
   const script = fileURLToPath(host.url);
@@ -637,6 +645,7 @@ export async function runLauncher(host) {
         !present(old) && !present(staged),
         "Recovery paths already in use",
       );
+      requireSpace(maintenanceSpace(ctx, host, 0, backup));
       copyData(backup, staged);
       requireState(
         treeHash(staged, ["."], true) === record.backup,
@@ -932,6 +941,8 @@ export async function runLauncher(host) {
             "Changed candidate",
           );
         receipt(ctx, record.active, record.storage);
+        const remaining = record.route.length - record.step;
+        requireSpace(maintenanceSpace(ctx, host, remaining));
         record = save(ctx, record, {
           phase: "backing-up",
           backupId: record.step === 0 ? record.operation : randomUUID(),
@@ -944,6 +955,7 @@ export async function runLauncher(host) {
             environmentHash(ctx) === record.environment,
           "Storage changed after backup",
         );
+        requireSpace(maintenanceSpace(ctx, host, remaining - 1));
         record = save(ctx, record, {
           phase: migration(record.pending) ? "migrating" : "starting",
           attempt: randomUUID(),
@@ -1033,6 +1045,7 @@ export async function runLauncher(host) {
     lock(ctx.paths.dataDir);
     const path = join(ctx.control, "launcher.mjs");
     const installedKernel = join(ctx.control, "release-launcher.mjs");
+    const installedSpace = join(ctx.control, "update-space.mjs");
     if (present(ctx.journal)) {
       if (host.cli) lock(join(ctx.control, "installation.json"));
       const record = load(ctx);
@@ -1044,7 +1057,8 @@ export async function runLauncher(host) {
       receipt(ctx, record.active, record.storage);
       requireState(
         sha(readFileSync(path)) === sha(readFileSync(script)) &&
-          sha(readFileSync(installedKernel)) === sha(readFileSync(kernel)),
+          sha(readFileSync(installedKernel)) === sha(readFileSync(kernel)) &&
+          sha(readFileSync(installedSpace)) === sha(readFileSync(spaceModule)),
         "A different launcher is installed. Review the supervisor upgrade separately.",
       );
     } else {
@@ -1062,6 +1076,8 @@ export async function runLauncher(host) {
       verifyRelease(ctx, commit, active);
       const storage = receipt(ctx, active);
       mkdirSync(join(ctx.control, "backups"), { mode: 0o700 });
+      copyFileSync(spaceModule, installedSpace, constants.COPYFILE_EXCL);
+      sync(installedSpace);
       copyFileSync(kernel, installedKernel, constants.COPYFILE_EXCL);
       sync(installedKernel);
       copyFileSync(script, path, constants.COPYFILE_EXCL);
@@ -1121,12 +1137,14 @@ export async function runLauncher(host) {
       verifyRelease(ctx, record.base, record.active);
       receipt(ctx, record.active, record.storage);
       const route = approvedRoute(ctx, record, argument);
+      const space = maintenanceSpace(ctx, host, route.length);
       console.log(
         JSON.stringify(
           {
             from: record.active.commit,
             target: argument,
             backups: route.length,
+            space,
             requiresMigrationApproval: route.some(migration),
             steps: route.map(({ commit, release }) => ({ commit, ...release })),
           },
@@ -1134,6 +1152,7 @@ export async function runLauncher(host) {
           2,
         ),
       );
+      requireSpace(space);
       return;
     }
     if (command === "prepare") {
@@ -1161,6 +1180,9 @@ export async function runLauncher(host) {
             ...process.env,
             XDG_STATE_HOME: ctx.state,
             [installationVariable]: ctx.home,
+            UPDATE_LAUNCHER_SPACE: JSON.stringify(
+              maintenanceCosts(ctx, host, 1),
+            ),
           },
         },
       );
@@ -1217,6 +1239,7 @@ export async function runLauncher(host) {
         !route.some(migration) || mode === "--allow-migrations",
         "Review the migration route before approving with --allow-migrations",
       );
+      requireSpace(maintenanceSpace(ctx, host, route.length));
       const operation = randomUUID();
       save(ctx, record, {
         phase: "queued",

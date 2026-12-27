@@ -88,6 +88,14 @@ function main(action) {
   console.log(JSON.stringify({ app, from, target, steps }, null, 2));
   if (action === "plan") return;
   directTarget(root, app, from, target);
+  execFileSync(
+    process.execPath,
+    [
+      resolve(root, "scripts/update-space.mjs"),
+      JSON.stringify({ inPlace: true, target }),
+    ],
+    { cwd: root, stdio: "inherit" },
+  );
   assertSource(from);
   git("merge", "--ff-only", "--no-overwrite-ignore", target);
   assertSource(target);

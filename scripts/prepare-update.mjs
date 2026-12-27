@@ -19,6 +19,11 @@ try {
   const directory = await prepareUpdate({
     root,
     sourceRoot: process.env[releaseHost.installationVariable] || root,
+    maintenance:
+      process.env[releaseHost.installationVariable] &&
+      process.env.UPDATE_LAUNCHER_SPACE
+        ? JSON.parse(process.env.UPDATE_LAUNCHER_SPACE)
+        : [],
     from,
     target,
     offline: mode === "--offline",

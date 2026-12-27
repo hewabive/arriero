@@ -11,6 +11,7 @@ const sharedUpdateFiles = [
   "scripts/offline-update.mjs",
   "scripts/update-release.mjs",
   "scripts/release-launcher.mjs",
+  "scripts/update-space.mjs",
   "scripts/prepare-update.mjs",
   "apps/api/src/update/prepare.ts",
   "apps/api/src/update/prepare.test.ts",

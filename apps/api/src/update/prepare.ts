@@ -17,9 +17,14 @@ import { isPathWithin } from "../path-utils.js";
 import { findExecutableInPath } from "../system/tool-probe.js";
 import { fullCommit, planReleases, readJson, verifyBuild } from "./release.js";
 
+type Size = { bytes: number; entries: number };
+type ReleaseSize = Size & { dependencies: Size };
+type Allocation = Size & { purpose: string; path: string; copies?: number };
+
 type Options = {
   root: string;
   sourceRoot?: string;
+  maintenance?: Allocation[];
   from: string;
   target: string;
   offline: boolean;
@@ -167,6 +172,30 @@ export async function prepareUpdate(options: Options) {
   )
     throw new Error("Target differs from the checked upstream. Plan again.");
   const steps = planReleases(source, app, from, target);
+  const spaceTool = fileURLToPath(
+    new URL("../../../../scripts/update-space.mjs", import.meta.url),
+  );
+  async function checkSpace(remaining?: ReleaseSize[]) {
+    const request = {
+      root,
+      directory,
+      store,
+      offline,
+      maintenance: options.maintenance,
+      steps: steps.length,
+      ...(remaining
+        ? { remaining }
+        : { commits: steps.map((step) => step.commit) }),
+    };
+    return JSON.parse(
+      await run(
+        source,
+        [process.execPath, spaceTool, JSON.stringify(request)],
+        true,
+      ),
+    ) as { space: unknown[]; remaining: ReleaseSize[] };
+  }
+  const { space, remaining } = await checkSpace();
   await mkdir(base, { recursive: true, mode: 0o700 });
   if ((await realpath(base)) !== base)
     throw new Error("Refusing a redirected staging directory");
@@ -174,7 +203,8 @@ export async function prepareUpdate(options: Options) {
   try {
     await mkdir(home, { mode: 0o700 });
     const builds = [];
-    for (const step of steps) {
+    for (const [index, step] of steps.entries()) {
+      if (index) await checkSpace(remaining.slice(index));
       const { commit } = step;
       const candidate = join(directory, commit);
       progress("checkout", commit);
@@ -282,6 +312,7 @@ export async function prepareUpdate(options: Options) {
       node: process.version,
       platform: process.platform,
       arch: process.arch,
+      space,
       steps,
       builds,
     };
