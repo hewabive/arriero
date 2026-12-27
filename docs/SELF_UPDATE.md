@@ -183,10 +183,16 @@ Inspect `node "$launcher" status` and `journalctl --user -u arriero.service`. Th
 | `restoring` | Resume the same restore operation. Never recreate a missing data directory by hand. |
 | `ready` | Check the active commit, error and live API. For a failed restart of an already confirmed release, repair that installation before restarting. |
 
-For a failed handover, verify `backups/<backupId>/data` and any saved `environment` beside it. Use the current `backupId` for the failed step. Restore the exact installation `.env` separately if it changed. Check external state independently. With all writers stopped and the **operation ID** from the journal, run the following commands in order.
+Use the current **operation ID** from the journal for both commands. Stop all writers and check the saved copy before restoring. `verify-backup` matches the failed step's data and saved environment against the journal without opening SQLite or changing the selection. Confirm the reported `backupId` and commit. For additional checks, copy the complete `backups/<backupId>/data` directory into a private scratch directory and inspect that copy. Opening the original database even read-only can create or change WAL and shared-memory files and invalidate the backup. Preserve the original files unchanged.
 
 ```bash
 systemctl --user stop arriero.service
+node "$launcher" verify-backup "$operation"
+```
+
+Stop on any error. Compare the original installation `.env` with the saved `environment` if present. Restore any changed environment separately and check external state before continuing.
+
+```sh
 node "$launcher" restore "$operation"
 systemctl --user start arriero.service
 node "$launcher" status
@@ -387,14 +393,15 @@ Three layers keep the managing browser off a stale bundle after a restart:
 
 ## Shared kit contract
 
-Arriero and rag-manager also share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. The checker compares these files separately. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry and engine into the same private control directory. Keep both files there together. Installing a different supervisor requires a separate compatible upgrade.
+All three applications share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry and engine into the same private control directory. Keep both files there together. Installing a different supervisor requires a separate compatible upgrade.
 
 The update domain doubles as a **copyable kit** shared with the sibling repos
 (`llm-arena`, `rag-manager`; the canonical contract text lives in
 `llm-arena/docs/self-update.md`). The seam is `apps/api/src/update/adapter.ts`
 — the only repo-specific file among the core modules: it re-exports the update
 schemas/types from the repo's own `core` package and provides
-`updateAdapter = { appName, rootDir, logsDir, updateBoot, traceBlockingSection, newJobId(), beforeRestart() }`.
+`updateAdapter = { appName, rootDir, logsDir, updateBoot, traceBlockingSection, newJobId(), beforeMerge(), beforeRestart() }`.
+The in-place runner waits for `beforeMerge` and rechecks the original branch, commit, clean tree and boot receipt before changing files. A failed hook stops the job before the merge. Arriero and rag-manager return immediately. Arena requires a database backup.
 Here `beforeRestart` performs the proxy drain (503 + bounded wait for
 non-resumable in-flight requests) before the self-`SIGTERM`.
 

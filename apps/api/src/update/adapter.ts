@@ -24,6 +24,7 @@ export const updateAdapter = {
   traceBlockingSection,
   logsDir: config.logsDir,
   newJobId: (): string => newId(),
+  beforeMerge: (): Promise<null> => Promise.resolve(null),
   beforeRestart: (): Promise<void> =>
     new Promise((resolve) => {
       beginApiProxyDrain();

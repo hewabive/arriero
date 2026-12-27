@@ -195,22 +195,21 @@ export async function runLauncher(host) {
     const base = path("HOME", home);
     const dataDir = path("DATA_DIR", join(base, "data"));
     const configDir = path("CONFIG_DIR", join(dataDir, "config"));
-    const auxiliary = path(
-      host.auxiliary.toUpperCase() + "_DIR",
-      join(base, host.auxiliary),
-    );
+    const auxiliary = host.auxiliary
+      ? path(host.auxiliary.toUpperCase() + "_DIR", join(base, host.auxiliary))
+      : null;
     requireState(
       configDir !== dataDir &&
         inside(dataDir, configDir) &&
         !inside(dataDir, home) &&
-        !inside(dataDir, auxiliary),
+        (!auxiliary || !inside(dataDir, auxiliary)),
       "Managed activation needs configuration under the data directory and external assets outside it",
     );
     return {
       installationDir: home,
       dataDir,
       configDir,
-      [host.auxiliary + "Dir"]: auxiliary,
+      ...(auxiliary ? { [host.auxiliary + "Dir"]: auxiliary } : {}),
     };
   }
 
@@ -516,8 +515,11 @@ export async function runLauncher(host) {
   }
 
   function environmentHash(ctx) {
-    const path = join(ctx.home, ".env");
-    if (!existsSync(path)) return null;
+    return fileHash(join(ctx.home, ".env"));
+  }
+
+  function fileHash(path) {
+    if (!present(path)) return null;
     requireState(
       realpathSync(path) === path && lstatSync(path).isFile(),
       "Unsafe environment file",
@@ -602,14 +604,19 @@ export async function runLauncher(host) {
     return before;
   }
 
-  function restore(ctx, record) {
-    const { dataDir, configDir } = ctx.paths;
+  function verifiedBackup(ctx, record) {
     const backup = join(ctx.control, "backups", record.backupId, "data");
     requireState(
       realpathSync(backup) === backup &&
         treeHash(backup, ["."], true) === record.backup,
       "Invalid data backup",
     );
+    return backup;
+  }
+
+  function restore(ctx, record) {
+    const { dataDir, configDir } = ctx.paths;
+    const backup = verifiedBackup(ctx, record);
     requireState(
       environmentHash(ctx) === record.environment,
       "Verify the environment against the saved copy before restoring data",
@@ -1239,19 +1246,38 @@ export async function runLauncher(host) {
           " for the next service start. Operation " +
           operation,
       );
-    } else if (command === "restore" && !mode) {
+    } else if (
+      (command === "verify-backup" || command === "restore") &&
+      !mode &&
+      !extra.length
+    ) {
       requireState(
         ["migrating", "starting", "blocked", "restoring"].includes(
           record.phase,
         ) && argument === record.operation,
-        "Expected restore with the interrupted operation ID",
+        "Expected " + command + " with the interrupted operation ID",
       );
+      if (command === "verify-backup") {
+        const backup = verifiedBackup(ctx, record);
+        requireState(
+          fileHash(join(dirname(backup), "environment")) === record.environment,
+          "Invalid environment backup",
+        );
+        return console.log(
+          JSON.stringify({
+            operation: record.operation,
+            backupId: record.backupId,
+            commit: record.active.commit,
+            verified: true,
+          }),
+        );
+      }
       restore(ctx, record);
     } else if (command === "run" && !argument) {
       return run(ctx, record, locks);
     } else
       throw new Error(
-        "Expected status, prepare, plan, activate, run or restore",
+        "Expected status, prepare, plan, activate, run, verify-backup or restore",
       );
   }
 

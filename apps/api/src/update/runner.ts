@@ -265,6 +265,19 @@ class UpdateRunner {
         );
       patchUpdateJob(jobId, { toCommit: target });
       logStream.write("# verified target " + target + "\n");
+      const backup = await updateAdapter.beforeMerge();
+      if (backup) logStream.write("# database backup: " + backup + "\n");
+      if (this.isCanceled(jobId)) {
+        this.finishCanceled(jobId);
+        logStream.end();
+        this.clearRunning(jobId);
+        return;
+      }
+      if (
+        !matchesCheckout(branch, fromCommit) ||
+        !updateAdapter.updateBoot.current()
+      )
+        throw new Error("Installation changed during update preparation");
       this.markStep(jobId, "snapshot", {
         status: "succeeded",
         startedAt: nowIso(),

@@ -106,7 +106,7 @@ function installation(t: TestContext) {
   write(upstream, "package.json", { type: "module" });
   writeFileSync(
     join(upstream, ".gitignore"),
-    "data/\ndist/\n." + app + "-recovery-*/\n." + app + "-launcher.json\n",
+    `data/\ndist/\n.env\n.${app}-recovery-*/\n.${app}-launcher.json\n`,
   );
   mkdirSync(join(upstream, "scripts"));
   for (const file of [app + "-launcher.mjs", "release-launcher.mjs"])
@@ -435,6 +435,10 @@ test("wrong migration proof blocks the second step, restore keeps the first and 
   const held = status();
   assert.equal(held.phase, "blocked");
   assert.equal(held.active.commit, first);
+  const proof = JSON.parse(command("verify-backup", held.operation));
+  assert.equal(proof.backupId, held.backupId);
+  assert.notEqual(proof.backupId, held.operation);
+  assert.equal(proof.commit, first);
   assert.equal(held.pending.commit, second);
   assert.ok(!existsSync(join(data, "admitted")));
   refused("run");
@@ -641,6 +645,7 @@ test("a changed artifact never starts and a damaged journal never selects a defa
 
 test("wrong boot proof blocks retry and restoration needs the original backup and operation", (t) => {
   const {
+    home,
     base,
     sha,
     data,
@@ -651,6 +656,7 @@ test("wrong boot proof blocks retry and restoration needs the original backup an
     control,
     interrupt,
   } = installation(t);
+  writeFileSync(join(home, ".env"), "FIXTURE=1");
   writeFileSync(join(data, "fail"), "1");
   command("activate", sha);
   refused("run");
@@ -660,8 +666,21 @@ test("wrong boot proof blocks retry and restoration needs the original backup an
   assert.equal(file("marker"), "changed");
   refused("run");
   refused("restore", "unrelated");
+  refused("verify-backup", "unrelated");
+  assert.deepEqual(JSON.parse(command("verify-backup", blocked.operation)), {
+    operation: blocked.operation,
+    backupId: blocked.operation,
+    commit: base,
+    verified: true,
+  });
+  assert.deepEqual(status(), blocked);
+  const saved = join(control, "backups", blocked.operation, "environment");
+  writeFileSync(saved, "changed");
+  refused("verify-backup", blocked.operation);
+  writeFileSync(saved, "FIXTURE=1");
   const marker = join(control, "backups", blocked.operation, "data/marker");
   writeFileSync(marker, "corrupt");
+  refused("verify-backup", blocked.operation);
   refused("restore", blocked.operation);
   assert.equal(file("marker"), "changed");
   writeFileSync(marker, "original");
