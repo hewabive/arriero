@@ -8,11 +8,13 @@ const jobsKernelDir = "apps/api/src/jobs";
 
 const sharedUpdateFiles = [
   "scripts/bootstrap-update.mjs",
+  "scripts/offline-update.mjs",
   "scripts/update-release.mjs",
   "scripts/release-launcher.mjs",
   "scripts/prepare-update.mjs",
   "apps/api/src/update/prepare.ts",
   "apps/api/src/update/prepare.test.ts",
+  "apps/api/src/update/offline.test.ts",
   "apps/api/src/update/managed.ts",
   "apps/api/src/update/launcher.test.ts",
   "apps/api/src/update/release.ts",

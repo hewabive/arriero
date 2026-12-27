@@ -14,13 +14,16 @@ function verify(commit) {
     throw new Error("Checkout changed or dirty");
 }
 
-function bootstrap(sha, mode) {
+function bootstrap(sha, mode, offline, ...extra) {
   if (
     !/^[a-f0-9]{40}$/.test(sha ?? "") ||
-    !["--plan", "--apply-stopped"].includes(mode)
+    !["--plan", "--apply-stopped"].includes(mode) ||
+    (offline !== undefined &&
+      (mode !== "--apply-stopped" || offline !== "--offline")) ||
+    extra.length
   )
     throw new Error(
-      "Usage: node bootstrap-update.mjs <verified full commit> [--plan|--apply-stopped]",
+      "Usage: node bootstrap-update.mjs <verified full commit> [--plan|--apply-stopped [--offline]]",
     );
   if (
     realpathSync(".") !== realpathSync(git("rev-parse", "--show-toplevel")) ||
@@ -77,8 +80,22 @@ function bootstrap(sha, mode) {
   verify(from);
   git("merge", "--ff-only", "--no-overwrite-ignore", sha);
   verify(sha);
-  for (const args of [["install", "--frozen-lockfile"], ["build"]]) {
-    execFileSync("pnpm", args, { stdio: "inherit" });
+  const env = offline
+    ? {
+        ...process.env,
+        npm_config_offline: "true",
+        COREPACK_ENABLE_NETWORK: "0",
+      }
+    : process.env;
+  for (const args of [
+    [
+      "install",
+      "--frozen-lockfile",
+      ...(offline ? ["--offline", "--fetch-retries=0"] : []),
+    ],
+    ["build"],
+  ]) {
+    execFileSync("pnpm", args, { stdio: "inherit", env });
     verify(sha);
   }
   const built = JSON.parse(
@@ -96,7 +113,11 @@ function bootstrap(sha, mode) {
 }
 
 try {
-  bootstrap(process.argv[2], process.argv[3] ?? "--plan");
+  bootstrap(
+    process.argv[2],
+    process.argv[3] ?? "--plan",
+    ...process.argv.slice(4),
+  );
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

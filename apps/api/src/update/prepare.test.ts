@@ -33,6 +33,7 @@ function fixture(t: TestContext, missingLock = false) {
     ...previous,
     XDG_STATE_HOME: state,
     XDG_DATA_HOME: join(dir, "cache"),
+    XDG_CACHE_HOME: join(dir, "proofs"),
     PATH: dir + ":" + previous.PATH,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -119,7 +120,7 @@ function fixture(t: TestContext, missingLock = false) {
       "const action = process.argv[2]",
       'if (action === "--version") {console.log("11.17.0");process.exit(0)}',
       'const release = JSON.parse(fs.readFileSync("update-route.json"))',
-      'if (action === "install") {if (!["--offline","--frozen-lockfile","--package-import-method=copy"].every(flag=>process.argv.includes(flag))) process.exit(11);process.exit(0)}',
+      'if (action === "install") {if (process.env.XDG_CACHE_HOME !== require("node:path").join(__dirname, "proofs") || !["--offline","--fetch-retries=0","--frozen-lockfile","--package-import-method=copy"].every(flag=>process.argv.includes(flag))) process.exit(11);process.exit(0)}',
       'if (action !== "build") process.exit(12)',
       'if (release.enter === 2 && fs.existsSync(__filename+".fail")) process.exit(73)',
       'const commit=require("node:child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim()',
@@ -252,7 +253,11 @@ test("redirected staging and package stores cannot write into the active tree", 
   const { dir, root, options, unchanged } = fixture(t);
   const link = join(dir, "alias");
   symlinkSync(root, link, "dir");
-  for (const variable of ["XDG_DATA_HOME", "XDG_STATE_HOME"]) {
+  for (const variable of [
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+  ]) {
     const before = process.env[variable];
     process.env[variable] = link;
     await assert.rejects(prepareUpdate(options), /redirected/);

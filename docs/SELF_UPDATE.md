@@ -109,6 +109,56 @@ The authenticated API accepts `POST /api/update/preparations` with the `from`, `
 
 The installer uses frozen inputs and copies packages from the pnpm store under `$XDG_DATA_HOME/pnpm/store` (default `~/.local/share/pnpm/store`). Builds receive a private home and temporary directory with a minimal environment. Smoke checks verify the API and web outputs, both commit stamps, API syntax and a SQLite query in memory. Preparation runs trusted release scripts as the service account. It provides filesystem separation without an OS sandbox. The offline option restricts package retrieval. Independent lifecycle scripts can still access the network or files available to that account. Use only reviewed application commits.
 
+## Offline transfer
+
+Use a trusted checkout on a connected builder and the original full checkout on the receiving machine. Both need Git, Linux, the same CPU architecture, glibc version, Node 24+ and a matching preinstalled pnpm 11 executable. The transport uses pnpm's v11 store layout. The kit contains the target's reachable Git history and a fresh package cache, including native dependencies and pnpm's lockfile verification records. Provision the toolchain, application data and any external resources separately.
+
+On the builder, set `from` to the full commit of the confirmed active release, or to the reviewed compatible adoption commit for a legacy installation. Set `target` to the reviewed full destination commit. Use the same commit twice to deliver only the adoption build. Choose an unused absolute path outside the checkout for `kit`.
+
+```sh
+node scripts/offline-update.mjs export "$from" "$target" "$kit"
+```
+
+Export performs frozen installs for the starting commit, each mandatory intermediate release and the target. It uses private checkouts and a new store. Allow space for the history, working trees, package store and a second copy during transfer. Transport the directory with executable bits preserved. Supply the printed `sha256`, application and approved commit list through an independent trusted channel. Anyone able to replace both the kit and its digest can supply executable code.
+
+On the receiver, run as the service account from the original clean checkout. Set `tool` to the absolute path of a trusted `scripts/offline-update.mjs` in a checkout that includes this feature. Keep its adjacent source tree available, including `apps/api/src/update/release.ts`. This also works from an older installation that lacks the tool. Set `kit` to the transferred directory and `cache` to a new private absolute path outside both the checkout and kit.
+
+```sh
+node "$tool" verify "$kit" "$sha256"
+```
+
+Compare the printed route and platform with the approved values. Verification reads the bundle in a temporary repository without installing packages. Exclude other Git operations during import.
+
+```sh
+node "$tool" import "$kit" "$sha256" "$cache"
+```
+
+Import checks the digest again on the private copy, installs each release offline and opens SQLite in memory. Only after all checks succeed does it advance the configured remote-tracking ref by fast-forward. It leaves the local branch, working tree and running service in place. Inspect any partial directory after an interruption and retry with a new path. Use trusted releases throughout. Lifecycle scripts run as the caller. Enforce network isolation separately if required.
+
+For an old installation, use the independently verified adoption commit as `ADOPTION_SHA`. The bundle carries the reviewed commits without tags. Replace the fetch and tag check in [manual adoption](#adopting-an-old-checkout) with the verified import. Extract the helper from that exact commit and inspect its plan.
+
+```sh
+helper=$(mktemp --suffix=.mjs)
+git show "$ADOPTION_SHA:scripts/bootstrap-update.mjs" > "$helper" &&
+  node "$helper" "$ADOPTION_SHA" --plan
+```
+
+Stop every writer and verify the complete backup before applying the adoption build. The selected helper must support `--offline`.
+
+```sh
+XDG_DATA_HOME="$cache" XDG_CACHE_HOME="$cache" node "$helper" "$ADOPTION_SHA" --apply-stopped --offline
+```
+
+Confirm a successful boot before installing the launcher. For an existing managed installation that supports the imported cache, use these commands in place of the fetch and preparation below. Keep the original `XDG_STATE_HOME` and restrict cache overrides to these invocations.
+
+```sh
+test "$(git rev-parse --verify '@{u}')" = "$target" &&
+  XDG_DATA_HOME="$cache" XDG_CACHE_HOME="$cache" node "$launcher" prepare "$target" --offline &&
+  node "$launcher" plan "$target"
+```
+
+Review the plan before switching. Keep the kit and cache for recovery. A later network fetch can move the tracking ref again. Recheck the approved route before preparing a new update.
+
 ## Managed activation
 
 This opt-in Linux deployment supports a direct update or a pinned sequence of up to 32 stable releases. The operator schedules one maintenance window. The launcher keeps the API offline across the mandatory intermediate releases and admits traffic only on the approved target. Ordinary startup migrations still run. Leave the existing unit in place if you need UI updates. A pull alone never installs the launcher.
@@ -405,7 +455,8 @@ The in-place runner waits for `beforeMerge` and rechecks the original branch, co
 Here `beforeRestart` performs the proxy drain (503 + bounded wait for
 non-resumable in-flight requests) before the self-`SIGTERM`.
 
-Shared files include `release.ts`, `startup.ts`, `release.test.ts`, both update scripts, `version.ts`, `runner.ts`,
+Shared files include `release.ts`, `startup.ts`, `release.test.ts`, `offline.test.ts`,
+`bootstrap-update.mjs`, `offline-update.mjs`, `update-release.mjs`, `version.ts`, `runner.ts`,
 `repository.ts`, `logs.ts`, `version.test.ts`, `runner.test.ts`,
 `utils/log-tail.ts`, plus the whole `jobs/` background-job kernel
 (`docs/BACKGROUND_JOBS.md`) that the update runner is built on — keep them

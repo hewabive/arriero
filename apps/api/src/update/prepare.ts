@@ -116,6 +116,12 @@ export async function prepareUpdate(options: Options) {
     await outsideCheckout(source, base);
     await outsideCheckout(source, store);
   }
+  if (offline && process.env.XDG_CACHE_HOME) {
+    const cache = process.env.XDG_CACHE_HOME;
+    await outsideCheckout(root, cache);
+    if (source !== root) await outsideCheckout(source, cache);
+    env.XDG_CACHE_HOME = cache;
+  }
 
   async function run(cwd: string, command: string[], capture = false) {
     signal.throwIfAborted();
@@ -208,7 +214,7 @@ export async function prepareUpdate(options: Options) {
         "--store-dir",
         store,
         "--package-import-method=copy",
-        ...(offline ? ["--offline"] : []),
+        ...(offline ? ["--offline", "--fetch-retries=0"] : []),
       ]);
       progress("build", commit);
       await run(candidate, [pnpm, "build"]);
