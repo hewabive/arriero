@@ -387,6 +387,8 @@ Three layers keep the managing browser off a stale bundle after a restart:
 
 ## Shared kit contract
 
+Arriero and rag-manager also share the managed launcher engine (`scripts/release-launcher.mjs`), preparation script, `update/prepare.ts`, `update/managed.ts` and contract tests for preparation and activation. The checker compares these files separately. Each application supplies a small launcher entry, `update/release-host.ts`, its own maintenance entry and service integration. The installer copies the entry and engine into the same private control directory. Keep both files there together. Installing a different supervisor requires a separate compatible upgrade.
+
 The update domain doubles as a **copyable kit** shared with the sibling repos
 (`llm-arena`, `rag-manager`; the canonical contract text lives in
 `llm-arena/docs/self-update.md`). The seam is `apps/api/src/update/adapter.ts`

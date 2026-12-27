@@ -3,6 +3,9 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
+  linkSync,
+  readlinkSync,
+  statSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -21,10 +24,12 @@ import { startupCheck } from "./startup.js";
 import { checkLaunch } from "./managed.js";
 import type { Release, ReleaseStep } from "./release.js";
 
+import { releaseHost } from "./release-host.js";
+const { app } = releaseHost;
 const migration = [
   'import {readFileSync,existsSync,appendFileSync} from "node:fs"',
   'import {randomUUID} from "node:crypto"',
-  'const request=JSON.parse(process.argv[2].slice("--arriero-launch=".length))',
+  'const request=JSON.parse(process.argv[2].split("=")[1])',
   'const {release}=JSON.parse(readFileSync(new URL("../update-build.json",import.meta.url)))',
   'const prior=JSON.parse(readFileSync("data/.update-state.json"))',
   "if (prior.commit!==request.from || prior.epoch!==release.enter || prior.storage!==request.storage) process.exit(3)",
@@ -56,7 +61,7 @@ const child = [
 ].join("\n");
 
 function installation(t: TestContext) {
-  const directory = mkdtempSync(join(tmpdir(), "arriero-switch-"));
+  const directory = mkdtempSync(join(tmpdir(), app + "-switch-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const home = join(directory, "home");
   const upstream = join(directory, "upstream");
@@ -86,7 +91,7 @@ function installation(t: TestContext) {
   );
   const release = {
     schema: 1,
-    app: "arriero",
+    app: app,
     line: "stable",
     enter: 1,
     leave: 1,
@@ -101,13 +106,14 @@ function installation(t: TestContext) {
   write(upstream, "package.json", { type: "module" });
   writeFileSync(
     join(upstream, ".gitignore"),
-    "data/\ndist/\n.arriero-recovery-*/\n.arriero-launcher.json\n",
+    "data/\ndist/\n." + app + "-recovery-*/\n." + app + "-launcher.json\n",
   );
   mkdirSync(join(upstream, "scripts"));
-  copyFileSync(
-    new URL("../../../../scripts/arriero-launcher.mjs", import.meta.url),
-    join(upstream, "scripts/arriero-launcher.mjs"),
-  );
+  for (const file of [app + "-launcher.mjs", "release-launcher.mjs"])
+    copyFileSync(
+      new URL("../../../../scripts/" + file, import.meta.url),
+      join(upstream, "scripts/" + file),
+    );
   git(upstream, "add", ".");
   const commit = () => {
     git(
@@ -128,7 +134,7 @@ function installation(t: TestContext) {
   const data = join(home, "data"),
     config = join(data, "config");
   mkdirSync(config, { recursive: true });
-  const db = new Database(join(data, "arriero.db"));
+  const db = new Database(join(data, app + ".db"));
   db.exec(
     "CREATE TABLE records(value TEXT);INSERT INTO records VALUES ('initial')",
   );
@@ -145,6 +151,24 @@ function installation(t: TestContext) {
     writeFileSync(join(root, "apps/api/dist/update/maintenance.js"), migration);
     write(root, "apps/api/dist/build-info.json", { commit: id });
     writeFileSync(join(root, "apps/api/dist/index.js"), child);
+    if (releaseHost.cli) {
+      mkdirSync(join(root, "apps/api/dist/sandbox"));
+      writeFileSync(
+        join(root, "apps/api/dist/sandbox/worker-bootstrap.js"),
+        "export {}",
+      );
+      writeFileSync(
+        join(root, "apps/api/dist/cli.js"),
+        [
+          'import {existsSync,writeFileSync} from "node:fs"',
+          'writeFileSync("data/cli",JSON.parse(process.argv[2].split("=")[1]).commit)',
+          'if(existsSync("data/hold-cli")){',
+          ' setInterval(()=>{ if(!existsSync("data/hold-cli")) process.exit(0) },20)',
+          " setTimeout(()=>process.exit(2),15000)",
+          "}",
+        ].join("\n"),
+      );
+    }
     writeFileSync(join(root, "apps/api/dist/update/managed.js"), "export {}");
     writeFileSync(join(root, "apps/web/dist/index.html"), "ready");
   };
@@ -158,19 +182,13 @@ function installation(t: TestContext) {
       timeout: 15000,
     }).trim();
   const local = (...args: string[]) =>
-    node(home, "scripts/arriero-launcher.mjs", ...args);
+    node(home, "scripts/" + app + "-launcher.mjs", ...args);
   local("check-unmanaged");
   const launcher = local("install");
   const control = dirname(launcher);
   const sha = commit();
   git(home, "fetch", "--quiet");
-  const prepared = join(
-    state,
-    "arriero",
-    "updates",
-    control.split("/").at(-1)!,
-    sha,
-  );
+  const prepared = join(state, app, "updates", control.split("/").at(-1)!, sha);
   mkdirSync(prepared, { recursive: true });
   const root = join(prepared, sha);
   git(directory, "clone", "--quiet", upstream, root);
@@ -178,7 +196,7 @@ function installation(t: TestContext) {
   const fingerprint = node(root, launcher, "fingerprint");
   write(prepared, "prepared.json", {
     schema: 1,
-    app: "arriero",
+    app: app,
     arch: process.arch,
     platform: process.platform,
     node: process.version,
@@ -232,7 +250,7 @@ function installation(t: TestContext) {
     });
     write(dir, "prepared.json", {
       schema: 1,
-      app: "arriero",
+      app: app,
       arch: process.arch,
       platform: process.platform,
       node: process.version,
@@ -263,7 +281,9 @@ function installation(t: TestContext) {
         JSON.stringify(checkpoint) +
         ') process.kill(process.pid,"SIGKILL") }',
       "fs.renameSync = (src,dst) => {",
-      '  const key = dst.endsWith("/journal.json")?JSON.parse(fs.readFileSync(src)).record.phase:dst.includes(".arriero-recovery-failed-")?"displaced":dst.endsWith("/data")?"replaced":"receipt"',
+      '  const key = dst.endsWith("/journal.json")?JSON.parse(fs.readFileSync(src)).record.phase:dst.includes(".' +
+        app +
+        '-recovery-failed-")?"displaced":dst.endsWith("/data")?"replaced":"receipt"',
       '  interrupt("before:"+key)',
       "  rename(src,dst)",
       '  interrupt("after:"+key)',
@@ -301,6 +321,56 @@ function installation(t: TestContext) {
     refused,
     file,
   };
+}
+
+if (releaseHost.cli) {
+  test("CLI readers use the selected code and exclude activation and recovery", async (t) => {
+    const { sha, base, home, data, launcher, env, refused, file, command } =
+      installation(t);
+    const hold = join(data, "hold-cli");
+    writeFileSync(hold, "1");
+    const proc = spawn(process.execPath, [launcher, "rag", "status"], {
+      cwd: home,
+      env,
+      stdio: "ignore",
+    });
+    const exit = once(proc, "exit");
+    try {
+      for (let i = 0; i < 200 && !existsSync(join(data, "cli")); i++)
+        await wait(30);
+      assert.equal(file("cli"), base);
+      assert.match(refused("activate", sha), /lock unavailable/);
+    } finally {
+      rmSync(hold, { force: true });
+      await exit;
+    }
+    command("activate", sha);
+    assert.match(refused("rag", "status"), /CLI is blocked/);
+    command("run");
+    command("rag", "status");
+    assert.equal(file("cli"), sha);
+  });
+  test("recovery preserves workspace links without sharing backup inodes", (t) => {
+    const { sha, command, refused, status, data, control } = installation(t);
+    const workspace = "workspaces/snapshots/a/hash";
+    const tree = join(data, workspace);
+    mkdirSync(tree, { recursive: true });
+    writeFileSync(join(tree, "a"), "original", { mode: 0o444 });
+    linkSync(join(tree, "a"), join(tree, "b"));
+    symlinkSync("a", join(tree, "c"));
+    writeFileSync(join(data, "fail"), "1");
+    command("activate", sha);
+    refused("run");
+    const { operation, backupId } = status();
+    const backup = join(control, "backups", backupId, "data", workspace);
+    const id = (root: string, file: string) => statSync(join(root, file)).ino;
+    assert.equal(id(backup, "a"), id(backup, "b"));
+    assert.notEqual(id(tree, "a"), id(backup, "a"));
+    command("restore", operation);
+    assert.equal(id(tree, "a"), id(tree, "b"));
+    assert.notEqual(id(tree, "a"), id(backup, "a"));
+    assert.equal(readlinkSync(join(tree, "c")), "a");
+  });
 }
 
 test("a complete pinned route resumes between confirmed bridges without intermediate traffic", (t) => {
@@ -468,7 +538,9 @@ test("only the confirmed release survives restart and the previous installation 
   assert.equal(ready.active.commit, sha);
   assert.equal(file("admitted"), sha);
   assert.ok(
-    existsSync(join(control, "backups", ready.operation, "data/arriero.db")),
+    existsSync(
+      join(control, "backups", ready.operation, "data/" + app + ".db"),
+    ),
   );
   assert.ok(existsSync(join(data, "marker")));
   assert.equal(local("install"), launcher);

@@ -10,7 +10,7 @@ import {
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import type { UpdatePreparation } from "@arriero/core";
+import { releaseHost } from "./release-host.js";
 
 import { runLoggedCommand } from "../jobs/exec.js";
 import { isPathWithin } from "../path-utils.js";
@@ -24,11 +24,14 @@ type Options = {
   target: string;
   offline: boolean;
   signal: AbortSignal;
-  progress: (phase: UpdatePreparation["phase"], step: string) => void;
+  progress: (
+    phase: "checkout" | "install" | "build" | "verify",
+    step: string,
+  ) => void;
   authorize?: () => void;
 };
 
-const app = "arriero";
+const { app } = releaseHost;
 const git = ["git", "--no-replace-objects", "--no-optional-locks"];
 
 function environment(
@@ -213,12 +216,13 @@ export async function prepareUpdate(options: Options) {
       for (const file of [
         "apps/api/dist/index.js",
         "apps/api/dist/update-build.json",
-        "apps/api/dist/build-info.json",
+        ...(releaseHost.buildInfo ? ["apps/api/dist/build-info.json"] : []),
         "apps/web/dist/index.html",
       ])
         await regular(candidate, file);
       verifyBuild(candidate, app, commit);
       if (
+        releaseHost.buildInfo &&
         (
           readJson(join(candidate, "apps/api/dist/build-info.json")) as {
             commit?: string;
@@ -235,7 +239,9 @@ export async function prepareUpdate(options: Options) {
         process.execPath,
         "--input-type=module",
         "-e",
-        'import Database from "better-sqlite3"; import "@arriero/core"; const db = new Database(":memory:"); db.prepare("select 1").get(); db.close();',
+        'import Database from "better-sqlite3"; import "@' +
+          app +
+          '/core"; const db = new Database(":memory:"); db.prepare("select 1").get(); db.close();',
       ]);
       if (
         (await run(candidate, [...git, "rev-parse", "HEAD"], true)) !==
@@ -249,7 +255,7 @@ export async function prepareUpdate(options: Options) {
           process.execPath,
           fileURLToPath(
             new URL(
-              "../../../../scripts/arriero-launcher.mjs",
+              "../../../../scripts/" + app + "-launcher.mjs",
               import.meta.url,
             ),
           ),

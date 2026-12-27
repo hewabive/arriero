@@ -29,6 +29,14 @@ function jobsKernelFiles() {
 }
 
 const kitFiles = [...sharedUpdateFiles, ...jobsKernelFiles()];
+const activationFiles = [
+  "scripts/release-launcher.mjs",
+  "scripts/prepare-update.mjs",
+  "apps/api/src/update/prepare.ts",
+  "apps/api/src/update/prepare.test.ts",
+  "apps/api/src/update/managed.ts",
+  "apps/api/src/update/launcher.test.ts",
+];
 
 let failures = 0;
 let comparedSiblings = 0;
@@ -40,7 +48,9 @@ for (const sibling of siblingNames) {
     continue;
   }
   comparedSiblings += 1;
-  for (const file of kitFiles) {
+  const files =
+    sibling === "rag-manager" ? [...kitFiles, ...activationFiles] : kitFiles;
+  for (const file of files) {
     const ours = resolve(repoRoot, file);
     const theirs = resolve(siblingRoot, file);
     if (!existsSync(theirs)) {
@@ -70,3 +80,7 @@ if (failures > 0) {
 console.log(
   `update kit matches ${comparedSiblings} sibling checkout(s) across ${kitFiles.length} files.`,
 );
+if (existsSync(resolve(repoRoot, "..", "rag-manager")))
+  console.log(
+    `managed activation matches rag-manager across ${activationFiles.length} files.`,
+  );

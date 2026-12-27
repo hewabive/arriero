@@ -14,8 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { UpdatePreparationRequestSchema } from "@arriero/core";
+import { releaseHost } from "./release-host.js";
 import { prepareUpdate } from "./prepare.js";
+
+const { app } = releaseHost;
 
 function fixture(t: TestContext, missingLock = false) {
   const dir = mkdtempSync(join(tmpdir(), "prepare-"));
@@ -46,7 +48,7 @@ function fixture(t: TestContext, missingLock = false) {
   git(dir, "init", "--quiet", "--initial-branch=main", "--template=", upstream);
   const release = {
     schema: 1,
-    app: "arriero",
+    app,
     line: "stable",
     enter: 1,
     leave: 1,
@@ -75,11 +77,11 @@ function fixture(t: TestContext, missingLock = false) {
   }
   writeFileSync(
     join(upstream, ".gitignore"),
-    "node_modules/\ndist/\n.env\ndata/\nruntime/\n",
+    "node_modules/\ndist/\n.env\ndata/\nruntime/\nplugins/\n",
   );
   writeFileSync(
     join(upstream, "package.json"),
-    JSON.stringify({ name: "arriero", packageManager: "pnpm@11.17.0" }),
+    JSON.stringify({ name: app, packageManager: "pnpm@11.17.0" }),
   );
   writeFileSync(join(upstream, "pnpm-lock.yaml"), "lock\n");
   writeFileSync(join(upstream, "pnpm-workspace.yaml"), "packages: []\n");
@@ -96,8 +98,10 @@ function fixture(t: TestContext, missingLock = false) {
   );
   const markers = [
     ".env",
-    "data/arriero.db",
-    "runtime/help-publishers/test/draft",
+    "data/" + app + ".db",
+    releaseHost.cli
+      ? "plugins/test/draft"
+      : "runtime/help-publishers/test/draft",
     "apps/api/dist/index.js",
     "node_modules/local",
   ];
@@ -111,7 +115,7 @@ function fixture(t: TestContext, missingLock = false) {
     [
       "#!/usr/bin/env node",
       'const fs = require("node:fs")',
-      'if (process.env.TEST_SERVICE_SECRET || process.env.ARRIERO_DATA_DIR || fs.existsSync(".env") || fs.existsSync("data")) process.exit(10)',
+      'if (process.env.TEST_SERVICE_SECRET || process.env.ARRIERO_DATA_DIR || process.env.RAG_MANAGER_DATA_DIR || fs.existsSync(".env") || fs.existsSync("data")) process.exit(10)',
       "const action = process.argv[2]",
       'if (action === "--version") {console.log("11.17.0");process.exit(0)}',
       'const release = JSON.parse(fs.readFileSync("update-route.json"))',
@@ -119,10 +123,13 @@ function fixture(t: TestContext, missingLock = false) {
       'if (action !== "build") process.exit(12)',
       'if (release.enter === 2 && fs.existsSync(__filename+".fail")) process.exit(73)',
       'const commit=require("node:child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim()',
-      'fs.mkdirSync("apps/api/dist",{recursive:true})',
+      'fs.mkdirSync("apps/api/dist/update",{recursive:true})',
+      'fs.mkdirSync("apps/api/dist/sandbox",{recursive:true})',
+      'const omitted=fs.existsSync(__filename+".omit")?fs.readFileSync(__filename+".omit","utf8"):""',
+      'for(const name of ["update/managed.js","update/maintenance.js","cli.js","sandbox/worker-bootstrap.js"])if(name!==omitted)fs.writeFileSync("apps/api/dist/"+name,"export {}")',
       'fs.mkdirSync("apps/web/dist",{recursive:true})',
       'fs.mkdirSync("apps/api/node_modules")',
-      'for(const dep of ["better-sqlite3","@arriero"])fs.symlinkSync(' +
+      `for(const dep of ["better-sqlite3","@${app}"])fs.symlinkSync(` +
         JSON.stringify(modules) +
         '+"/"+dep,"apps/api/node_modules/"+dep)',
       'fs.writeFileSync("apps/api/dist/index.js","throw Error(\\"Do not start the server\\")")',
@@ -209,6 +216,21 @@ test("preparation rejects an unapproved target and cleans up after a later build
   unchanged();
 });
 
+test("incomplete builds fail preparation before a route is approved", async (t) => {
+  const { dir, options, empty, unchanged } = fixture(t);
+  for (const file of [
+    "update/maintenance.js",
+    ...(releaseHost.cli ? ["cli.js", "sandbox/worker-bootstrap.js"] : []),
+  ]) {
+    writeFileSync(join(dir, "pnpm.omit"), file);
+    await assert.rejects(prepareUpdate(options), (error: Error) =>
+      error.message.includes("apps/api/dist/" + file),
+    );
+    empty();
+    unchanged();
+  }
+});
+
 test("a missing lockfile blocks the whole route before installation", async (t) => {
   const { options, unchanged, empty } = fixture(t, true);
   let installed = false;
@@ -237,23 +259,4 @@ test("redirected staging and package stores cannot write into the active tree", 
     process.env[variable] = before!;
   }
   unchanged();
-});
-
-test("preparation requests cannot start or restart an application or specify a directory", () => {
-  const request = {
-    from: "a".repeat(40),
-    target: "b".repeat(40),
-    boot: "c446493a-8b94-478e-a06d-52a34cc60aba",
-  };
-  assert.equal(UpdatePreparationRequestSchema.parse(request).offline, false);
-  for (const extra of [
-    { restart: true },
-    { directory: "/" },
-    { command: "install" },
-  ])
-    assert.equal(
-      UpdatePreparationRequestSchema.safeParse({ ...request, ...extra })
-        .success,
-      false,
-    );
 });

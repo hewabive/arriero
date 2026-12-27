@@ -6,15 +6,22 @@ import { z } from "zod";
 import { readBuild, readJson } from "./release.js";
 import { prepareStartup } from "./startup.js";
 
-const argument = process.argv.find((value) =>
-  value.startsWith("--arriero-launch="),
-);
+import { isMainThread } from "node:worker_threads";
+import { releaseHost } from "./release-host.js";
+const { app } = releaseHost;
+const flag = "--" + app + "-launch=";
+const argument = process.argv[2]?.startsWith(flag)
+  ? process.argv[2]
+  : undefined;
+const cli = releaseHost.cli && process.argv[1]?.endsWith("/dist/cli.js");
+if (argument && cli) process.argv.splice(2, 1);
 const launchFields = {
   attempt: z.string().uuid(),
   commit: z.string().regex(/^[a-f0-9]{40}$/),
   dataDir: z.string(),
   configDir: z.string(),
-  runtimeDir: z.string(),
+  runtimeDir: z.string().optional(),
+  pluginsDir: z.string().optional(),
   installationDir: z.string(),
 };
 const handshake = argument
@@ -34,7 +41,7 @@ const handshake = argument
           })
           .strict(),
       ])
-      .parse(JSON.parse(argument.slice("--arriero-launch=".length)))
+      .parse(JSON.parse(argument.slice(flag.length)))
   : null;
 
 export const managedLaunch = handshake !== null;
@@ -45,26 +52,31 @@ export function managerStartup(
   dataDir: string,
   configDir: string,
 ) {
-  if (!handshake) return prepareStartup(root, "arriero", dataDir, configDir);
-  const { commit, release } = readBuild(root, "arriero");
+  const worker =
+    releaseHost.auxiliaryWorker ||
+    (!isMainThread && !!process.env[releaseHost.installationVariable]);
+  if (!handshake && !worker)
+    return prepareStartup(root, app, dataDir, configDir);
+  const { commit, release } = readBuild(root, app);
   const transition =
     release.leave !== release.enter || release.writes === "state";
   if (!transition) {
     if (maintenanceLaunch) throw new Error("Unexpected migration request");
-    return prepareStartup(root, "arriero", dataDir, configDir);
+    return prepareStartup(root, app, dataDir, configDir);
   }
-  const input = handshake.protocol === 2 ? handshake : null;
+  const input = handshake?.protocol === 2 ? handshake : null;
   if (
     !commit ||
-    commit !== handshake.commit ||
-    !process.connected ||
-    !process.send ||
-    process.argv[1] !==
-      join(
-        root,
-        "apps/api/dist",
-        input ? "update/maintenance.js" : "index.js",
-      ) ||
+    (!worker &&
+      (commit !== handshake?.commit ||
+        !process.connected ||
+        !process.send ||
+        process.argv[1] !==
+          join(
+            root,
+            "apps/api/dist",
+            input ? "update/maintenance.js" : cli ? "cli.js" : "index.js",
+          ))) ||
     (input &&
       (input.from === commit ||
         input.epoch !== release.enter ||
@@ -73,7 +85,7 @@ export function managerStartup(
   )
     throw new Error("Unapproved release transition");
   const valid = () => {
-    const storage = [dataDir, configDir, join(dataDir, "arriero.db")]
+    const storage = [dataDir, configDir, join(dataDir, app + ".db")]
       .map((path) => {
         if (realpathSync(path) !== path)
           throw new Error("Redirected storage during transition");
@@ -85,7 +97,7 @@ export function managerStartup(
       (!input || input.storage === storage) &&
       isDeepStrictEqual(readJson(join(dataDir, ".update-state.json")), {
         schema: 1,
-        app: "arriero",
+        app: app,
         line: "stable",
         epoch: input?.epoch ?? release.leave,
         reader: input?.reader ?? release.ships,
@@ -131,13 +143,16 @@ export function reportMigration(bootId: string, epoch: number, reader: number) {
 export function checkLaunch(locations: {
   dataDir: string;
   configDir: string;
-  runtimeDir: string;
+  runtimeDir?: string;
+  pluginsDir?: string;
   installationDir: string;
   commit: string | null;
 }) {
   if (!handshake) {
     if (
-      lstatSync(join(locations.installationDir, ".arriero-launcher.json"), {
+      isMainThread &&
+      !releaseHost.auxiliaryWorker &&
+      lstatSync(join(locations.installationDir, "." + app + "-launcher.json"), {
         throwIfNoEntry: false,
       })
     )
@@ -151,12 +166,14 @@ export function checkLaunch(locations: {
     handshake.dataDir !== locations.dataDir ||
     handshake.configDir !== locations.configDir ||
     handshake.runtimeDir !== locations.runtimeDir ||
+    handshake.pluginsDir !== locations.pluginsDir ||
     handshake.installationDir !== locations.installationDir
   )
     throw new Error("Launcher and release disagree on the installation");
   process.once("disconnect", () => {
     process.kill(process.pid, "SIGTERM");
   });
+  if (cli) process.channel?.unref();
 }
 
 export function reportReady(bootId: string, admit: () => void) {

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { prepareUpdate } from "../apps/api/dist/update/prepare.js";
 import { readBuild } from "../apps/api/dist/update/release.js";
 
+import { releaseHost } from "../apps/api/dist/update/release-host.js";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const controller = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"]) {
@@ -14,10 +15,10 @@ try {
     throw new Error(
       "Usage: node scripts/prepare-update.mjs <target SHA> [--offline]",
     );
-  const { commit: from } = readBuild(root, "arriero");
+  const { commit: from } = readBuild(root, releaseHost.app);
   const directory = await prepareUpdate({
     root,
-    sourceRoot: process.env.ARRIERO_INSTALLATION_DIR || root,
+    sourceRoot: process.env[releaseHost.installationVariable] || root,
     from,
     target,
     offline: mode === "--offline",
