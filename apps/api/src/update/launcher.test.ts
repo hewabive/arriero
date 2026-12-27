@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
+  closeSync,
   copyFileSync,
   linkSync,
   readlinkSync,
@@ -9,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -21,7 +23,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import Database from "better-sqlite3";
 import { startupCheck } from "./startup.js";
-import { checkLaunch } from "./managed.js";
+import { checkLaunch, guardDataDirectory } from "./managed.js";
 import type { Release, ReleaseStep } from "./release.js";
 
 import { releaseHost } from "./release-host.js";
@@ -54,9 +56,19 @@ const child = [
   '  process.once("message",message=>{',
   '    if (message.bootId!==bootId || message.type!=="committed") process.exit(2)',
   '    writeFileSync("data/admitted",request.commit)',
+  '    if (existsSync("data/serve")) {',
+  '      process.on("message",({type,token})=>{',
+  '        writeFileSync("data/control",type)',
+  "        if(!token)return",
+  '        if(type==="drain" && existsSync("data/busy"))process.send({type:"busy",token,reason:"test job"})',
+  '        else process.send({type:type==="drain"?"drained":"resumed",token})',
+  "      })",
+  "      setTimeout(()=>process.exit(2),30000)",
+  "      return",
+  "    }",
   "    process.exit(0)",
   "  })",
-  '  process.send({...request,type:"ready",bootId,attempt:existsSync("data/fail")?randomUUID():request.attempt})',
+  '  process.send({...request,type:"ready",drain:1,bootId,attempt:existsSync("data/fail")?randomUUID():request.attempt})',
   "}",
 ].join("\n");
 
@@ -349,6 +361,80 @@ function installation(t: TestContext) {
   };
 }
 
+test("an ordinary writer prevents a managed takeover and refuses a locked directory", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), app + "-writer-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const other = join(directory, "other");
+  mkdirSync(other);
+  guardDataDirectory(directory);
+  assert.equal(spawnSync("flock", ["-n", directory, "true"]).status, 1);
+  assert.equal(spawnSync("flock", ["-s", "-n", directory, "true"]).status, 0);
+  const fd = openSync(other, "r");
+  try {
+    execFileSync("flock", ["-n", "3"], {
+      stdio: ["ignore", "ignore", "pipe", fd],
+    });
+    assert.throws(() => guardDataDirectory(other), /release launcher/);
+  } finally {
+    closeSync(fd);
+  }
+});
+
+test("managed drain waits for the current boot, releases on timeout and excludes other writers", async (t) => {
+  const {
+    data,
+    control,
+    launcher,
+    env,
+    home,
+    sha,
+    file,
+    status,
+    command,
+    refused,
+  } = installation(t);
+  assert.match(refused("drain"), /confirmed service/);
+  assert.match(refused("drain", "0"), /drain/);
+  assert.match(refused("resume", "1"), /resume/);
+  writeFileSync(join(data, "serve"), "1");
+  writeFileSync(join(data, "busy"), "1");
+  const proc = spawn(process.execPath, [launcher, "run"], {
+    cwd: home,
+    env,
+    stdio: "ignore",
+  });
+  const exit = once(proc, "exit");
+  try {
+    for (let i = 0; i < 200 && !existsSync(join(control, "drain.sock")); i++)
+      await wait(30);
+    assert.match(refused("drain", "1"), /Still busy: test job/);
+    for (let i = 0; i < 100 && file("control") !== "resume"; i++)
+      await wait(20);
+    assert.equal(file("control"), "resume");
+    rmSync(join(data, "busy"));
+    const current = status();
+    const result = JSON.parse(command("drain", "3"));
+    assert.deepEqual(result, {
+      attempt: current.attempt,
+      bootId: current.bootId,
+      result: "drained",
+    });
+    assert.equal(file("control"), "drain");
+    assert.deepEqual(JSON.parse(command("drain")), result);
+    assert.match(refused("activate", sha), /lock unavailable/);
+    if (releaseHost.cli)
+      assert.match(refused("rag", "status"), /lock unavailable/);
+    assert.equal(JSON.parse(command("resume")).result, "resumed");
+    assert.equal(file("control"), "resume");
+    if (releaseHost.cli) command("rag", "status");
+    assert.deepEqual(status(), current);
+  } finally {
+    proc.kill("SIGTERM");
+    await exit;
+  }
+  assert.match(refused("drain"), /ENOENT|ECONNREFUSED/);
+});
+
 if (releaseHost.cli) {
   test("CLI readers use the selected code and exclude activation and recovery", async (t) => {
     const { sha, base, home, data, launcher, env, refused, file, command } =
@@ -572,9 +658,26 @@ test("only the confirmed release survives restart and the previous installation 
     file,
     local,
     home,
+    refused,
     launcher,
   } = installation(t);
   assert.throws(() => local("check-unmanaged"), /release launcher/);
+  assert.throws(() => guardDataDirectory(data), /release launcher/);
+  assert.throws(
+    () =>
+      checkLaunch({
+        installationDir: join(home, "foreign"),
+        dataDir: data,
+        configDir: join(data, "config"),
+        commit: base,
+      }),
+    /release launcher/,
+  );
+  const owner = join(data, "." + app + "-launcher.json");
+  const binding = readFileSync(owner);
+  writeFileSync(owner, JSON.stringify({ control: home }));
+  assert.match(refused("activate", sha), /data binding/);
+  writeFileSync(owner, binding);
   assert.throws(
     () =>
       checkLaunch({
@@ -730,6 +833,7 @@ test("restore resumes across interruption of staging, both renames and the final
     readFileSync(join(status().failedData, "marker"), "utf8"),
     "changed",
   );
+  assert.throws(() => guardDataDirectory(data), /release launcher/);
 });
 
 test("a changed artifact never starts and a damaged journal never selects a default", (t) => {

@@ -63,6 +63,10 @@ async function runScanPass(refresh: boolean): Promise<void> {
   }
 }
 
+export function modelScanBusy(): boolean {
+  return running !== null;
+}
+
 export function startModelScan(input?: {
   refresh?: boolean | undefined;
 }): ModelScanState {

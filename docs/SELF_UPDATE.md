@@ -205,14 +205,20 @@ node "$launcher" plan "$target"
 
 Omit `--offline` to allow dependency retrieval. A successful preparation leaves the API running. The launcher’s `plan` command validates prepared files against the current installation and prints each exact commit, input and output epochs, reader requirements and number of backups. Budget for a full copy per step, including the target. Keep every release and its dependencies available through recovery.
 
-If `requiresMigrationApproval` is true, review the migration and recovery procedure for **every** step. Only after approval, replace the activation command below with `node "$launcher" activate "$target" --allow-migrations`. The plain command refuses an epoch transition or `writes: state`. Drain traffic and stop all writers before the following steps. **Stop on any command failure.**
+If `requiresMigrationApproval` is true, review the migration and recovery procedure for **every** step. Only after approval, replace the activation command below with `node "$launcher" activate "$target" --allow-migrations`. The plain command refuses an epoch transition or `writes: state`. Stop routing traffic and finish independent writes before draining. **Stop on any command failure.**
 
 ```bash
-systemctl --user stop arriero.service
+node "$launcher" drain 60 && systemctl --user stop arriero.service
 node "$launcher" activate "$target"
 systemctl --user start arriero.service
 node "$launcher" status
 ```
+
+`drain [seconds]` defaults to 60 seconds and accepts 1–3600. It contacts only the current confirmed boot through a Unix socket in the private launcher directory. The API returns 503 with `Retry-After` to new requests and waits for existing handlers and response transfers. A busy timeout requests automatic resumption and exits with an error. No signal is sent to stop the service. Success keeps admission closed until the service stops or you run `node "$launcher" resume`. If the stop fails or the reply is lost, resume explicitly and verify service health before retrying. A restart clears this state. Drain again after a new boot.
+
+Arriero waits for proxy requests and stream sessions, registered jobs, download checks, model scans, webapp autostart, scheduled maintenance passes and package installations. Downloads already running can finish. Queued downloads and new maintenance passes wait. Passive metrics and instance event streams can stay open until service shutdown. This command leaves engine ownership and the configured shutdown policy unchanged.
+
+Installation also binds `data/.arriero-launcher.json` to the control directory. A different checkout using this version refuses direct startup on marked data. Ordinary Linux processes with `flock` on PATH share a data directory lock. Adoption and activation need exclusive access. This protection is cooperative. Stop older binaries, external tools, independent workers and other writers separately. Keep the service account's control directory private and Linux `/proc/self/fd` accessible. Older supervisors or releases without drain support require the manual procedure of closing traffic, checking idle workers and stopping the service before activation.
 
 Activation queues the reviewed route and prints the operation ID. Journal schema 2 binds the installation to the filesystem identities of the data directory, configuration directory and SQLite database. The launcher verifies the full route before the first migration and checks each build again before use. Before **each step** it copies and verifies the data tree and any installation `.env`, then runs SQLite `quick_check` on a separate copy including the WAL. The backup excludes runtime and external paths.
 

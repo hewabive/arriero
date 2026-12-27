@@ -17,6 +17,8 @@ const sharedUpdateFiles = [
   "apps/api/src/update/prepare.test.ts",
   "apps/api/src/update/offline.test.ts",
   "apps/api/src/update/managed.ts",
+  "apps/api/src/update/drain.ts",
+  "apps/api/src/update/drain.test.ts",
   "apps/api/src/update/launcher.test.ts",
   "apps/api/src/update/release.ts",
   "apps/api/src/update/release.test.ts",

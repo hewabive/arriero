@@ -8,6 +8,7 @@ import { managerEnv, managerEnvNonEmpty } from "./manager-env.js";
 import { isPathWithin } from "./path-utils.js";
 import {
   checkLaunch,
+  guardDataDirectory,
   maintenanceLaunch,
   managerStartup,
 } from "./update/managed.js";
@@ -201,6 +202,7 @@ export const config = {
 };
 
 mkdirSync(config.dataDir, { recursive: true });
+guardDataDirectory(config.dataDir);
 mkdirSync(config.configDir, { recursive: true });
 mkdirSync(config.presetsDir, { recursive: true });
 mkdirSync(config.instancesDir, { recursive: true });

@@ -3,6 +3,12 @@ import { serve } from "@hono/node-server";
 import { pruneMissingArgumentCatalogs } from "./arguments/repository.js";
 import { config, updateBoot } from "./config.js";
 import { managedLaunch, reportReady } from "./update/managed.js";
+import { ServiceDrain } from "./update/drain.js";
+import {
+  activeIntervalPasses,
+  pauseIntervalLoops,
+} from "./utils/interval-loop.js";
+import { modelScanBusy } from "./models/scan-runner.js";
 import { initConfigStores } from "./config-store/registry.js";
 import { untrackMachineStateFiles } from "./config-git/machine-state.js";
 import { normalizeConfigFiles } from "./config-normalize.js";
@@ -10,6 +16,8 @@ import { migrate } from "./db/index.js";
 import {
   adoptHfDownloadQueue,
   beginHfDownloadQueueShutdown,
+  hfDownloadBusy,
+  pauseHfDownloads,
 } from "./hf/download-queue.js";
 import { logger } from "./logger.js";
 import {
@@ -20,6 +28,7 @@ import {
 import { runMigrations } from "./migrations/index.js";
 import { ensureConfigScaffold } from "./proxy/config-files.js";
 import { apiProxyPendingResume } from "./proxy/pending-resume.js";
+import { apiProxyInflight } from "./proxy/inflight.js";
 import { apiProxyStats } from "./proxy/stats.js";
 import {
   pruneApiProxyTraceHistory,
@@ -50,7 +59,7 @@ import { ensureResourcePoolsScaffold } from "./resources/repository.js";
 import { augmentProcessPath } from "./system/path-repair.js";
 import { sweepSourceCloneStaging } from "./sources/operations.js";
 import { reconcileComponents } from "./components/help.js";
-import { shutdownActiveJobs } from "./jobs/registry.js";
+import { anyActiveJobs, shutdownActiveJobs } from "./jobs/registry.js";
 import { prerequisiteInstallRunner } from "./prerequisites/install-runner.js";
 import { supervisor } from "./process/supervisor.js";
 import { initializeEnvironments } from "./envs/service.js";
@@ -203,6 +212,28 @@ bootStep("check proxy pipeline graphs", () => {
 });
 
 let accepting = !managedLaunch;
+const drain = new ServiceDrain({
+  pause() {
+    pauseIntervalLoops(true);
+    pauseHfDownloads(true);
+    return Promise.all([autostart, pendingResume?.verified]);
+  },
+  resume() {
+    if (shutdownStarted) return;
+    pauseIntervalLoops(false);
+    pauseHfDownloads(false);
+  },
+  busy: () => {
+    const busy: string[] = [];
+    if (apiProxyInflight.activeCount() || apiProxyStreamSessions.size())
+      busy.push("proxy");
+    if (anyActiveJobs() || hfDownloadBusy()) busy.push("jobs");
+    if (modelScanBusy()) busy.push("model scan");
+    if (activeIntervalPasses()) busy.push("maintenance");
+    if (prerequisiteInstallRunner.isRunning()) busy.push("prerequisites");
+    return busy;
+  },
+});
 let admit!: () => void;
 const admitted = new Promise<void>((resolve) => {
   admit = resolve;
@@ -211,7 +242,16 @@ const server = serve(
   {
     fetch: (request, env) =>
       accepting
-        ? app.fetch(request, env)
+        ? managedLaunch
+          ? drain.fetch(
+              env.outgoing,
+              () => app.fetch(request, env),
+              request.method === "GET" &&
+                /^\/api\/(system\/metrics\/stream|instances\/[^/]+\/events)$/.test(
+                  new URL(request.url).pathname,
+                ),
+            )
+          : app.fetch(request, env)
         : new Response("Release activation in progress", {
             status: 503,
             headers: { "Retry-After": "2" },
@@ -232,10 +272,14 @@ const server = serve(
       updateBoot.confirm();
       if (managedLaunch) {
         if (!updateBoot.current()) throw new Error("Unverified manager boot");
-        reportReady(updateBoot.bootId, () => {
-          accepting = true;
-          admit();
-        });
+        reportReady(
+          updateBoot.bootId,
+          () => {
+            accepting = true;
+            admit();
+          },
+          drain,
+        );
       }
     } else if (managedLaunch) {
       throw new Error("Required startup checks failed during activation");
@@ -274,7 +318,7 @@ const server = serve(
 
 if (managedLaunch) await admitted;
 
-void autostartWebapps()
+const autostart = autostartWebapps()
   .then((autostarted) => {
     if (autostarted.started > 0 || autostarted.failed > 0) {
       logger.info({ autostarted }, "webapp autostart finished");

@@ -1,8 +1,18 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  openSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import type { ServiceDrain } from "./drain.js";
+import { findExecutableInPath } from "../system/tool-probe.js";
 import { readBuild, readJson } from "./release.js";
 import { prepareStartup } from "./startup.js";
 
@@ -140,6 +150,35 @@ export function reportMigration(bootId: string, epoch: number, reader: number) {
   );
 }
 
+const unmarked = !managedLaunch && isMainThread && !releaseHost.auxiliaryWorker;
+const marked = (root: string) =>
+  !!lstatSync(join(root, "." + app + "-launcher.json"), {
+    throwIfNoEntry: false,
+  });
+let lockedData: string | undefined;
+
+export function guardDataDirectory(dataDir: string) {
+  if (!unmarked || lockedData === dataDir) return;
+  if (marked(dataDir))
+    throw new Error("Use the release launcher for managed data");
+  if (process.platform !== "linux") return;
+  const flock = findExecutableInPath("flock", process.env.PATH);
+  if (!flock) return;
+  const fd = openSync(dataDir, constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    execFileSync(flock, ["--shared", "--nonblock", "3"], {
+      stdio: ["ignore", "ignore", "pipe", fd],
+    });
+    if (marked(dataDir)) throw new Error("Data was adopted during startup");
+    lockedData = dataDir;
+  } catch (cause) {
+    closeSync(fd);
+    throw new Error("Cannot share the data directory with a release launcher", {
+      cause,
+    });
+  }
+}
+
 export function checkLaunch(locations: {
   dataDir: string;
   configDir: string;
@@ -149,14 +188,10 @@ export function checkLaunch(locations: {
   commit: string | null;
 }) {
   if (!handshake) {
-    if (
-      isMainThread &&
-      !releaseHost.auxiliaryWorker &&
-      lstatSync(join(locations.installationDir, "." + app + "-launcher.json"), {
-        throwIfNoEntry: false,
-      })
-    )
+    if (unmarked && marked(locations.installationDir))
       throw new Error("Start this installation through its release launcher");
+    if (unmarked && lstatSync(locations.dataDir, { throwIfNoEntry: false }))
+      guardDataDirectory(locations.dataDir);
     return;
   }
   if (
@@ -176,7 +211,11 @@ export function checkLaunch(locations: {
   if (cli) process.channel?.unref();
 }
 
-export function reportReady(bootId: string, admit: () => void) {
+export function reportReady(
+  bootId: string,
+  admit: () => void,
+  drain: ServiceDrain,
+) {
   if (!handshake) return admit();
   if (maintenanceLaunch) throw new Error("Maintenance cannot admit traffic");
   process.once("message", (message) => {
@@ -189,11 +228,17 @@ export function reportReady(bootId: string, admit: () => void) {
       .strict()
       .safeParse(message);
     if (!result.success) throw new Error("Invalid launcher acknowledgment");
+    process.on("message", (request) => {
+      drain.control(request, (reply) => {
+        if (process.connected) process.send!(reply);
+      });
+    });
     admit();
   });
   process.send!({
     type: "ready",
     protocol: 1,
+    drain: 1,
     attempt: handshake.attempt,
     commit: handshake.commit,
     bootId,

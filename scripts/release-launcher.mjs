@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { execFileSync, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { createServer, request as requestHttp } from "node:http";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -721,6 +722,161 @@ export async function runLauncher(host) {
     );
   }
 
+  const drainSocket = (fd) => "/proc/self/fd/" + fd + "/drain.sock";
+
+  function serveDrain(ctx, record, child, fd) {
+    const directory = statSync(ctx.control);
+    requireState(
+      directory.uid === process.getuid() && !(directory.mode & 0o077),
+      "Drain control requires a private launcher directory",
+    );
+    const socket = drainSocket(fd);
+    if (present(socket)) {
+      requireState(
+        lstatSync(socket).isSocket(),
+        "Unexpected drain socket entry",
+      );
+      rmSync(socket);
+    }
+    let gate;
+    let pending;
+    let held = false;
+    function release() {
+      held = false;
+      if (gate !== undefined) closeSync(gate);
+      gate = undefined;
+    }
+    function cancel() {
+      if (child.connected) child.send({ type: "resume" });
+      release();
+    }
+    const { attempt, bootId } = record;
+    const server = createServer((req, res) => {
+      const reply = (status, result) => {
+        res.writeHead(status, { Connection: "close" });
+        res.end(JSON.stringify({ attempt, bootId, result }));
+      };
+      const seconds = Number(req.headers["x-drain-seconds"]);
+      if (
+        req.method !== "POST" ||
+        req.headers["x-attempt"] !== attempt ||
+        req.headers["x-boot"] !== bootId ||
+        !["/drain", "/resume"].includes(req.url) ||
+        !Number.isInteger(seconds) ||
+        seconds < 1 ||
+        seconds > 3600 ||
+        !child.connected
+      )
+        return reply(409, "Wrong service boot or request");
+      if (pending) return reply(409, "Another request is in progress");
+      if (req.url === "/drain") {
+        if (held) return reply(200, "drained");
+        if (host.cli) {
+          try {
+            gate = lock(join(ctx.control, "installation.json"));
+          } catch {
+            return reply(409, "Cannot exclude CLI writers");
+          }
+        }
+      }
+      const token = randomUUID();
+      const expected = req.url === "/drain" ? "drained" : "resumed";
+      const finish = (error) => {
+        if (pending !== finish) return;
+        pending = undefined;
+        clearTimeout(timer);
+        child.off("message", receive);
+        if (error) cancel();
+        else if (expected === "drained") held = true;
+        else release();
+        if (!res.destroyed) reply(error ? 409 : 200, error ?? expected);
+      };
+      let reason = "Service did not confirm drain or resume";
+      function receive(message) {
+        if (message?.token !== token) return;
+        if (message.type === expected) finish();
+        else if (message.type === "busy" && typeof message.reason === "string")
+          reason = "Still busy: " + message.reason;
+        else finish("Service refused drain or resume");
+      }
+      pending = finish;
+      const timer = setTimeout(() => finish(reason), seconds * 1000);
+      res.once("close", () => finish("Operator disconnected"));
+      child.on("message", receive);
+      child.send({ type: req.url.slice(1), token });
+    });
+    server.on("error", (error) =>
+      console.error("Drain control unavailable", error.message),
+    );
+    server.listen(socket);
+    return () => {
+      pending?.("Service stopped");
+      server.close();
+      server.closeAllConnections();
+      release();
+    };
+  }
+
+  async function controlDrain(ctx, command, seconds) {
+    requireState(
+      Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600,
+      "Drain timeout must be 1 to 3600 seconds",
+    );
+    const { phase, attempt, bootId } = load(ctx);
+    requireState(
+      phase === "ready" && uuid(attempt) && uuid(bootId),
+      "No confirmed service boot",
+    );
+    const fd = openSync(
+      ctx.control,
+      constants.O_DIRECTORY | constants.O_NOFOLLOW,
+    );
+    try {
+      const response = await new Promise((resolve, reject) => {
+        const req = requestHttp(
+          {
+            socketPath: drainSocket(fd),
+            agent: false,
+            method: "POST",
+            path: "/" + command,
+            headers: {
+              "x-attempt": attempt,
+              "x-boot": bootId,
+              "x-drain-seconds": seconds,
+            },
+            signal: AbortSignal.timeout((seconds + 3) * 1000),
+          },
+          resolve,
+        );
+        req.on("error", reject);
+        req.end();
+      });
+      let body = "";
+      for await (const chunk of response) {
+        body += chunk;
+        requireState(body.length < 4096, "Invalid control reply");
+      }
+      const reply = JSON.parse(body);
+      const current = load(ctx);
+      requireState(
+        reply.attempt === attempt &&
+          reply.bootId === bootId &&
+          current.phase === "ready" &&
+          current.attempt === attempt &&
+          current.bootId === bootId,
+        "Service boot changed",
+      );
+      requireState(
+        response.statusCode === 200 &&
+          reply.result === (command === "drain" ? "drained" : "resumed"),
+        reply.result,
+      );
+      console.log(body);
+    } finally {
+      closeSync(fd);
+    }
+  }
+
   function supervise(ctx, record, root, locks) {
     const switching = record.phase === "starting";
     const commit = switching ? record.pending.commit : record.active.commit;
@@ -743,6 +899,7 @@ export async function runLauncher(host) {
       },
     );
     let admitted = false;
+    let closeDrain;
     let stopping = false;
     let failure = null;
     let killTimer;
@@ -798,11 +955,19 @@ export async function runLauncher(host) {
         admitted = true;
         clearTimeout(deadline);
         child.send({ type: "committed", attempt, bootId: message.bootId });
+        if (message.drain === 1) {
+          try {
+            closeDrain = serveDrain(ctx, record, child, locks[0]);
+          } catch (error) {
+            console.error("Drain control unavailable", error.message);
+          }
+        }
       } catch (error) {
         fail(error);
       }
     });
     child.once("close", (code, signal) => {
+      closeDrain?.();
       clearTimeout(deadline);
       clearTimeout(killTimer);
       if (!admitted) {
@@ -1043,6 +1208,12 @@ export async function runLauncher(host) {
     mkdirSync(ctx.control, { recursive: true, mode: 0o700 });
     lock(ctx.control);
     lock(ctx.paths.dataDir);
+    const owner = marker(ctx.paths.dataDir);
+    if (present(owner))
+      requireState(
+        read(owner).control === ctx.control && present(ctx.journal),
+        "Data already belongs to a managed installation",
+      );
     const path = join(ctx.control, "launcher.mjs");
     const installedKernel = join(ctx.control, "release-launcher.mjs");
     const installedSpace = join(ctx.control, "update-space.mjs");
@@ -1105,6 +1276,7 @@ export async function runLauncher(host) {
         {},
       );
     }
+    if (!present(owner)) write(owner, { control: ctx.control });
     if (!present(marker(home))) write(marker(home), { control: ctx.control });
     console.log(path);
   }
@@ -1131,6 +1303,29 @@ export async function runLauncher(host) {
       read(marker(ctx.home)).control === ctx.control,
       "Launcher installation changed",
     );
+    if (present(ctx.paths.dataDir)) {
+      const owner = marker(ctx.paths.dataDir);
+      requireState(
+        present(owner) && read(owner).control === ctx.control,
+        "Managed data binding changed",
+      );
+    }
+    if (
+      (command === "drain" || command === "resume") &&
+      !mode &&
+      !extra.length
+    ) {
+      requireState(
+        argument === undefined ||
+          (command === "drain" && /^[1-9][0-9]{0,3}$/.test(argument)),
+        "Use drain [seconds] or resume",
+      );
+      return controlDrain(
+        ctx,
+        command,
+        Number(argument ?? (command === "drain" ? 60 : 5)),
+      );
+    }
     if (command === "plan" && !mode && !extra.length) {
       const record = load(ctx);
       requireState(record.phase === "ready", "An operation is already pending");

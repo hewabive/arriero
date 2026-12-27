@@ -16,6 +16,8 @@ import {
   enqueueHfDownload,
   getHfDownloadQueueState,
   pauseHfDownloadJob,
+  pauseHfDownloads,
+  hfDownloadBusy,
   reloadHfDownloadQueueFromStoreForTests,
   removeHfDownloadQueueJob,
   reorderHfDownloadQueue,
@@ -240,6 +242,24 @@ function historyJob(id: string) {
   assert.ok(job, `job ${id} not in history`);
   return job;
 }
+
+test("update pause keeps new downloads queued until admission reopens", async () => {
+  const stub = makeStub(
+    new Map([["config.json", { content: Buffer.from("{}"), lfs: false }]]),
+  );
+  pauseHfDownloads(true);
+  const job = await enqueueHfDownload(
+    { repoId: REPO_ID, revision: SHA, paths: ["config.json"], destDir },
+    stubOptions(stub),
+  );
+  assert.equal(job.status, "queued");
+  assert.equal(hfDownloadBusy(), false);
+  pauseHfDownloads(false);
+  assert.equal(hfDownloadBusy(), true);
+  await waitForHfDownloadQueueIdleForTests();
+  assert.equal(historyJob(job.id).status, "succeeded");
+  assert.equal(hfDownloadBusy(), false);
+});
 
 test("happy path downloads, verifies and records the manifest incrementally", async () => {
   const files = new Map<string, FixtureFile>([

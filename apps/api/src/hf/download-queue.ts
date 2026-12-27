@@ -82,6 +82,7 @@ type QueueState = {
 let state: QueueState | null = null;
 let currentRun: ActiveRun | null = null;
 let shuttingDown = false;
+let pausedForUpdate = false;
 let currentConnections: number | null = null;
 let currentTelemetry: HfTransferTelemetry | null = null;
 let slowEtaTrigger: string | null = null;
@@ -582,8 +583,17 @@ async function runActive(
   }
 }
 
+export function pauseHfDownloads(paused: boolean): void {
+  pausedForUpdate = paused;
+  if (!paused) pump();
+}
+
+export function hfDownloadBusy(): boolean {
+  return !!currentRun || pendingUpdateChecks.size > 0;
+}
+
 function pump(): void {
-  if (shuttingDown || currentRun) {
+  if (shuttingDown || pausedForUpdate || currentRun) {
     return;
   }
   const current = ensureState();
@@ -925,6 +935,7 @@ export function resetHfDownloadQueueForTests(): void {
   resetActiveJobs();
   currentRun = null;
   shuttingDown = false;
+  pausedForUpdate = false;
   currentConnections = null;
   currentTelemetry = null;
   slowEtaTrigger = null;
