@@ -1,6 +1,6 @@
 import type {
   HelpComponent,
-  HelpContext,
+  HelpReview,
   HelpManifest,
   HelpRepositorySpec,
   HelpSeries,
@@ -10,7 +10,8 @@ export const helpNames: Record<HelpComponent, string> = {
   vllm: "vLLM",
   sglang: "SGLang",
 };
-export const helpReasons: Record<HelpContext["reason"], string> = {
+export const helpReasons: Record<HelpReview["reason"], string> = {
+  base: "Base release · Compatibility unverified",
   exact: "Exact match",
   compatible: "Compatible",
   unknown: "Unknown version",

@@ -11,7 +11,7 @@ import {
   type HelpInstallation,
   HelpReviewSchema,
   HelpReleaseIndexSchema,
-  proposeHelpEdition,
+  discoverHelpEdition,
   type HelpComponent,
   type HelpTarget,
   type HelpOperation,
@@ -385,7 +385,7 @@ export class HelpDelivery {
         const repository = { origin, series };
         assertReviewed(settings, selected, repository);
         const pin = helpPin(settings, identity, helpRepositoryKey(repository));
-        const { edition: release, reason } = proposeHelpEdition(
+        const { edition: release, reason } = discoverHelpEdition(
           identity,
           index.releases,
           pin,
@@ -437,10 +437,19 @@ export class HelpDelivery {
     if (
       !release ||
       release.id !== operation.edition ||
-      canonicalJsonDigest(release.manifest) !== release.id ||
-      !proposeHelpEdition(identity, [release], pin, settings.policy).edition
+      canonicalJsonDigest(release.manifest) !== release.id
     )
       throw new StaleHelpError();
+    const proposal = discoverHelpEdition(
+      identity,
+      [release],
+      pin,
+      settings.policy,
+    );
+    if (!proposal.edition || proposal.reason !== review.reason)
+      throw new StaleHelpError();
+    if (proposal.reason === "base" && operation.action === "activate")
+      throw new Error("Base release help is for standalone reading only");
     const { id, packageCommit } = release;
     bindRelease(root, origin, review);
     const recorded = editionOrigin(root, id);

@@ -123,6 +123,12 @@ distribution metadata also covers external virtual environments. KTransformers r
 `sglang-kt` and `kt-kernel` even though it shares SGLang's parser. Missing or inconsistent evidence
 yields an unknown identity and leaves normal launch available.
 
+For a clean managed llama.cpp build, optional `baseRelease` describes the nearest observed
+`b<number>` tag, its full commit and the shortest parent distance from the build. Distance
+zero means an exact release. The actual version, commit, exact tag and fingerprint stay
+independent of this evidence. Launch snapshots preserve both. Older records and external
+version probes carry no inferred ancestry. See [reference discovery](ENGINE_HELP_EDITIONS.md#matching).
+
 Runtime catalogs carry `source.kind` of `help`, `fallback` (unverified Python options) or `reference`.
 The memo, SQLite row and adjacent catalog file require a matching local fingerprint of the launcher
 and companion libraries or Python environment files. Entries predating this fingerprint are rebuilt

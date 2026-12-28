@@ -54,6 +54,15 @@ the primary target wins over a tested entry in `compatible`, then the highest ed
 Conflicting identities and tied winners are rejected. This pure proposal never writes a selection.
 [Source Sync](ARGUMENT_HELP_WORKFLOW.md) separately compares the author's checkout with bundled inputs.
 
+For llama.cpp builds between tags, **Components** shows the actual build commit and
+the [recorded base release](BUILD.md). If the compatible policy finds no match and
+there is no pin or conflict, **Check for updates** can offer a standalone reference.
+The selected repository must explicitly cover both the base tag and its full commit
+in the primary target or a tested compatible entry. The check reports `base` and warns
+that compatibility with the intermediate build is unverified. Choose **Download for reading**
+and **Open standalone reference**. This suggestion cannot be activated or attached to
+runtime arguments. Exact-only checks skip this step. The repository protocol remains 1.
+
 ## Directory format
 
 Under `runtime/engine-help/<component>/editions/<id>/` the reader accepts only the following data.

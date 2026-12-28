@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
 
 import { cachedGpuLayersDefaults } from "../arguments/binary-defaults.js";
@@ -12,6 +13,10 @@ import {
 } from "../arguments/catalog.js";
 import { environmentDirectory, environmentEntrypoint } from "../envs/paths.js";
 import { createEnvironmentSpec } from "../envs/repository.js";
+import {
+  createLlamaOriginRepository,
+  runFixtureGit,
+} from "../test/llama-origin.js";
 import { runGit } from "../git/process.js";
 import {
   parseLaunchSnapshot,
@@ -103,12 +108,14 @@ test("build publication binds a dirty exact tag to the executable and its librar
   const built = await identifyInstallation("llama-server", path);
   assert.equal(built.evidence, "build");
   assert.equal(built.dirty, true);
+  assert.equal(built.baseRelease, undefined);
   assert.equal(built.tag, "b123");
   assert.equal(built.commit, source.commit);
   writeFileSync(join(dir, "libllama.so.0"), "replacement");
   const external = await identifyInstallation("llama-server", path);
   assert.equal(external.evidence, "version");
   assert.equal(external.tag, null);
+  assert.equal(external.baseRelease, undefined);
   assert.notEqual(external.fingerprint, built.fingerprint);
 });
 
@@ -194,4 +201,93 @@ test("external venv evidence comes from realized distribution metadata", async (
     (await identifyInstallation("ktransformers", path)).version,
     null,
   );
+});
+
+test("base release is captured at build time and survives later tags and checkout changes", async (t) => {
+  const dir = temp(t);
+  const repo = createLlamaOriginRepository("base-release");
+  const git = (...args: string[]) => runFixtureGit(repo, args);
+  assert.equal((await captureBuildSource(repo))?.baseRelease, undefined);
+  git("tag", "-a", "b120", "-m", "release");
+  const base = git("rev-parse", "HEAD");
+  const first = await captureBuildSource(repo);
+  assert.deepEqual(first?.baseRelease, {
+    tag: "b120",
+    commit: base,
+    distance: 0,
+  });
+  const binary = join(dir, "first");
+  launcher(binary, `120 (${base.slice(0, 9)})`);
+  await publishBuildIdentity(binary, repo, first);
+  git("commit", "--allow-empty", "-m", "intermediate");
+  git("tag", "b121-rc1");
+  git("commit", "--allow-empty", "-m", "development");
+  const source = await captureBuildSource(repo);
+  assert.ok(source);
+  assert.deepEqual(source.baseRelease, {
+    tag: "b120",
+    commit: base,
+    distance: 2,
+  });
+  const second = join(dir, "second");
+  launcher(second, `122 (${source.commit.slice(0, 9)})`);
+  await publishBuildIdentity(second, repo, source);
+  git("tag", "b121", "HEAD~1");
+  const third = join(dir, "moved");
+  launcher(third, `122 (${source.commit.slice(0, 9)})`);
+  await publishBuildIdentity(third, repo, source);
+  assert.equal(
+    (await identifyInstallation("llama-server", third)).baseRelease,
+    undefined,
+  );
+  git("commit", "--allow-empty", "-m", "next");
+  git("tag", "b123");
+  assert.equal((await captureBuildSource(repo))?.baseRelease?.tag, "b123");
+  rmSync(repo, { recursive: true });
+  const built = await identifyInstallation("llama-server", second);
+  assert.equal(built.version, "b122");
+  assert.equal(built.commit, source.commit);
+  assert.equal(built.tag, null);
+  assert.deepEqual(built.baseRelease, source.baseRelease);
+  assert.deepEqual(
+    (await identifyInstallation("llama-server", binary)).baseRelease,
+    first?.baseRelease,
+  );
+  assert.deepEqual(
+    parseLaunchSnapshot(
+      serializeLaunchSnapshot({
+        binaryPath: second,
+        cliArgs: [],
+        env: {},
+        cwd: dir,
+        numa: null,
+        rpcWorkers: [],
+        installation: built,
+      }),
+    )?.installation,
+    built,
+  );
+});
+
+test("nearest release considers every merge parent and refuses ties and shallow ancestry", async (t) => {
+  const repo = createLlamaOriginRepository("base-merge");
+  const git = (...args: string[]) => runFixtureGit(repo, args);
+  git("tag", "b100");
+  const side = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "side");
+  git("tag", "b99", side);
+  git("commit", "--allow-empty", "-m", "primary");
+  git("merge", "--no-ff", side, "-m", "merge");
+  assert.deepEqual((await captureBuildSource(repo))?.baseRelease, {
+    tag: "b99",
+    commit: side,
+    distance: 1,
+  });
+  const shallow = join(temp(t), "shallow");
+  git("clone", "--depth=2", pathToFileURL(repo).href, shallow);
+  assert.equal((await captureBuildSource(shallow))?.baseRelease, undefined);
+  git("tag", "b101", "HEAD^1");
+  assert.equal((await captureBuildSource(repo))?.baseRelease, undefined);
+  git("tag", "b102");
+  git("tag", "b103");
+  assert.equal((await captureBuildSource(repo))?.baseRelease, undefined);
 });

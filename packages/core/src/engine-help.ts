@@ -210,18 +210,30 @@ export function proposeHelpEdition<T extends HelpEdition>(
   );
   if (new Set(candidates.map((e) => e.id)).size !== candidates.length)
     return { edition: null, reason: "conflict" };
+  return rankHelpEditions(
+    candidates,
+    (target) => matches(target, identity),
+    policy,
+    pin ? "unavailable-pin" : editions.length ? "incompatible" : "missing",
+  );
+}
+
+function rankHelpEditions<T extends HelpEdition>(
+  candidates: readonly T[],
+  accepts: (target: HelpManifest["target"]) => boolean,
+  policy: HelpSettings["policy"],
+  fallback: HelpContext["reason"],
+): Proposal<T> {
   for (const reason of ["exact", "compatible"] as const) {
     if (reason === "compatible" && policy === "exact") break;
     const eligible = candidates.filter(({ manifest: m }) =>
-      reason === "exact"
-        ? matches(m.target, identity)
-        : m.compatible.some((t) => matches(t, identity)),
+      reason === "exact" ? accepts(m.target) : m.compatible.some(accepts),
     );
     if (!eligible.length) continue;
     const targets = eligible.flatMap((e) =>
       reason === "exact"
         ? [e.manifest.target]
-        : e.manifest.compatible.filter((t) => matches(t, identity)),
+        : e.manifest.compatible.filter(accepts),
     );
     const commits = new Set(targets.map((t) => t.commit).filter(Boolean));
     const versions = new Set(targets.map((t) => t.version).filter(Boolean));
@@ -238,14 +250,7 @@ export function proposeHelpEdition<T extends HelpEdition>(
       return { edition: null, reason: "conflict" };
     return { edition: best, reason };
   }
-  return {
-    edition: null,
-    reason: pin
-      ? "unavailable-pin"
-      : editions.length
-        ? "incompatible"
-        : "missing",
-  };
+  return { edition: null, reason: fallback };
 }
 
 export const HelpSelectionChangeSchema = z.discriminatedUnion("action", [
@@ -383,10 +388,53 @@ export const HelpReviewSchema = z.strictObject({
   indexCommit: commit,
   repository: HelpRepositorySchema.optional(),
   expected: HelpEditionIdSchema,
-  reason: HelpContextSchema.shape.reason,
+  reason: HelpContextSchema.shape.reason.or(z.literal("base")),
   release: HelpReleaseIndexSchema.shape.releases.element.nullable(),
 });
 export type HelpReview = z.infer<typeof HelpReviewSchema>;
+
+export function discoverHelpEdition<T extends HelpEdition>(
+  identity: EngineInstallationIdentity,
+  editions: readonly T[],
+  pin?: string | null,
+  policy: HelpSettings["policy"] = "compatible",
+): { edition: T | null; reason: HelpReview["reason"] } {
+  const match = proposeHelpEdition(identity, editions, pin, policy);
+  const base = identity.baseRelease;
+  if (
+    match.reason !== "incompatible" ||
+    policy !== "compatible" ||
+    pin ||
+    !base ||
+    base.distance === 0 ||
+    identity.kind !== "llama-server" ||
+    identity.evidence !== "build" ||
+    identity.dirty !== false ||
+    !identity.commit ||
+    !/^[a-f0-9]{40}$/.test(identity.commit) ||
+    identity.commit === base.commit ||
+    identity.version === base.tag ||
+    (identity.tag && /^b[0-9]+$/.test(identity.tag))
+  )
+    return match;
+  const coversBase = (target: HelpManifest["target"]) =>
+    target.version === base.tag && target.commit === base.commit;
+  const candidates = editions.filter(
+    ({ manifest }) =>
+      manifest.reader === HELP_READER &&
+      manifest.distribution === "llama.cpp" &&
+      manifest.entrypoint === "llama-server",
+  );
+  const reference = rankHelpEditions(
+    candidates,
+    coversBase,
+    policy,
+    "incompatible",
+  );
+  return reference.edition
+    ? { edition: reference.edition, reason: "base" }
+    : reference;
+}
 export const HelpOperationSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("check"),

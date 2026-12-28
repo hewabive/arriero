@@ -3,6 +3,7 @@ import {
   HelpManifestSchema,
   HelpReleaseIndexSchema,
   LlamaArgumentEngineeringDocSchema,
+  discoverHelpEdition,
   helpEntrypoint,
   proposeHelpEdition,
   type EngineInstallationIdentity,
@@ -457,4 +458,84 @@ test("llama.cpp references take flags, defaults and choices from their own gener
     assert.equal(mode.allowedValues.includes("auto"), expected === "auto");
     assert.deepEqual(mode.names, ["-lm", "--load-mode"]);
   }
+});
+
+test("base tag discovery is reference-only and respects actual releases, policies, pins and evidence", () => {
+  const baseRelease = { tag: "b10", commit: "a".repeat(40), distance: 2 };
+  const build: EngineInstallationIdentity = {
+    ...identity,
+    kind: "llama-server",
+    distribution: "llama.cpp",
+    evidence: "build",
+    dirty: false,
+    commit: "b".repeat(40),
+    version: "b12",
+    baseRelease,
+  };
+  const target = { version: "b10", commit: baseRelease.commit };
+  const base = edition({
+    component: "llama.cpp",
+    distribution: "llama.cpp",
+    entrypoint: "llama-server",
+    target,
+  });
+  const actual = { version: "b12", commit: build.commit! };
+  const earlier = { version: "b9", commit: "d".repeat(40) };
+  const exact = edition({ ...base.manifest, target: actual });
+  const compatible = edition({
+    ...base.manifest,
+    target: earlier,
+    compatible: [actual],
+  });
+  const reviewed = edition({
+    ...base.manifest,
+    target: earlier,
+    compatible: [target],
+  });
+  const other = edition({ ...base.manifest, revision: 2 });
+  const discover = discoverHelpEdition;
+  assert.deepEqual(discover(build, [base, other, reviewed]), {
+    edition: other,
+    reason: "base",
+  });
+  assert.deepEqual(discover(build, [reviewed]), {
+    edition: reviewed,
+    reason: "base",
+  });
+  assert.equal(proposeHelpEdition(build, [base, reviewed]).edition, null);
+  assert.equal(discover(build, [base, compatible]).reason, "compatible");
+  assert.equal(discover(build, [base, compatible, exact]).reason, "exact");
+  assert.equal(
+    discover(build, [base, other], base.id).reason,
+    "unavailable-pin",
+  );
+  assert.equal(discover(build, [base], null, "exact").edition, null);
+  assert.equal(
+    discover(build, [
+      base,
+      edition({ ...base.manifest, extractorRevision: "other" }),
+    ]).reason,
+    "conflict",
+  );
+  for (const invalid of [
+    { target: { version: "b10" } },
+    { target: { commit: baseRelease.commit } },
+    { target: { ...target, commit: "f".repeat(40) } },
+    { reader: 2 },
+  ])
+    assert.equal(
+      discover(build, [edition({ ...base.manifest, ...invalid })]).edition,
+      null,
+    );
+  for (const override of [
+    { dirty: true },
+    { dirty: null },
+    { tag: "b12" },
+    { evidence: "version" as const },
+    { commit: null },
+    { commit: baseRelease.commit },
+    { baseRelease: undefined },
+    { baseRelease: { ...baseRelease, distance: 0 } },
+  ])
+    assert.equal(discover({ ...build, ...override }, [base]).edition, null);
 });

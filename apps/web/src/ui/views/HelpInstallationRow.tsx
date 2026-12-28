@@ -182,7 +182,22 @@ function InstallationActions({
             {release &&
               review &&
               release.id !== context.edition &&
-              (downloaded ? (
+              (downloaded && check.reason === "base" ? (
+                <Anchor
+                  size="sm"
+                  href={argumentHelpHref(
+                    null,
+                    {
+                      component: context.component,
+                      edition: release.id,
+                      target: null,
+                    },
+                    ctl.activeNodeId,
+                  )}
+                >
+                  Open standalone reference
+                </Anchor>
+              ) : downloaded ? (
                 <Button
                   size="xs"
                   disabled={busy}
@@ -223,7 +238,9 @@ function InstallationActions({
                     })
                   }
                 >
-                  Download
+                  {check.reason === "base"
+                    ? "Download for reading"
+                    : "Download"}
                 </Button>
               ))}
           </Group>
@@ -403,6 +420,14 @@ export function HelpInstallationRow({
             )}
             {pinned && <Badge variant="outline">Pinned</Badge>}
           </Group>
+          {identity?.baseRelease && identity.commit && (
+            <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+              Build {identity.commit.slice(0, 10)} ·{" "}
+              {identity.baseRelease.distance === 0
+                ? `Tagged ${identity.baseRelease.tag}`
+                : `Based on ${identity.baseRelease.tag} (${identity.baseRelease.commit.slice(0, 10)})`}
+            </Text>
+          )}
           <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
             {row.path}
           </Text>

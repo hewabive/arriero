@@ -6,7 +6,7 @@ import {
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 
 import { helpEnvironment } from "../arguments/binary-discovery.js";
 import { environmentEntrypoint } from "../envs/paths.js";
@@ -15,6 +15,7 @@ import { environmentLayoutError } from "../envs/validation.js";
 import { isExactGitRepository, runGit, tryGit } from "../git/process.js";
 import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
+import { llamaBaseRelease } from "./base-release.js";
 import { pythonMetadataPaths, runtimeFingerprint } from "./runtime-files.js";
 
 const execFileAsync = promisify(execFile);
@@ -34,7 +35,11 @@ export async function captureBuildSource(repo: string) {
       commit,
     ]);
     const status = await runGit(repo, ["status", "--porcelain"]);
-    return { commit, tag, dirty: !!status.stdout.trim() };
+    const dirty = !!status.stdout.trim();
+    const baseRelease = dirty
+      ? undefined
+      : await llamaBaseRelease(repo, commit);
+    return { commit, tag, dirty, baseRelease };
   } catch (err) {
     logger.warn({ err, repo }, "Could not identify build source");
     return null;
@@ -102,7 +107,11 @@ export async function publishBuildIdentity(
     return;
   const record: EngineInstallationIdentity = {
     ...unknown("llama-server", resolve(path), fingerprint),
-    ...after,
+    commit: after.commit,
+    ...(isDeepStrictEqual(before.baseRelease, after.baseRelease) &&
+    after.baseRelease
+      ? { baseRelease: after.baseRelease }
+      : {}),
     dirty: before.dirty || after.dirty,
     tag: before.tag === after.tag ? after.tag : null,
     version: version.version,

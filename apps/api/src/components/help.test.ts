@@ -13,6 +13,7 @@ import {
 } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -31,13 +32,15 @@ import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { HelpRepository } from "../engine-help/repository.js";
+import { payloadDigest } from "../engine-help/editions.js";
+import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { identifyInstallation } from "../engine-installation/identity.js";
 import { runGitSync } from "../git/process.js";
 import { registerErrorHandler } from "../http-errors.js";
 import { getActiveJob } from "../jobs/registry.js";
 import { registerArgumentRoutes } from "../routes/arguments.routes.js";
 import { registerComponentRoutes } from "../routes/components.routes.js";
-import { install, stage } from "../test/help-editions.js";
+import { edition, install, stage } from "../test/help-editions.js";
 import { HelpDelivery, reconcileComponents } from "./help.js";
 import { helpSettings, saveHelpSettings } from "./repository.js";
 
@@ -879,4 +882,84 @@ test("series inspection rejects unsupported protocols, engine and language chang
     HelpSeriesSchema.safeParse({ ...descriptor, locale: "pt-BR" }).success,
     true,
   );
+});
+
+test("a reviewed base release can be read offline but cannot be activated or attached", async (t) => {
+  const { git, index, base, upstream, run, help, delivery } = await fixture(t);
+  const saved = helpSettings("llama.cpp");
+  t.after(() => saveHelpSettings("llama.cpp", saved));
+  saveHelpSettings("llama.cpp", {
+    ...saved,
+    origin: pathToFileURL(upstream).href,
+  });
+  const path = join(base, "llama-server");
+  writeFileSync(path, "#!/bin/sh\necho 'version: 12 (bbbbbbbbb)'\n", {
+    mode: 0o755,
+  });
+  const entry = createPathCatalogEntry({
+    kind: "binary",
+    engineKind: "llama-server",
+    path,
+    name: "Intermediate build",
+  });
+  const fingerprint = (await identifyInstallation("llama-server", path))
+    .fingerprint!;
+  const target: HelpTarget = {
+    kind: "llama-server",
+    refId: entry.id,
+    fingerprint,
+  };
+  const source = Buffer.from(
+    "<!-- HELP_START -->\n| `--port PORT` | server port |\n<!-- HELP_END -->\n",
+  );
+  const article = Buffer.from(
+    "---\nschema: 1\nprimaryName: --port\nrelated: []\n---\n# --port\n\nPort\n",
+  );
+  const files = new Map([
+    ["source/server-help.generated.md", source],
+    ["args/port.md", article],
+  ]);
+  for (const name of ["args", "source"]) mkdirSync(join(upstream, name));
+  for (const [name, bytes] of files) writeFileSync(join(upstream, name), bytes);
+  const item = edition({
+    component: "llama.cpp",
+    distribution: "llama.cpp",
+    entrypoint: "llama-server",
+    target: { version: "b10", commit: "a".repeat(40) },
+    sourceHash: createHash("sha256").update(source).digest("hex"),
+    payloadDigest: payloadDigest(files),
+  });
+  writeFileSync(join(upstream, "manifest.json"), JSON.stringify(item.manifest));
+  git("add", "-A");
+  git("commit", "-qm", "Release");
+  git("tag", "help/" + item.id);
+  index({ ...item, packageCommit: git("rev-parse", "HEAD") });
+  const external = await identifyInstallation("llama-server", path);
+  writeFileSync(
+    join(base, ".llama-server.arriero-build.json"),
+    JSON.stringify({
+      ...external,
+      evidence: "build",
+      commit: "b".repeat(40),
+      dirty: false,
+      baseRelease: { tag: "b10", commit: "a".repeat(40), distance: 2 },
+    }),
+  );
+  const checked = await run({ action: "check", target });
+  assert.equal(checked.check?.reason, "base");
+  const request = { target, review: checked.review!, edition: item.id };
+  const downloaded = await run({ action: "download", ...request });
+  assert.equal(downloaded.downloaded, true);
+  assert.equal(downloaded.context.edition, null);
+  rmSync(upstream, { recursive: true });
+  assert.equal((await delivery.status(target)).check?.reason, "base");
+  await assert.rejects(run({ action: "activate", ...request }), /standalone/);
+  const reference = await help.reference("llama.cpp", item.id, null);
+  assert.equal(reference.engineeringHelp?.reason, "manual");
+  saveHelpSettings("llama.cpp", { ...saved, origin: null });
+  await assert.rejects(
+    help.change({ action: "select", target, edition: item.id }),
+    /Incompatible/,
+  );
+  assert.equal((await help.inspect(target)).context.edition, null);
 });

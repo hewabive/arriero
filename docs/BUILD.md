@@ -105,6 +105,15 @@ runtime fingerprint. A changed executable or companion library invalidates the r
 reachable tag in the catalog label is for display only. The record is optional and a missing
 checkout after publication does not invalidate it.
 
+When both clean samples agree, the record also includes the nearest release from the build
+commit's local Git history. Fetch the engine's tags through [Sources](SOURCE_REPOSITORIES.md#refresh-an-engine-checkout)
+before building. Only tags named `b<number>` count. The search measures parent edges
+across all merge parents. An exact tag can be identified even in a shallow checkout.
+For earlier tags Arriero requires a complete search through the nearest distance, within
+a bounded history walk of 16,384 commits. A shallow history, tied tags, no reachable tag,
+changed evidence or an unsuccessful search leaves the base unset. This optional evidence
+does not affect build success or require any later Git access.
+
 ## Relocated build trees
 
 A CMake build tree records the absolute build and source directories it was generated for, so moving
