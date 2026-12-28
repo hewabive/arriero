@@ -54,8 +54,10 @@ or a moved tag. Never force a tag update or reset a developer checkout.
 Check `series.json` against the expected collection ID (`hewabive/$PUBLISHER`), component,
 language and protocol. In the publisher root read its `AGENTS.md`, `CLAUDE.md`, `README.md`,
 `AUTHORING.md` and its own `arg-help-sync` skill. These files belong to an independent repository.
-Use Python 3.12, Git and Node.js 24. Run `python3 -B publisher.py verify` there to check the
-release index and tags. An Arriero pull never refreshes a publisher clone.
+Use Python 3.12, Git and Node.js 24. Run `python3 -B publisher.py verify` from its `main`
+checkout to check the release index, package tags and matching editorial trees. An Arriero
+pull never refreshes a publisher clone. A data-only bundle cannot supply editorial history.
+Independent collections may use their own authoring layout.
 
 ### Share the engine checkout
 
@@ -69,15 +71,17 @@ release index and tags. An Arriero pull never refreshes a publisher clone.
 3. Verify that the engine's `origin` matches the publisher's `engine.json` exactly. A source
    configured for a fork or mirror can be valid for Arriero but unsuitable for the publisher.
    Do not rewrite its origin. Use a verified copy with the expected origin or report the mismatch.
-4. Verify the requested tag and its full commit. For an existing target compare with
-   `targets/$VERSION/target.json`. Run this example inside `llama-cpp-help-ru` with the source
-   path from step 2. For Python engines include the leading `v` only in the Git tag.
+4. Verify the requested tag and its full commit. Compare with `content/target.json` in the
+   [selected worktree](#maintaining-an-edition). Run this example inside `llama-cpp-help-ru`
+   on `main` with the source path from step 2. For Python engines include the leading `v`
+   only in the upstream Git tag.
 
 ```sh
-VERSION=b11539
+CONTENT="$PWD/content"
+VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$CONTENT/target.json")
 TAG="$VERSION"
 git -C "$UPSTREAM" rev-parse --verify "refs/tags/$TAG^{commit}"
-python3 -B publisher.py check "$VERSION" --repo "$UPSTREAM"
+python3 -B publisher.py check "$VERSION" --repo "$UPSTREAM" --content-dir "$CONTENT"
 ```
 
 If the tag is missing after a successful refresh, report the missing ref. Do not switch the
@@ -87,14 +91,31 @@ engine. No engine build, service restart or help activation is needed.
 
 ## Maintaining an edition
 
-Work from the selected publisher root after [developer setup](#developer-setup).
-Authoring tools can evolve independently of the [reader protocol](ENGINE_HELP_EDITIONS.md#repository-protocol).
+Work from the selected publisher's **main checkout** after [developer setup](#developer-setup).
+Use the current instructions, skill, templates, publisher and extractor archive there for
+every edition. The selected content pins the specific extractor revision. The editorial
+history is independent of the [reader protocol](ENGINE_HELP_EDITIONS.md#repository-protocol).
+
+| Task in the Russian publishers | Working tree for `content/` |
+| --- | --- |
+| Correct the current edition | `main` |
+| Advance to the next engine release | `main` from the latest published base |
+| Correct an earlier release | Linked maintenance worktree from its latest `edition/<version>/r<N>` tag |
+| Fill a gap before the current version | Linked worktree starting at the preceding published edition |
+
+Use the publisher README's **Selecting a worktree** procedure. Place temporary worktrees
+beside the publishers under `runtime/help-publishers/worktrees/`. Pass `--content-dir "$CONTENT"`
+to the tools on `main`, with `CONTENT` set to the selected worktree's absolute `content/`
+directory. Check the actual version in its metadata. Commit article edits in that worktree.
+For an older correction, the release advances only `index.json` on `main`. Apply any relevant
+fixes to later editions separately. Preserve both tag families when distributing a developer clone.
 
 1. Select an explicit engine release. Verify the full upstream commit and extractor. Use committed
    objects from a trusted local source repository or mirror. Leave the operator's checkout in place.
-2. For a correction, reproduce the selected snapshot with the publisher's `sync --diff` and edit
+2. Inventory release tags with the publisher's `inventory` command. For a correction,
+   reproduce the selected snapshot with `sync --diff` and edit
    only that version. For a new target, preview `prepare` against an explicit published base, then
-   create the draft with the publisher's `--write` option. Check older publisher clones for command
+   replace the clean base content with a draft using `--write`. Check older publisher clones for command
    availability. A missing tool is a reason to inspect the clone's revision.
 3. Review changed declarations against the pinned implementation, including aliases, deprecations,
    defaults, references from neighbouring articles and [phantom rows](CASE_PHANTOM_HELP_ARGS.md).

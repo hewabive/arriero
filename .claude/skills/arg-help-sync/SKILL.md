@@ -12,5 +12,8 @@ For authoring, use [developer setup](../../../docs/ARGUMENT_HELP_WORKFLOW.md#dev
 to locate or clone the chosen publisher under `runtime/help-publishers/`. Refresh the engine
 through [Arriero Sources](../../../docs/SOURCE_REPOSITORIES.md#refresh-an-engine-checkout)
 when needed. Pass its actual `repoPath` to the publisher. Read the nested repository's
-instructions and skill before editing. Keep runtime registry changes separate.
+instructions and skill on main before editing. For the Russian publishers, run the
+[tools from main](../../../docs/ARGUMENT_HELP_WORKFLOW.md#maintaining-an-edition)
+and pass the selected worktree's `content/` with `--content-dir`. Use the latest editorial
+tag of the requested version for historical corrections. Keep runtime registry changes separate.
 For installation or rollback, follow the [operator guide](../../../docs/ENGINE_HELP_EDITIONS.md).

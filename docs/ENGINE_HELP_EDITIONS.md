@@ -146,6 +146,12 @@ writes `index.json` on `refs/heads/main` with `schema` set to 1 and a `releases`
 contains the edition ID, the full manifest and the 40-character package commit. A correction gets
 a new editorial revision, ID and tag. Keep old tags available for older installations.
 
+The Russian publishers also keep `edition/<version>/r<revision>` tags for
+[editorial work](ARGUMENT_HELP_WORKFLOW.md#maintaining-an-edition). Each points to the
+authoring commit with the corresponding `content/` tree. The publisher checks these trees
+against the immutable packages. Arriero reads only the descriptor, release index and
+`help/<id>` packages. Offline distribution omits editorial tags and authoring history.
+
 Configure a trusted origin. The node compares the advertised tag with the index, remembers the
 first observed mapping for that collection and edition, then verifies the fetched commit again.
 This detects a moved tag after review. The operator establishes trust in the initial publication.
