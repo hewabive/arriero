@@ -68,11 +68,11 @@ export function EngineHelpSourcePanel({
   return (
     <Paper withBorder p="md" radius="sm">
       <Stack gap="sm">
-        <Group justify="space-between" align="flex-start" wrap="nowrap">
-          <Stack gap={2} style={{ minWidth: 0 }}>
+        <Group justify="space-between" align="flex-start">
+          <Stack gap={2} style={{ minWidth: 0, flex: "1 1 280px" }}>
             <Text fw={600}>{sync.displayName} argument help source</Text>
             <Text c="dimmed" size="sm">
-              Stored argument snapshot vs the declarations in this checkout.
+              Compare this checkout with the bundled snapshot.
             </Text>
           </Stack>
           <Group gap="xs" wrap="nowrap">
@@ -102,7 +102,7 @@ export function EngineHelpSourcePanel({
           <Field label="Snapshot">
             {snapshotMissing ? (
               <Text c="dimmed" size="sm">
-                not written
+                unavailable
               </Text>
             ) : (
               <Group gap={6} wrap="nowrap">
@@ -129,13 +129,8 @@ export function EngineHelpSourcePanel({
 
         {snapshotMissing && !sync.current.error && (
           <Alert color="blue" variant="light" icon={<FileClock size={16} />}>
-            No reviewed snapshot has been written yet, so drift cannot be
-            measured. Record the current declarations with{" "}
-            <Code>
-              pnpm --filter @arriero/api args:docs:source-sync -- --engine{" "}
-              {sync.engineId} --write
-            </Code>
-            .
+            No bundled snapshot is available for comparison. Check the selected
+            edition in Engines → Components.
           </Alert>
         )}
 
@@ -151,7 +146,8 @@ export function EngineHelpSourcePanel({
             variant="light"
             icon={<AlertTriangle size={16} />}
           >
-            Argument declarations changed since the stored snapshot.
+            The declarations differ from the bundled snapshot. Check installed
+            help separately in Engines → Components.
           </Alert>
         )}
 

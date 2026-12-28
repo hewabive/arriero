@@ -5,8 +5,7 @@ import {
   type EngineHelpSourceSync,
   type LlamaArgumentHelpSourceSnapshot,
 } from "@arriero/core";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
 
 import { repositoryHeadCommit, tryGit } from "../git/process.js";
 import { getSourceRepositoryDefinition } from "../sources/registry.js";
@@ -19,12 +18,10 @@ import {
 import {
   generatedHelpDiff,
   getLlamaArgumentHelpSourceSync,
-  updateStoredGeneratedHelpSnapshot,
 } from "./docs-source.js";
 import {
   diffEngineArgumentExtracts,
   engineArgumentSurfaceHash,
-  normalizeHelpPayload,
   nowIso,
   parseEngineArgumentExtract,
   type ParsedExtract,
@@ -42,24 +39,14 @@ export type EngineHelpSourceAdapter = {
   sourcePaths: string[];
   coveredByDriftReport: boolean;
   sync(): Promise<EngineHelpSourceSync>;
-  write(): Promise<EngineHelpSourceSync>;
   diff(): Promise<string>;
 };
 
-type ExtractMetadata = {
-  schema: 1;
-  engine: string;
-  entrypoint: string;
-  sourcePaths: string[];
+type StoredExtractMetadata = {
   hash: string;
   commit: string | null;
   updatedAt: string;
 };
-
-type StoredExtractMetadata = Pick<
-  ExtractMetadata,
-  "hash" | "commit" | "updatedAt"
->;
 
 const CURRENT_EXTRACT_TTL_MS = 600_000;
 
@@ -167,10 +154,6 @@ function llamaAdapter(): EngineHelpSourceAdapter {
     ...identity,
     coveredByDriftReport: true,
     sync: toSync,
-    async write() {
-      updateStoredGeneratedHelpSnapshot();
-      return toSync();
-    },
     async diff() {
       return generatedHelpDiff();
     },
@@ -300,7 +283,6 @@ export function createExtractHelpSourceAdapter(
       stored,
       current,
       currentExtract: parsed?.extract ?? null,
-      payload: run.payload,
     };
   }
 
@@ -325,32 +307,6 @@ export function createExtractHelpSourceAdapter(
     ...identity,
     coveredByDriftReport: false,
     sync: toSync,
-    async write() {
-      const sides = await readSides();
-      if (!sides.currentExtract || !sides.payload) {
-        throw new Error(
-          sides.current.error ??
-            `cannot extract ${identity.id} argument declarations`,
-        );
-      }
-      const metadata: ExtractMetadata = {
-        schema: 1,
-        engine: sides.currentExtract.engine,
-        entrypoint: sides.currentExtract.entrypoint,
-        sourcePaths: sides.currentExtract.sourceFiles,
-        hash: engineArgumentSurfaceHash(sides.currentExtract),
-        commit: sides.head,
-        updatedAt: nowIso(),
-      };
-      mkdirSync(dirname(snapshotPath), { recursive: true });
-      writeFileSync(snapshotPath, normalizeHelpPayload(sides.payload), "utf8");
-      writeFileSync(
-        metadataPath,
-        `${JSON.stringify(metadata, null, 2)}\n`,
-        "utf8",
-      );
-      return toSync();
-    },
     async diff() {
       const sides = await readSides();
       if (!sides.currentExtract) {

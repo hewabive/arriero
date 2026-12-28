@@ -1,15 +1,11 @@
 # CLAUDE.md — content/ (engine argument documentation)
 
-Russian "Engineering help" for engine arguments. **The update procedure for every engine lives in
-`docs/ARGUMENT_HELP_WORKFLOW.md`** — one step list for llama.cpp, one for the Python engines
-(estimation and phantom rows are llama-only). The repo-local skills `.claude/skills/arg-help-sync`
-and `.codex/skills/arg-help-sync` are thin wrappers over that document. Maintenance CLIs (api
-package): `args:docs:source-sync` (compare / `--diff` / `--write` the generated help snapshot) and
-`args:docs:quality`.
-
-The current tree preserves the [first self-update](../docs/SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help)
-from article-backed launch controls. Keep the legacy llama.cpp headers and Python extracts intact.
-Use the independent publisher repositories for releases and corrections.
+Read the [argument help workflow](../docs/ARGUMENT_HELP_WORKFLOW.md). Keep the bundled
+articles, names, legacy headers and extracts frozen for the
+[first self-update](../docs/SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help).
+Use the selected publisher checkout for new releases and corrections. Arriero's
+`args:docs:source-sync` compares the bundled snapshot with local sources. It is read-only.
+`args:docs:quality` verifies the bundled baseline.
 
 ## Two article layouts
 
@@ -21,8 +17,7 @@ Use the independent publisher repositories for releases and corrections.
   individual doc files are not marked stale per commit.
 - `engine-args/<engine>/args/<slug>.md` — **docs add prose only**. The committed declaration extract
   owns flags, group, choices and default, so frontmatter carries just `schema` / `engine` /
-  `primaryName` / `title` / `summary` / `group` / `related`. Per-engine authoring contract:
-  `engine-args/<engine>/_agent-prompt.md`.
+  `primaryName` / `title` / `summary` / `group` / `related`.
 
 ## Where the Python-engine surface comes from
 
@@ -30,7 +25,7 @@ vLLM and SGLang publish no help block, so the sync source is a **declaration ext
 checkout by stdlib-`ast` scripts (`scripts/extract-args/vllm.py`, `scripts/extract-args/sglang.py`) —
 no venv, no engine import, no GPU. One `help-source` adapter per engine
 (`arguments/help-source-adapters.ts`, CLI `args:docs:source-sync -- --engine <id>`,
-`GET /api/engine-args/help-sources`) snapshots it under `engine-args/<engine>/source/`; the stored
+`GET /api/engine-args/help-sources`) compares it with the snapshot under `engine-args/<engine>/source/`; the stored
 hash covers the argument surface only (`origin` excluded), and an unavailable extractor degrades to a
 git commit-range signal instead of a fake in-sync.
 

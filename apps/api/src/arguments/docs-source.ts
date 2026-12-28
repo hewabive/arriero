@@ -1,12 +1,6 @@
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { relative, resolve } from "node:path";
 
 import type { LlamaArgumentHelpSourceSync } from "@arriero/core";
 
@@ -279,28 +273,6 @@ export function getLlamaArgumentHelpSourceSync(): LlamaArgumentHelpSourceSync {
     inSync,
     phantomRows: read.block === null ? null : currentPhantomRows(read.block),
   };
-}
-
-export function updateStoredGeneratedHelpSnapshot() {
-  const block = readCurrentGeneratedHelpBlock();
-  const hash = hashHelpBlock(block);
-  const metadata: HelpSourceMetadata = {
-    schema: 1,
-    source: sourceRelativePath,
-    block: helpBlockName,
-    hash,
-    llamaCppCommit: getLlamaSourceCurrentCommit(),
-    updatedAt: nowIso(),
-  };
-
-  mkdirSync(dirname(argumentHelpSourceSnapshotPath), { recursive: true });
-  writeFileSync(argumentHelpSourceSnapshotPath, block, "utf8");
-  writeFileSync(
-    argumentHelpSourceMetadataPath,
-    `${JSON.stringify(metadata, null, 2)}\n`,
-    "utf8",
-  );
-  return getLlamaArgumentHelpSourceSync();
 }
 
 type DiffOp = { kind: "equal" | "remove" | "add"; line: string };

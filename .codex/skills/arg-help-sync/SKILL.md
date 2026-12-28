@@ -1,28 +1,18 @@
 ---
 name: arg-help-sync
-description: Use when arriero reports that a stored argument-help snapshot differs from its engine checkout — llama.cpp generated help, or the vLLM / SGLang declaration extract — and the Russian Engineering help needs refreshing.
+description: Inspect Arriero argument snapshot drift or route llama.cpp, vLLM and SGLang article updates to the selected versioned help publisher.
 metadata:
-  short-description: Sync engine argument Engineering help
+  short-description: Route versioned engine help work
 ---
 
-# Argument Help Sync
+# Argument help in Arriero
 
-Follow the full procedure in `docs/ARGUMENT_HELP_WORKFLOW.md` — it is the single source of truth for this task. Read it before making changes.
+Read the [workflow](../../../docs/ARGUMENT_HELP_WORKFLOW.md) to distinguish checkout drift,
+installed help and publisher revisions. Keep bundled snapshots and legacy headers intact.
 
-Follow the engine's own step list. For llama.cpp check phantom help rows and maintain the required `estimation` class in `apps/api/src/arguments/llama-registry.json`. All engines keep runtime metadata out of article frontmatter. Python authoring contracts live at `content/engine-args/<engine>/_agent-prompt.md`.
-
-In short: review the source diff, edit only the affected Engineering help files, then write the new snapshot/hash and validate.
-
-```bash
-# llama.cpp — content/llama-args/llama-server/*.md (no --engine keeps the llama-only behaviour)
-pnpm --filter @arriero/api args:docs:source-sync -- --diff
-pnpm --filter @arriero/api args:docs:source-sync -- --write
-
-# vLLM / SGLang — content/engine-args/<engine>/args/*.md
-pnpm --filter @arriero/api args:docs:source-sync -- --engine <id> --diff
-pnpm --filter @arriero/api args:docs:source-sync -- --engine <id> --write
-
-pnpm --filter @arriero/api args:docs:quality
-```
-
-Then re-run the plain report for the engine you touched and expect `"inSync": true`.
+For authoring, use [developer setup](../../../docs/ARGUMENT_HELP_WORKFLOW.md#developer-setup)
+to locate or clone the chosen publisher under `runtime/help-publishers/`. Refresh the engine
+through [Arriero Sources](../../../docs/SOURCE_REPOSITORIES.md#refresh-an-engine-checkout)
+when needed. Pass its actual `repoPath` to the publisher. Read the nested repository's
+instructions and skill before editing. Keep runtime registry changes separate.
+For installation or rollback, follow the [operator guide](../../../docs/ENGINE_HELP_EDITIONS.md).

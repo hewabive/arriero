@@ -100,6 +100,10 @@ invalid checkout is reported as unavailable rather than in sync. Existing
 legacy/custom llama.cpp paths remain usable as external checkouts. See
 [docs/SOURCE_REPOSITORIES.md](docs/SOURCE_REPOSITORIES.md).
 
+For engineering help development, follow the [publisher setup](docs/ARGUMENT_HELP_WORKFLOW.md#developer-setup).
+It covers the three authoring repositories, sharing the engine checkouts managed by Arriero
+and reproducing an edition on a new machine.
+
 ## Runtime logs
 
 Managed `llama-server` launches write two log files:

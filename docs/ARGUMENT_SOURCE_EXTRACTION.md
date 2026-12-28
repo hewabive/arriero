@@ -151,7 +151,7 @@ text while the extract recovers it.
 ## Help-source adapters
 
 `apps/api/src/arguments/help-source-adapters.ts` registers one adapter per engine behind a single
-shape (`sync` / `write` / `diff`): `llama-cpp` delegates to the README help block
+shape (`sync` / `diff`): `llama-cpp` delegates to the README help block
 (`docs/ARGUMENT_HELP_WORKFLOW.md`), `vllm` and `sglang` run the extractors above against the
 checkout registered in the `sources` domain (`runtime/sources/vllm`, `runtime/sources/sglang`).
 Those checkouts track the newest stable release tag, not upstream head
@@ -163,16 +163,15 @@ range shows what the next release added.
 ```bash
 pnpm --filter @arriero/api args:docs:source-sync -- --engine vllm
 pnpm --filter @arriero/api args:docs:source-sync -- --engine vllm --diff
-pnpm --filter @arriero/api args:docs:source-sync -- --engine vllm --write
 ```
 
 Without `--engine` the CLI keeps its llama-only behaviour. Read-only HTTP mirrors:
 `GET /api/engine-args/help-sources`, `…/:engineId`, `…/:engineId/diff`.
 
 Snapshots live in `content/engine-args/<engine>/source/` as `extract.json` plus a `help-source.json`
-metadata file (hash, checkout commit, timestamp), written only by `--write` — the same rule the
-llama.cpp workflow follows, so a stored snapshot always means "the docs were reviewed at this
-commit". An engine with no snapshot reports `stored.error` rather than a synthetic in-sync state.
+metadata file (hash, checkout commit, timestamp). The bundled inputs are frozen for legacy
+upgrades. Follow the [publisher workflow](ARGUMENT_HELP_WORKFLOW.md) to prepare another version.
+Missing input yields `stored.error` and an unknown sync status.
 
 The stored hash covers the **argument surface**, not the file: `engineArgumentSurfaceHash` projects
 each option to flags/group/help/choices/optional/default/action/hidden and drops `origin`, so moving
@@ -195,5 +194,4 @@ The Source sync page (`#/source-sync`) renders one help-source row per adapter i
 repository's panel (`web/src/ui/views/EngineHelpSourcePanel.tsx`): status badge, snapshot vs checkout
 commit, signal, pending commits and an on-demand diff. Adapters whose drift report already carries
 the argument-help section (`coveredByDriftReport`, today llama.cpp) are excluded from the list
-endpoint — `…/:engineId` still serves them. Writing a snapshot stays a CLI action — the page
-is read-only and prints the `--write` command for engines that have no snapshot yet.
+endpoint — `…/:engineId` still serves them. Both the CLI and page are read-only. Components manages published help independently.

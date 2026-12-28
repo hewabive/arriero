@@ -55,7 +55,7 @@ resolution) even though the sources are `.ts`.
 | `apps/api/src/proxy` | the API proxy: scheduling, pipelines, streams, translation | `apps/api/src/proxy/CLAUDE.md` |
 | `apps/api/src/process` | supervision of managed engine processes | `apps/api/src/process/CLAUDE.md` |
 | `apps/web` | React 19 + Vite + Mantine UI | `apps/web/CLAUDE.md` |
-| `content` | Russian engineering help for engine arguments | `content/CLAUDE.md` |
+| `content` | Bundled argument help and benchmark prompts. For new editions start with [publisher setup](docs/ARGUMENT_HELP_WORKFLOW.md#developer-setup). | `content/CLAUDE.md` |
 | `docs` | all explanatory depth, grouped by subject | `docs/README.md` |
 
 Portable file-backed configuration: `docs/CONFIG_FILES.md`. Machine-local state (`data/`, `runtime/`)

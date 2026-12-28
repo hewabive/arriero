@@ -348,42 +348,6 @@ export function listSourceRepositoryStatuses(): Promise<
   );
 }
 
-export async function sourceCheckoutProblems(
-  sourceId: string,
-): Promise<string[]> {
-  const status = await getSourceRepositoryStatus(sourceId);
-  if (status.state !== "ready") {
-    return [
-      status.state === "dirty"
-        ? "the worktree has uncommitted changes"
-        : (status.error ?? `the checkout is ${status.state}`),
-    ];
-  }
-  const problems: string[] = [];
-  if (!status.originMatches) {
-    problems.push(
-      `origin is ${status.remoteUrl ?? "not set"}, not ${status.spec.originUrl}`,
-    );
-  }
-  if (status.tracking === "branch" && !status.branch) {
-    problems.push("HEAD is detached, and the checkout follows a branch");
-  }
-  if (status.tracking === "stable-tag") {
-    const tag = await resolveLatestStableTag(status.repoPath);
-    const tagCommit = tag
-      ? await tryGit(status.repoPath, ["rev-parse", `${tag}^{commit}`])
-      : null;
-    if (tagCommit !== status.currentCommit) {
-      problems.push(
-        tag
-          ? `HEAD is not the newest stable release ${tag}`
-          : "no stable release tag is known locally",
-      );
-    }
-  }
-  return problems;
-}
-
 export async function assertSourceRepositoryReady(
   sourceId: string,
 ): Promise<SourceRepositoryStatus> {

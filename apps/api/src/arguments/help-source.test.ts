@@ -1,5 +1,6 @@
 import type { EngineArgumentExtract } from "@arriero/core";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -237,11 +238,32 @@ describe("declaration extract adapter", () => {
     assert.equal(calls.count, 1);
   });
 
-  it("refuses to write a snapshot when the extractor failed", async () => {
+  it("keeps comparisons read-only even when extraction fails", async () => {
     const adapter = testAdapter(async () => ({
       payload: null,
       error: "extractor failed: SystemExit",
     }));
-    await assert.rejects(() => adapter.write(), /extractor failed/);
+    assert.equal("write" in adapter, false);
+    await assert.rejects(() => adapter.diff(), /extractor failed/);
   });
+});
+
+describe("bundled help CLI", () => {
+  for (const args of [[], ["--engine", "vllm"], ["--engine", "sglang"]]) {
+    it(`rejects snapshot writes for ${args[1] ?? "llama.cpp"} before probing a checkout`, () => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "src/arguments/docs-source-sync-cli.ts",
+          ...args,
+          "--write",
+        ],
+        { cwd: new URL("../../", import.meta.url), encoding: "utf8" },
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /read-only.*publisher\.py/);
+    });
+  }
 });

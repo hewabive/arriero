@@ -100,6 +100,39 @@ The latest job state is kept in API-process memory. A graceful API shutdown
 cancels the active Git process; startup clears the previous job state and
 sweeps an interrupted clone's staging directory.
 
+## Refresh an engine checkout
+
+For [help development](ARGUMENT_HELP_WORKFLOW.md#developer-setup), run the operation on
+the node that holds the source checkout. In **Engines → Sources** (`#/source-sync`), locate
+the engine, check the path and origin, then use **Clone** for a missing checkout or **Pull**
+for an existing clean checkout. Wait for completion. Record the repository path shown by
+Arriero. A publisher can read that same checkout at a different tag.
+
+An agent with authorized admin access can use the equivalent [API](#api). Use the node's
+configured base URL and existing authentication. All paths below are relative to
+`/api/source-repositories/<id>` where the ID is `llama-cpp`, `vllm` or `sglang`.
+
+1. Read `GET /status`. Check `data.spec.originUrl`, `data.repoPath` and `data.state`.
+   For an existing checkout also check `data.originMatches`. A busy source needs time to
+   finish. Investigate a dirty, invalid or failed checkout or an unexpected origin before
+   attempting a refresh. Keep local changes and configuration intact.
+2. For `missing`, submit `POST /clone` with JSON `{"branch":null}` to use the configured origin
+   and tracking policy. For `ready` with a matching origin, submit `POST /pull` with JSON `{}`.
+   These operations change the engine checkout. Use them when the task calls for a refresh.
+3. HTTP 202 means the job started. Save `data.id`. Poll `GET /operation` while `data.status`
+   is `running` and require the same job ID and a `succeeded` result. On `failed` or `canceled`,
+   inspect the job error. HTTP 409 indicates competing work. If the job disappears or its ID
+   changes, recheck status and the desired Git ref before deciding whether to retry.
+4. Read `GET /status` again. Expect `ready`, a valid checkout and a matching origin. Use the
+   returned `data.repoPath` on that node, including for an external location. Verify the
+   requested release tag in that repository. A clean status or a successful job alone
+   cannot establish which tags are available.
+
+For llama.cpp a pull advances the tracked branch. For vLLM and SGLang a pull selects the
+latest stable tag. See [tracking policy](#tracking-policy). Use Arriero for managed clone
+and pull operations so build locks, cancellation and source settings remain effective.
+Fetching engine sources does not update an installed engine, a publisher clone or a help selection.
+
 ## Repository identity
 
 Because managed sources live inside the ignored `runtime/` directory, ordinary
