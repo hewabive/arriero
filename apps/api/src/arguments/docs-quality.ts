@@ -8,7 +8,7 @@ import {
   engineDocContext,
   lintEngineArgumentDoc,
   lintLlamaArgumentDoc,
-  lintLlamaHandover,
+  lintLegacyHandover,
   type DocQualityIssue,
   type EngineDocCoverage,
 } from "./docs-quality-lint.js";
@@ -18,17 +18,10 @@ import {
 } from "./engine-content.js";
 import { listEngineArgumentReferences } from "./engine-reference.js";
 
-type EngineDocs = {
-  engineId: string;
-  docsDirectory: string;
-};
-
-const engineDocs: EngineDocs[] = listEngineArgumentReferences().map(
-  ({ engineId }) => ({
-    engineId,
-    docsDirectory: engineArgumentContentPaths(engineId).docsDirectory,
-  }),
-);
+const engineDocs = listEngineArgumentReferences().map(({ engineId }) => ({
+  engineId,
+  docsDirectory: engineArgumentContentPaths(engineId).docsDirectory,
+}));
 
 function engineOfPath(path: string) {
   return (
@@ -93,7 +86,10 @@ const llamaFiles =
     ? argumentDocFiles(argumentDocsDirectory)
     : selected.filter((path) => engineOfPath(path) === null);
 let checked = llamaFiles.length;
-if (selected === null) issues.push(...lintLlamaHandover(llamaFiles));
+if (selected === null)
+  issues.push(
+    ...lintLegacyHandover("llama.cpp", argumentDocsDirectory, llamaFiles),
+  );
 issues.push(...llamaFiles.flatMap(lintLlamaArgumentDoc));
 
 for (const engine of engineDocs) {
@@ -122,6 +118,12 @@ for (const engine of engineDocs) {
   checked += files.length;
   issues.push(...files.flatMap((file) => lintEngineArgumentDoc(file, context)));
   if (!targeted) {
+    issues.push(
+      ...lintLegacyHandover(engine.engineId, engine.docsDirectory, [
+        ...files,
+        stored.path,
+      ]),
+    );
     coverage.push({
       engineId: engine.engineId,
       documented: files.length,

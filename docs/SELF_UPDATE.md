@@ -10,16 +10,23 @@ foundation for fleet-wide updates across the node architecture (see
 The Update button works from `e48a0b57` to a release containing the compatibility
 headers and both Python extracts. That running build reloads llama.cpp launch controls
 from Markdown every five seconds, including during install and build. The transition
-tree keeps the 259 original headers and both Python declaration snapshots in place.
+tree keeps all 259 original llama.cpp files, both Python declaration extracts and
+their articles in place.
 The first pull can skip intermediate commits. Check the destination tree, since Git
 checks out only the final revision on a fast-forward.
 
+Changing only the body of an article can break this upgrade. During a fast-forward
+or rollback Git can remove a file before writing its replacement. A concurrent
+registry refresh can fail or cache an incomplete set of arguments. Checking the
+headers after checkout cannot detect this race. The full `args:docs:quality` check
+compares article names and contents and both extracts with the frozen release.
+Make editorial changes in the [publisher checkout](ARGUMENT_HELP_WORKFLOW.md#developer-setup).
+Keep the files unchanged while supporting a direct pull from an article-based manager.
+Retiring the reader in a future release does not by itself make these files safe to delete.
+
 After restart, `llama-registry.json` supplies runtime metadata. The bundled reader
 removes the legacy fields in memory before computing the edition ID. Downloaded
-editions are validated against their unmodified bytes. The full `args:docs:quality`
-check guards the old control definitions and requires both Python extracts while
-this upgrade path is supported. Keep this check until the last old manager has
-restarted on a registry-based build.
+editions are validated against their unmodified bytes.
 
 The update job operates on the parent checkout. Git ignores `runtime/`, including
 authoring clones under `runtime/help-publishers/` and installed editions under

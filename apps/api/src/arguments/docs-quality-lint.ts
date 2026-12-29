@@ -87,23 +87,27 @@ function firstHelpSentence(help: string) {
   return normalized.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0] ?? normalized;
 }
 
-export function lintLlamaHandover(paths: string[]): DocQualityIssue[] {
-  const controls = [...paths].sort().map((path) => {
-    const { title, summary, related, schema, ...runtime } =
-      parseArgumentDocFile(readFileSync(path, "utf8")).frontmatter;
-    return [basename(path), runtime];
-  });
-  if (
-    canonicalJsonDigest(controls) ===
-    "20a7ffd4802c1b41fb60852acf27f0d05ce7e596f781397c7dac85aae01465a7"
-  )
-    return [];
+const legacyDigests = {
+  "llama.cpp":
+    "f722948db97e99630f654af9c629c875bb5e6495f829c4c641d7899d7d571b50",
+  sglang: "9a66187e13387a667f0381aa3090fb27efbd9fea247c8125eaeefe586cf57240",
+  vllm: "6323832f93e8b4d1ba192b5d6658129be6d359c2446e7fa8bc167af1cb857b13",
+};
+
+export function lintLegacyHandover(
+  engine: keyof typeof legacyDigests,
+  directory: string,
+  paths: string[],
+): DocQualityIssue[] {
+  const inputs = [...paths]
+    .sort()
+    .map((path) => [basename(path), readFileSync(path, "utf8")]);
+  if (canonicalJsonDigest(inputs) === legacyDigests[engine]) return [];
   return [
     {
-      path: argumentDocsDirectory,
+      path: directory,
       severity: "error",
-      message:
-        "The legacy llama.cpp controls required for self-update from e48a0b57 changed. See docs/SELF_UPDATE.md.",
+      message: `The frozen ${engine} files read during self-update from e48a0b57 changed. Restore the original files and edit the publisher checkout. See docs/SELF_UPDATE.md.`,
     },
   ];
 }
