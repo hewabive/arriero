@@ -12,6 +12,8 @@ export const helpNames: Record<HelpComponent, string> = {
 };
 export const helpReasons: Record<HelpReview["reason"], string> = {
   base: "Base release · Compatibility unverified",
+  earlier: "Earlier release · Compatibility unverified",
+  observed: "Locally compared",
   exact: "Exact match",
   compatible: "Compatible",
   unknown: "Unknown version",

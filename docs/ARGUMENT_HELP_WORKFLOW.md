@@ -9,6 +9,7 @@ These versions can legitimately differ.
 | Read, install, pin or roll back published help | [Engines → Components](ENGINE_HELP_EDITIONS.md#operator-workflow) on the owning node |
 | Correct an article or prepare help for another engine release | [Set up the publisher](#developer-setup) and [select a target](#maintaining-an-edition) |
 | Inspect differences between the bundled llama.cpp snapshot and a local checkout | Sources or the read-only commands below |
+| Compare one llama.cpp edition with a selected build | [Components → Compare local help](ENGINE_HELP_EDITIONS.md#compare-local-help) |
 | Check the latest vLLM or SGLang source release | [Sources → Check releases](SOURCE_REPOSITORIES.md#check-stable-releases) |
 | Change runtime controls or estimation | The Arriero registry, adapters and tests |
 

@@ -114,6 +114,13 @@ a bounded history walk of 16,384 commits. A shallow history, tied tags, no reach
 changed evidence or an unsuccessful search leaves the base unset. This optional evidence
 does not affect build success or require any later Git access.
 
+For a clean build with a verified commit, the same record can hold a small `help`
+object. Arriero reads the normalized server README block and `common/arg.cpp`
+from that commit. It records both hashes, the comparison method and the number
+of table rows without a matching flag literal in the parser. Missing evidence
+does not block the build. These fields stay out of the installation fingerprint
+and launch history. See [local help comparison](ENGINE_HELP_EDITIONS.md#compare-local-help).
+
 ## Relocated build trees
 
 A CMake build tree records the absolute build and source directories it was generated for, so moving

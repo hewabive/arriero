@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { parseArgumentDocFile, withArgumentDocIndex } from "./docs.js";
-import { extractGeneratedHelpBlock } from "./docs-source.js";
+import { extractGeneratedHelpBlock } from "./generated-help.js";
 
 test("parseArgumentDocFile reads simple frontmatter and markdown", () => {
   const parsed = parseArgumentDocFile(`---

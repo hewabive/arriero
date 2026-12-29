@@ -66,7 +66,9 @@ Other entries under `data/`:
 - `runtime/engine-help/<component>/` — immutable `editions/<id>/`, per-installation
   `selections/<key>.json`, download records in `provenance/<id>.json`, cached `indexes/`,
   tag `bindings/` and last `checks/` for
-  [engineering help](ENGINE_HELP_EDITIONS.md). Temporary `.component-stage-*` directories
+  [engineering help](ENGINE_HELP_EDITIONS.md). The llama.cpp `observations/` directory
+  stores approval digests for [local references](ENGINE_HELP_EDITIONS.md#compare-local-help).
+  Temporary `.component-stage-*` directories
   hold shallow Git objects and staged payloads until publication or cleanup.
 - `runtime/help-publishers/` — standard [developer layout](ARGUMENT_HELP_WORKFLOW.md#developer-setup)
   for independent authoring checkouts and their linked `worktrees/` for historical edits.

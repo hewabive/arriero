@@ -120,6 +120,7 @@ export const HelpContextSchema = z.object({
   reason: z.enum([
     "exact",
     "compatible",
+    "observed",
     "unknown",
     "dirty",
     "disabled",
@@ -388,10 +389,34 @@ export const HelpReviewSchema = z.strictObject({
   indexCommit: commit,
   repository: HelpRepositorySchema.optional(),
   expected: HelpEditionIdSchema,
-  reason: HelpContextSchema.shape.reason.or(z.literal("base")),
+  reason: HelpContextSchema.shape.reason.or(z.enum(["base", "earlier"])),
   release: HelpReleaseIndexSchema.shape.releases.element.nullable(),
 });
 export type HelpReview = z.infer<typeof HelpReviewSchema>;
+
+function referenceBase(identity: EngineInstallationIdentity) {
+  const { baseRelease, version, tag, commit } = identity;
+  if (
+    identity.kind !== "llama-server" ||
+    identity.evidence !== "build" ||
+    identity.dirty !== false ||
+    !commit ||
+    !/^[a-f0-9]{40}$/.test(commit)
+  )
+    return null;
+  const exact = tag && /^b[0-9]+$/.test(tag) ? tag : null;
+  if (!baseRelease)
+    return exact && exact === version ? { tag: exact, commit } : null;
+  if (baseRelease.distance === 0)
+    return commit === baseRelease.commit &&
+      version === baseRelease.tag &&
+      (!exact || exact === baseRelease.tag)
+      ? baseRelease
+      : null;
+  return !exact && commit !== baseRelease.commit && version !== baseRelease.tag
+    ? baseRelease
+    : null;
+}
 
 export function discoverHelpEdition<T extends HelpEdition>(
   identity: EngineInstallationIdentity,
@@ -400,23 +425,10 @@ export function discoverHelpEdition<T extends HelpEdition>(
   policy: HelpSettings["policy"] = "compatible",
 ): { edition: T | null; reason: HelpReview["reason"] } {
   const match = proposeHelpEdition(identity, editions, pin, policy);
-  const base = identity.baseRelease;
-  if (
-    match.reason !== "incompatible" ||
-    policy !== "compatible" ||
-    pin ||
-    !base ||
-    base.distance === 0 ||
-    identity.kind !== "llama-server" ||
-    identity.evidence !== "build" ||
-    identity.dirty !== false ||
-    !identity.commit ||
-    !/^[a-f0-9]{40}$/.test(identity.commit) ||
-    identity.commit === base.commit ||
-    identity.version === base.tag ||
-    (identity.tag && /^b[0-9]+$/.test(identity.tag))
-  )
+  if (match.reason !== "incompatible" || policy !== "compatible" || pin)
     return match;
+  const base = referenceBase(identity);
+  if (!base) return match;
   const coversBase = (target: HelpManifest["target"]) =>
     target.version === base.tag && target.commit === base.commit;
   const candidates = editions.filter(
@@ -425,17 +437,93 @@ export function discoverHelpEdition<T extends HelpEdition>(
       manifest.distribution === "llama.cpp" &&
       manifest.entrypoint === "llama-server",
   );
+  for (const { manifest } of candidates) {
+    for (const target of [manifest.target, ...manifest.compatible]) {
+      if (!target.commit || !target.version) continue;
+      if (
+        (target.version === base.tag) !== (target.commit === base.commit) ||
+        (target.version === identity.version) !==
+          (target.commit === identity.commit)
+      )
+        return { edition: null, reason: "conflict" };
+    }
+  }
   const reference = rankHelpEditions(
     candidates,
     coversBase,
     policy,
     "incompatible",
   );
-  return reference.edition
-    ? { edition: reference.edition, reason: "base" }
-    : reference;
+  if (reference.edition) return { edition: reference.edition, reason: "base" };
+  if (reference.reason === "conflict") return reference;
+  const limit = BigInt(base.tag.slice(1));
+  let latest = -1n;
+  const earlier: T[] = [];
+  for (const candidate of candidates) {
+    const { target, sourceCommit } = candidate.manifest;
+    if (
+      !target.version ||
+      !/^b[1-9][0-9]*$/.test(target.version) ||
+      target.commit !== sourceCommit ||
+      target.commit === identity.commit ||
+      target.commit === base.commit
+    )
+      continue;
+    const number = BigInt(target.version.slice(1));
+    if (number >= limit || number < latest) continue;
+    if (number > latest) earlier.length = 0;
+    latest = number;
+    earlier.push(candidate);
+  }
+  const prior = rankHelpEditions(earlier, () => true, "exact", "incompatible");
+  return prior.edition ? { edition: prior.edition, reason: "earlier" } : prior;
 }
+
+export const HelpComparisonRequestSchema = z.strictObject({
+  target: HelpTargetSchema.extend({ kind: z.literal("llama-server") }),
+  edition: HelpEditionIdSchema,
+  expected: HelpEditionIdSchema,
+  review: HelpEditionIdSchema.nullable(),
+});
+export type HelpComparisonRequest = z.infer<typeof HelpComparisonRequestSchema>;
+
+export const LLAMA_HELP_COMPARISON_METHOD = 1;
+export const LlamaHelpEvidenceSchema = z.strictObject({
+  method: z.literal(LLAMA_HELP_COMPARISON_METHOD),
+  commit,
+  sourceHash: HelpEditionIdSchema,
+  parserHash: HelpEditionIdSchema,
+  missingRows: z.int().nonnegative(),
+});
+export type LlamaHelpEvidence = z.infer<typeof LlamaHelpEvidenceSchema>;
+
+export const HelpComparisonSchema = HelpComparisonRequestSchema.extend({
+  method: z.literal(LLAMA_HELP_COMPARISON_METHOD),
+  checkedAt: z.iso.datetime(),
+  coverage: HelpContextSchema.shape.reason,
+  source: z.enum(["build", "git"]).nullable(),
+  evidence: LlamaHelpEvidenceSchema.nullable(),
+  sameBlock: z.boolean().nullable(),
+  cli: z
+    .strictObject({
+      catalogHash: HelpEditionIdSchema,
+      matched: z.int().nonnegative(),
+      added: z.array(z.string()),
+      absent: z.array(z.string()),
+      changed: z.array(
+        z.strictObject({ name: z.string(), fields: z.array(z.string()) }),
+      ),
+    })
+    .nullable(),
+  approval: HelpEditionIdSchema.nullable(),
+});
+export type HelpComparison = z.infer<typeof HelpComparisonSchema>;
+
 export const HelpOperationSchema = z.discriminatedUnion("action", [
+  HelpComparisonRequestSchema.extend({
+    action: z.literal("reuse"),
+    approval: HelpEditionIdSchema,
+  }),
   z.strictObject({
     action: z.literal("check"),
     target: HelpTargetSchema,

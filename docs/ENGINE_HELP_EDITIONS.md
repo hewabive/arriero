@@ -59,9 +59,55 @@ the [recorded base release](BUILD.md). If the compatible policy finds no match a
 there is no pin or conflict, **Check for updates** can offer a standalone reference.
 The selected repository must explicitly cover both the base tag and its full commit
 in the primary target or a tested compatible entry. The check reports `base` and warns
-that compatibility with the intermediate build is unverified. Choose **Download for reading**
-and **Open standalone reference**. This suggestion cannot be activated or attached to
-runtime arguments. Exact-only checks skip this step. The repository protocol remains 1.
+that compatibility with the intermediate build is unverified.
+
+When the base has no edition, or a newer tagged build has no match, the same check
+can offer an `earlier` reference. The node looks for the highest lower build number
+with a primary tag and full target commit matching the source commit. It stays within
+the selected collection. The number orders suggestions and makes no claim about
+ancestry or runtime behavior. Conflicting targets, pins and exact-only policy
+prevent this fallback. The ordinary **Activate** action rejects both kinds of
+reference. Choose **Download for reading** and **Open standalone reference**.
+The repository protocol remains 1.
+
+## Compare local help
+
+In **Engines → Components → llama.cpp**, expand **Compare local help** on a
+launcher. Choose an edition already on this node and select **Compare with build**.
+This refreshes the argument catalog by running the selected binary with `--help`.
+It leaves the active edition and engine checkout in place. The report separates
+three questions.
+
+- Does the publisher cover this build through the primary target or a tested target?
+- Does the normalized generated help block at the build commit match the edition?
+  The [build record](BUILD.md) also counts table rows without a matching parser flag.
+  For a missing record, Arriero can resolve a unique commit prefix in the configured
+  local repository and read the two Git objects there. The checkout can be at a
+  different revision. A dirty build, unavailable objects or ambiguous prefix leave
+  the source comparison unknown. The node never fetches missing objects for this check.
+- What does this binary expose? Arriero compares option spellings including aliases,
+  value hints, help text, declared defaults, listed choices and environment bindings.
+  The report lists additional, absent and changed options. A conditional option can
+  be absent and unlisted choices can still exist at runtime. Registry-only rows,
+  preset keys and fallback catalogs supply no CLI evidence.
+
+**Use local reference** is an explicit exception for an earlier or base edition.
+It requires a clean verified Arriero build, compatible policy, no applicable pin,
+a matching block, zero missing parser rows and a complete CLI match. A binary version
+probe alone cannot qualify. With a configured origin only the downloaded proposal
+from the current repository check qualifies. Local-only installations can compare and
+choose a previously downloaded or bundled reference offline. A paused repository
+cannot authorize new local use. Confirm the launcher and edition to repeat the
+comparison and save the choice. The resulting label is **Locally compared**.
+Runtime behavior, effective defaults and hardware support remain unverified.
+
+The node saves a digest over the comparison method, installation identity including
+the runtime fingerprint, edition ID and actual CLI output hash. It keeps this digest
+separate from the selection and the publisher manifest. A restart needs no engine
+checkout. A different build, a changed CLI hash on refresh or a missing current
+catalog prevents attachment. Rollback rechecks local approvals. Normal publisher
+matches retain priority. Neither comparison nor approval adds a compatibility claim
+to another installation or changes controls, presets or memory estimates.
 
 ## Directory format
 
@@ -215,6 +261,12 @@ Pass the source's `revision` as a quoted `If-Match` header when saving. A stale 
   `/:component/editions/:id` rechecks protection under the component lock and moves an unused
   local edition out of the reader's directory before deleting it.
 - GET `/:component/latest` retrieves the latest job, including its phase log and cancellation state.
+- POST `/compare` takes a llama-server `target`, `expected`, local `edition` ID and
+  `review` ID or null. The response includes the comparison method, time, coverage,
+  source evidence, CLI differences and a nullable `approval`. After operator confirmation,
+  submit the same fields with `action` set to `reuse` and the returned non-null `approval`
+  to POST `/jobs`. The job repeats the check and rejects stale inputs. The selected
+  help context reports `observed` for local use.
 
 1. Obtain `target` from the installed argument catalog. GET `/status` with its `kind`, `refId` and
    `fingerprint` as query parameters to read local state. This works offline.

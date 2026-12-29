@@ -9,6 +9,7 @@ import {
   helpComponent,
   pathCatalogBinaryEngineKind,
   type HelpInstallation,
+  type HelpComparisonRequest,
   HelpReviewSchema,
   HelpReleaseIndexSchema,
   discoverHelpEdition,
@@ -186,6 +187,55 @@ function assertReviewed(
     throw new Error("Repository descriptor changed. Review this source again.");
 }
 
+function reviewedRelease(
+  root: string,
+  snapshot: Snapshot,
+  operation: Pick<HelpComparisonRequest, "review" | "edition"> & {
+    target: HelpTarget;
+  },
+) {
+  const { expected, settings, identity } = snapshot;
+  const { target } = operation;
+  const review = cachedReview(root, target);
+  const release = review?.release;
+  if (
+    !review ||
+    review.expected !== expected ||
+    canonicalJsonDigest(review) !== operation.review
+  )
+    throw new StaleHelpError();
+  const repository = review.repository ?? configured(snapshot);
+  const key = helpRepositoryKey(repository);
+  const selected = configured(
+    snapshot,
+    settings.repositories ? key : undefined,
+  );
+  assertReviewed(settings, selected, repository);
+  const { origin } = repository;
+  const pin = helpPin(settings, identity, key);
+  if (
+    !release ||
+    release.id !== operation.edition ||
+    canonicalJsonDigest(release.manifest) !== release.id
+  )
+    throw new StaleHelpError();
+  const proposal = discoverHelpEdition(
+    identity,
+    [release],
+    pin,
+    settings.policy,
+  );
+  if (!proposal.edition || proposal.reason !== review.reason)
+    throw new StaleHelpError();
+  return {
+    review,
+    release,
+    origin,
+    key,
+    standalone: proposal.reason === "base" || proposal.reason === "earlier",
+  };
+}
+
 function bindRelease(root: string, origin: string, review: HelpReview) {
   const release = review.release;
   if (!release) return;
@@ -346,6 +396,48 @@ export class HelpDelivery {
     return status(root, snapshot, cachedReview(root, target));
   }
 
+  async compare(request: HelpComparisonRequest) {
+    return this.compareSnapshot(
+      request,
+      await this.help.inspect(request.target),
+    );
+  }
+
+  private async compareSnapshot(
+    request: HelpComparisonRequest,
+    snapshot: Snapshot,
+  ) {
+    const { target, review, edition } = request;
+    const { settings, identity } = snapshot;
+    if (
+      snapshot.expected !== request.expected ||
+      !snapshot.state.enabled ||
+      !settings.enabled
+    )
+      throw new StaleHelpError();
+    const root = sourceRoot(this.help.runtime, "llama.cpp");
+    const recorded = editionOrigin(root, edition);
+    const key = recorded ? helpRepositoryKey(recorded) : undefined;
+    const paused = helpRepositories(settings).some(
+      (item) => helpRepositoryKey(item) === key && item.enabled === false,
+    );
+    let allowed = !settings.origin && !paused;
+    if (review) {
+      const verified = reviewedRelease(root, snapshot, request);
+      if (key !== verified.key) throw new StaleHelpError();
+      allowed = verified.standalone;
+    }
+    const pin = helpPin(settings, identity, key);
+    const comparison = await this.help.compare(
+      request,
+      identity,
+      allowed && !pin && snapshot.context.edition !== edition,
+    );
+    const next = await this.help.inspect(target);
+    if (next.expected !== request.expected) throw new StaleHelpError();
+    return comparison;
+  }
+
   private async recheck(
     target: HelpTarget,
     snapshot: Snapshot,
@@ -370,6 +462,36 @@ export class HelpDelivery {
       throw new Error("Help is disabled");
     const root = ensureDirectory(sourceRoot(this.help.runtime, component));
     signal.throwIfAborted();
+
+    if (operation.action === "reuse") {
+      const { edition, review, approval } = operation;
+      log("Rechecking the selected build and its CLI");
+      if (expected !== operation.expected) throw new StaleHelpError();
+      const compared = await this.compareSnapshot(
+        { target: operation.target, expected, edition, review },
+        snapshot,
+      );
+      if (!compared.approval || compared.approval !== approval)
+        throw new StaleHelpError();
+      const context = await this.help.activate(
+        target,
+        edition,
+        expected,
+        signal,
+        approval,
+      );
+      log("Saved local reference for this build");
+      return {
+        context,
+        previous:
+          snapshot.state.active === edition
+            ? snapshot.state.previous
+            : (snapshot.state.active ?? snapshot.context.edition),
+        review: null,
+        check: null,
+        downloaded: context.provider === "local",
+      };
+    }
 
     if (operation.action === "check") {
       const selected = configured(snapshot, operation.source);
@@ -417,39 +539,15 @@ export class HelpDelivery {
       });
     }
 
-    const review = cachedReview(root, target);
-    const release = review?.release;
-    if (
-      !review ||
-      review.expected !== expected ||
-      canonicalJsonDigest(review) !== operation.review
-    )
-      throw new StaleHelpError();
-    const repository = review.repository ?? configured(snapshot);
-    const key = helpRepositoryKey(repository);
-    const selected = configured(
+    const { review, release, origin, key, standalone } = reviewedRelease(
+      root,
       snapshot,
-      settings.repositories ? key : undefined,
+      operation,
     );
-    assertReviewed(settings, selected, repository);
-    const { origin } = repository;
-    const pin = helpPin(settings, identity, key);
-    if (
-      !release ||
-      release.id !== operation.edition ||
-      canonicalJsonDigest(release.manifest) !== release.id
-    )
-      throw new StaleHelpError();
-    const proposal = discoverHelpEdition(
-      identity,
-      [release],
-      pin,
-      settings.policy,
-    );
-    if (!proposal.edition || proposal.reason !== review.reason)
-      throw new StaleHelpError();
-    if (proposal.reason === "base" && operation.action === "activate")
-      throw new Error("Base release help is for standalone reading only");
+    if (standalone && operation.action === "activate")
+      throw new Error(
+        "This standalone reference needs a separate local comparison",
+      );
     const { id, packageCommit } = release;
     bindRelease(root, origin, review);
     const recorded = editionOrigin(root, id);

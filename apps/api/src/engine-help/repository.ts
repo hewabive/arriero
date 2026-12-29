@@ -8,6 +8,7 @@ import {
   type ArgumentOption,
   type EngineInstallationIdentity,
   type HelpComponent,
+  type HelpComparisonRequest,
   type HelpContext,
   type HelpCopy,
   type HelpSelectionChange,
@@ -21,6 +22,11 @@ import { z } from "zod";
 import { helpSettings, helpPin } from "../components/repository.js";
 import { withComponentLock } from "../components/lock.js";
 import { editionOrigin } from "./provenance.js";
+import {
+  compareInstallation,
+  currentApproval,
+  localReference,
+} from "./comparison.js";
 import { newId } from "../utils/id.js";
 import { llamaReferenceOptions } from "../arguments/catalog.js";
 import { config } from "../config.js";
@@ -270,11 +276,67 @@ export class HelpRepository {
     }
   }
 
+  private approvalPath(identity: EngineInstallationIdentity, edition: string) {
+    const dir = join(this.runtime, "llama.cpp", "observations");
+    checkedDirectory(this.runtime);
+    checkedDirectory(join(this.runtime, "llama.cpp"));
+    checkedDirectory(dir);
+    return join(
+      dir,
+      canonicalJsonDigest({ path: identity.entrypoint, edition }) + ".json",
+    );
+  }
+
+  private approved(
+    identity: EngineInstallationIdentity,
+    content: EditionContent,
+    catalog?: ArgumentCatalog,
+  ) {
+    const settings = helpSettings("llama.cpp");
+    const repository = editionOrigin(
+      join(this.runtime, "llama.cpp"),
+      content.id,
+    );
+    const pin = helpPin(
+      settings,
+      identity,
+      repository ? helpRepositoryKey(repository) : undefined,
+    );
+    if (!localReference(identity, content, settings, pin)) return false;
+    const file = this.approvalPath(identity, content.id);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.nlink !== 1 || stat.size > 128) return false;
+    const approval = currentApproval(identity, content.id, catalog);
+    return (
+      !!approval &&
+      readFileSync(file, "utf8").trim() === JSON.stringify(approval)
+    );
+  }
+
+  async compare(
+    request: HelpComparisonRequest,
+    identity: EngineInstallationIdentity,
+    allowReuse: boolean,
+  ) {
+    const content = this.pinned("llama.cpp", request.edition);
+    if (!content) throw new StaleHelpError();
+    const comparison = await compareInstallation(
+      request,
+      identity,
+      content,
+      allowReuse &&
+        localReference(identity, content, helpSettings("llama.cpp"), null),
+    );
+    this.pinned("llama.cpp", request.edition);
+    return comparison;
+  }
+
   private resolve(
     component: HelpComponent,
     target: HelpTarget | null,
     identity: EngineInstallationIdentity,
     state: State,
+    catalog?: ArgumentCatalog,
   ): Resolution {
     const settings = helpSettings(component);
     if (!state.enabled || !settings.enabled)
@@ -293,6 +355,13 @@ export class HelpRepository {
       null,
       settings.policy,
     );
+    if (
+      component === "llama.cpp" &&
+      state.active &&
+      proposal.reason === "incompatible" &&
+      this.approved(identity, content, catalog)
+    )
+      return selection(component, target, "observed", content);
     return selection(component, target, proposal.reason, proposal.edition);
   }
 
@@ -318,6 +387,7 @@ export class HelpRepository {
         target,
         identity,
         state,
+        catalog,
       );
       return {
         ...catalog,
@@ -401,16 +471,21 @@ export class HelpRepository {
     edition: string,
     expected: string,
     signal: AbortSignal,
+    approval?: string,
   ) {
     return this.publish(
       { action: "select", target, edition },
-      { expected, signal },
+      { expected, signal, approval },
     );
   }
 
   private async publish(
     input: HelpSelectionChange,
-    review?: { expected: string; signal: AbortSignal },
+    review?: {
+      expected: string;
+      signal: AbortSignal;
+      approval: string | undefined;
+    },
   ) {
     const { target } = input;
     const {
@@ -443,9 +518,27 @@ export class HelpRepository {
       if (pin && pin !== id)
         throw new Error("Selection conflicts with the help pin");
       const candidate = this.pinned(component, id);
-      if (
-        !candidate ||
-        !proposeHelpEdition(identity, [candidate], id, settings.policy).edition
+      if (!candidate) throw new Error("Incompatible help edition");
+      if (review?.approval) {
+        if (
+          component !== "llama.cpp" ||
+          !localReference(identity, candidate, settings, pin) ||
+          currentApproval(identity, id) !== review.approval
+        )
+          throw new StaleHelpError();
+        review.signal.throwIfAborted();
+        atomicWriteFile(
+          this.approvalPath(identity, id),
+          JSON.stringify(review.approval) + "\n",
+        );
+      } else if (
+        !proposeHelpEdition(identity, [candidate], id, settings.policy)
+          .edition &&
+        !(
+          input.action === "rollback" &&
+          component === "llama.cpp" &&
+          this.approved(identity, candidate)
+        )
       )
         throw new Error("Incompatible help edition");
       if (id !== current.active) {
@@ -456,6 +549,8 @@ export class HelpRepository {
       }
     } else next.enabled = input.action === "enable";
     const result = this.resolve(component, target, identity, next);
+    if (review?.approval && result.context.reason !== "observed")
+      throw new StaleHelpError();
     if (targetPath(target, component) !== path) throw new StaleHelpError();
     review?.signal.throwIfAborted();
     atomicWriteFile(statePath, JSON.stringify(next) + "\n");
@@ -478,7 +573,20 @@ export class HelpRepository {
       throw new Error("Help reference is unavailable");
     const proposal =
       content && identity ? proposeHelpEdition(identity, [content]) : null;
-    const reason = proposal?.reason ?? (content ? "manual" : "missing");
+    let reason: HelpContext["reason"] =
+      proposal?.reason ?? (content ? "manual" : "missing");
+    if (
+      component === "llama.cpp" &&
+      reason === "incompatible" &&
+      target &&
+      path &&
+      identity &&
+      content &&
+      this.state(this.statePath(component, target.kind, path)).active ===
+        content.id &&
+      this.approved(identity, content)
+    )
+      reason = "observed";
     const { context } = selection(component, target, reason, content);
     return {
       engineeringHelp: context,

@@ -29,6 +29,7 @@ import {
   seriesLabel,
 } from "./help-labels";
 import type { HelpController } from "./use-help-component";
+import { LlamaHelpComparison } from "./LlamaHelpComparison";
 
 function pinSource(ctl: HelpController, id: string | null | undefined) {
   if (!ctl.source.settings.repositories) return;
@@ -44,7 +45,12 @@ function pinFor(
 ): HelpSettings["pins"][number] | null {
   const { identity, status } = row;
   const edition = status?.context.edition;
-  if (!identity?.distribution || !edition) return null;
+  if (
+    !identity?.distribution ||
+    !edition ||
+    status?.context.reason === "observed"
+  )
+    return null;
   const { distribution, version, commit } = identity;
   if (version) return { distribution, version, edition };
   if (!commit) return null;
@@ -80,6 +86,7 @@ function InstallationActions({
   if (!target || !identity || !expected) return null;
   const { context, previous, check, downloaded, review } = status;
   const release = check?.release;
+  const standalone = check?.reason === "base" || check?.reason === "earlier";
   const scope = pinSource(ctl, context.edition);
   const pins = matchingHelpPins(settings, identity, scope);
   const previousPins = matchingHelpPins(
@@ -182,7 +189,7 @@ function InstallationActions({
             {release &&
               review &&
               release.id !== context.edition &&
-              (downloaded && check.reason === "base" ? (
+              (downloaded && standalone ? (
                 <Anchor
                   size="sm"
                   href={argumentHelpHref(
@@ -238,9 +245,7 @@ function InstallationActions({
                     })
                   }
                 >
-                  {check.reason === "base"
-                    ? "Download for reading"
-                    : "Download"}
+                  {standalone ? "Download for reading" : "Download"}
                 </Button>
               ))}
           </Group>
@@ -374,6 +379,15 @@ function InstallationActions({
           {enabled ? "Disable here" : "Enable here"}
         </Button>
       </Group>
+      {enabled && target.kind === "llama-server" && (
+        <LlamaHelpComparison
+          key={selected?.origin ?? "offline"}
+          row={row}
+          ctl={ctl}
+          showCheck={showCheck}
+          affected={affected}
+        />
+      )}
     </>
   );
 }
@@ -412,7 +426,13 @@ export function HelpInstallationRow({
               <Badge
                 variant="light"
                 color={
-                  context.edition ? "teal" : row.enabled ? "orange" : "gray"
+                  context.reason === "observed"
+                    ? "yellow"
+                    : context.edition
+                      ? "teal"
+                      : row.enabled
+                        ? "orange"
+                        : "gray"
                 }
               >
                 {helpReasons[context.reason]}

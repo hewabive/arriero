@@ -1,5 +1,7 @@
 import {
   HelpSourceSchema,
+  HelpComparisonSchema,
+  helpComponent,
   HelpRepositorySchema,
   HelpSeriesSchema,
   HelpInstallationSchema,
@@ -34,7 +36,12 @@ import { pathToFileURL } from "node:url";
 import { HelpRepository } from "../engine-help/repository.js";
 import { payloadDigest } from "../engine-help/editions.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
-import { identifyInstallation } from "../engine-installation/identity.js";
+import { getArgumentCatalogAsync } from "../arguments/catalog.js";
+import {
+  captureBuildSource,
+  publishBuildIdentity,
+  identifyInstallation,
+} from "../engine-installation/identity.js";
 import { runGitSync } from "../git/process.js";
 import { registerErrorHandler } from "../http-errors.js";
 import { getActiveJob } from "../jobs/registry.js";
@@ -164,7 +171,8 @@ async function job(app: Hono, operation: HelpOperation) {
   const started = HelpJobSchema.parse(
     ((await response.json()) as { data: unknown }).data,
   );
-  await getActiveJob("component", "vllm")?.completion;
+  await getActiveJob("component", helpComponent(operation.target.kind))
+    ?.completion;
   const result = await app.request("/api/components/help/jobs/" + started.id);
   const finished = HelpJobSchema.parse(
     ((await result.json()) as { data: unknown }).data,
@@ -884,8 +892,9 @@ test("series inspection rejects unsupported protocols, engine and language chang
   );
 });
 
-test("a reviewed base release can be read offline but cannot be activated or attached", async (t) => {
-  const { git, index, base, upstream, run, help, delivery } = await fixture(t);
+async function llamaFixture(t: TestContext, tagged: boolean) {
+  const setup = await fixture(t);
+  const { git, index, base, upstream } = setup;
   const saved = helpSettings("llama.cpp");
   t.after(() => saveHelpSettings("llama.cpp", saved));
   saveHelpSettings("llama.cpp", {
@@ -893,14 +902,22 @@ test("a reviewed base release can be read offline but cannot be activated or att
     origin: pathToFileURL(upstream).href,
   });
   const path = join(base, "llama-server");
-  writeFileSync(path, "#!/bin/sh\necho 'version: 12 (bbbbbbbbb)'\n", {
-    mode: 0o755,
-  });
+  const cli = join(base, "help.txt");
+  writeFileSync(cli, "--port PORT    server port\n");
+  writeFileSync(
+    path,
+    `#!/bin/sh
+if [ "$1" = "--help" ]; then cat "${cli}"; else echo 'version: 12 (bbbbbbbbb)'; fi
+`,
+    {
+      mode: 0o755,
+    },
+  );
   const entry = createPathCatalogEntry({
     kind: "binary",
     engineKind: "llama-server",
     path,
-    name: "Intermediate build",
+    name: "Build " + base.split("/").at(-1),
   });
   const fingerprint = (await identifyInstallation("llama-server", path))
     .fingerprint!;
@@ -934,17 +951,66 @@ test("a reviewed base release can be read offline but cannot be activated or att
   git("commit", "-qm", "Release");
   git("tag", "help/" + item.id);
   index({ ...item, packageCommit: git("rev-parse", "HEAD") });
-  const external = await identifyInstallation("llama-server", path);
-  writeFileSync(
-    join(base, ".llama-server.arriero-build.json"),
-    JSON.stringify({
-      ...external,
-      evidence: "build",
-      commit: "b".repeat(40),
-      dirty: false,
-      baseRelease: { tag: "b10", commit: "a".repeat(40), distance: 2 },
-    }),
-  );
+  if (tagged) {
+    const repo = join(base, "engine");
+    mkdirSync(join(repo, "tools/server"), { recursive: true });
+    mkdirSync(join(repo, "common"));
+    writeFileSync(join(repo, "tools/server/README.md"), source);
+    writeFileSync(join(repo, "common/arg.cpp"), '{"--port"}');
+    runGitSync(repo, ["init", "--template="]);
+    runGitSync(repo, ["add", "."]);
+    runGitSync(repo, [
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "build",
+    ]);
+    runGitSync(repo, ["-c", "tag.gpgsign=false", "tag", "b12"]);
+    const before = await captureBuildSource(repo);
+    assert.ok(before);
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        "bbbbbbbbb",
+        before.commit.slice(0, 9),
+      ),
+    );
+    await publishBuildIdentity(path, repo, before);
+    rmSync(repo, { recursive: true });
+    target.fingerprint = (
+      await identifyInstallation("llama-server", path)
+    ).fingerprint!;
+  } else {
+    const external = await identifyInstallation("llama-server", path);
+    writeFileSync(
+      join(base, ".llama-server.arriero-build.json"),
+      JSON.stringify({
+        ...external,
+        evidence: "build",
+        commit: "b".repeat(40),
+        dirty: false,
+        baseRelease: { tag: "b10", commit: "a".repeat(40), distance: 2 },
+      }),
+    );
+  }
+  return {
+    ...setup,
+    item,
+    path,
+    cli,
+    target: { ...target, kind: "llama-server" as const },
+    saved,
+  };
+}
+
+test("a base release remains standalone without build help evidence", async (t) => {
+  const { item, target, run, delivery, upstream, help, saved } =
+    await llamaFixture(t, false);
   const checked = await run({ action: "check", target });
   assert.equal(checked.check?.reason, "base");
   const request = { target, review: checked.review!, edition: item.id };
@@ -962,4 +1028,158 @@ test("a reviewed base release can be read offline but cannot be activated or att
     /Incompatible/,
   );
   assert.equal((await help.inspect(target)).context.edition, null);
+});
+
+test("local reuse requires a reviewed comparison and survives a missing checkout and restart", async (t) => {
+  const {
+    item,
+    target,
+    app,
+    run,
+    help,
+    service,
+    upstream,
+    path,
+    cli,
+    delivery,
+  } = await llamaFixture(t, true);
+  const checked = await run({ action: "check", target });
+  assert.equal(checked.check?.reason, "earlier");
+  const input = { target, review: checked.review!, edition: item.id };
+  await run({ action: "download", ...input });
+  await assert.rejects(run({ action: "activate", ...input }), /standalone/);
+  rmSync(upstream, { recursive: true });
+  const request = { ...input, expected: (await help.inspect(target)).expected };
+  const postComparison = async () => {
+    const response = await post(app, "compare", request);
+    assert.equal(response.status, 200);
+    return HelpComparisonSchema.parse(
+      ((await response.json()) as { data: unknown }).data,
+    );
+  };
+  const match = await postComparison();
+  assert.equal(match.source, "build");
+  assert.equal(match.coverage, "incompatible");
+  assert.equal(match.sameBlock, true);
+  assert.equal(match.evidence?.missingRows, 0);
+  assert.equal(match.cli?.matched, 1);
+  assert.ok(match.approval);
+  assert.equal((await help.inspect(target)).context.edition, null);
+  assert.equal(
+    (await delivery.compare({ ...request, review: null })).approval,
+    null,
+  );
+  assert.equal(
+    (await post(app, "compare", { ...request, review: "a".repeat(64) })).status,
+    410,
+  );
+  const reuse = {
+    ...request,
+    action: "reuse" as const,
+    approval: match.approval,
+  };
+  await assert.rejects(run({ ...reuse, approval: "0".repeat(64) }), /changed/);
+  writeFileSync(cli, "--port PORT   server port\n--added FLAG   new option\n");
+  const changed = await postComparison();
+  assert.deepEqual(changed.cli?.added, ["--added"]);
+  assert.equal(changed.approval, null);
+  assert.notEqual(changed.cli?.catalogHash, match.cli?.catalogHash);
+  await assert.rejects(run(reuse), /changed/);
+  writeFileSync(cli, "");
+  assert.equal((await postComparison()).cli, null);
+  writeFileSync(cli, "--port PORT    server port\n");
+  const used = await job(app, reuse);
+  assert.equal(used.context.reason, "observed");
+  assert.equal(used.context.version, "b10");
+  await assert.rejects(run(reuse), /changed/);
+  const fresh = service().help;
+  assert.equal((await fresh.inspect(target)).context.reason, "observed");
+  assert.equal(
+    (await fresh.reference("llama.cpp", item.id, target)).engineeringHelp
+      ?.reason,
+    "observed",
+  );
+  const catalog = await getArgumentCatalogAsync(path);
+  const installed = await fresh.forInstallation(
+    catalog,
+    target.kind,
+    target.refId,
+  );
+  assert.equal(
+    installed.options.find((o) => o.primaryName === "--port")?.doc.exists,
+    true,
+  );
+  assert.equal(
+    (
+      await fresh.forInstallation(
+        { ...catalog, source: { ...catalog.source, kind: "fallback" } },
+        target.kind,
+        target.refId,
+      )
+    ).engineeringHelp?.edition,
+    null,
+  );
+  const settings = helpSettings("llama.cpp");
+  saveHelpSettings("llama.cpp", { ...settings, policy: "exact" });
+  assert.equal((await fresh.inspect(target)).context.edition, null);
+  saveHelpSettings("llama.cpp", {
+    ...settings,
+    pins: [
+      { distribution: "llama.cpp", version: "b12", edition: "c".repeat(64) },
+    ],
+  });
+  assert.equal((await fresh.inspect(target)).context.edition, null);
+  saveHelpSettings("llama.cpp", settings);
+  await fresh.change({ action: "disable", target });
+  assert.equal((await fresh.inspect(target)).context.reason, "disabled");
+  assert.equal((await post(app, "compare", request)).status, 410);
+  await fresh.change({ action: "enable", target });
+  assert.equal((await fresh.inspect(target)).context.reason, "observed");
+  writeFileSync(cli, "--port PORT    different default\n");
+  await getArgumentCatalogAsync(path, { refresh: true });
+  assert.equal((await fresh.inspect(target)).context.edition, null);
+  writeFileSync(join(path, "..", "libllama.so"), "replacement");
+  await assert.rejects(fresh.inspect(target), /changed/);
+});
+
+test("offline comparison respects exact policy, pins and disabled components", async (t) => {
+  const { target, run, item, delivery, help, saved, app } = await llamaFixture(
+    t,
+    true,
+  );
+  const check = await run({ action: "check", target });
+  await run({
+    action: "download",
+    target,
+    review: check.review!,
+    edition: item.id,
+  });
+  const input = async () => ({
+    target,
+    edition: item.id,
+    review: null,
+    expected: (await help.inspect(target)).expected,
+  });
+  saveHelpSettings("llama.cpp", { ...saved, origin: null, policy: "exact" });
+  assert.equal((await delivery.compare(await input())).approval, null);
+  saveHelpSettings("llama.cpp", {
+    ...saved,
+    origin: null,
+    pins: [
+      { distribution: "llama.cpp", version: "b12", edition: "c".repeat(64) },
+    ],
+  });
+  assert.equal((await delivery.compare(await input())).approval, null);
+  saveHelpSettings("llama.cpp", { ...saved, origin: null, enabled: false });
+  assert.equal((await post(app, "compare", await input())).status, 410);
+  saveHelpSettings("llama.cpp", { ...saved, origin: null });
+  const request = await input();
+  const match = await delivery.compare(request);
+  assert.ok(match.approval);
+  const result = await run({
+    ...request,
+    action: "reuse",
+    approval: match.approval,
+  });
+  assert.equal(result.context.reason, "observed");
 });

@@ -141,6 +141,7 @@ function JobPanel({ ctl }: { ctl: HelpController }) {
     check: "Check",
     download: "Download",
     activate: "Activation",
+    reuse: "Local reference",
   }[job.operation.action];
   const name = ctl.installations.find(
     (row) => row.refId === job.operation.target.refId,

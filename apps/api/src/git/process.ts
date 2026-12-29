@@ -128,6 +128,7 @@ export function runGit(
     signal?: AbortSignal;
     input?: string;
     isolateRepository?: boolean;
+    localObjectsOnly?: boolean;
     onStdoutBytes?: (chunk: Buffer) => void;
     onOutput?: (target: "stdout" | "stderr", chunk: string) => void;
     killProcessGroup?: boolean;
@@ -146,7 +147,13 @@ export function runGit(
       options.killProcessGroup === true && process.platform !== "win32";
     const child = spawn("git", gitArguments(args), {
       cwd,
-      env: gitEnvironment(options.isolateRepository),
+      env: options.localObjectsOnly
+        ? {
+            ...gitEnvironment(true),
+            GIT_NO_LAZY_FETCH: "1",
+            GIT_ALLOW_PROTOCOL: "",
+          }
+        : gitEnvironment(options.isolateRepository),
       stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       detached: useProcessGroup,
     });

@@ -1,5 +1,6 @@
 import {
   EngineInstallationIdentitySchema,
+  LlamaHelpEvidenceSchema,
   type EngineInstallationIdentity,
   type InstanceKind,
 } from "@arriero/core";
@@ -16,6 +17,7 @@ import { isExactGitRepository, runGit, tryGit } from "../git/process.js";
 import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { llamaBaseRelease } from "./base-release.js";
+import { readLlamaHelpEvidence } from "./llama-help.js";
 import { pythonMetadataPaths, runtimeFingerprint } from "./runtime-files.js";
 
 const execFileAsync = promisify(execFile);
@@ -118,7 +120,14 @@ export async function publishBuildIdentity(
     distribution: "llama.cpp",
     evidence: "build",
   };
-  atomicWriteFile(buildRecordPath(path), JSON.stringify(record) + "\n");
+  const help = record.dirty
+    ? null
+    : await readLlamaHelpEvidence(repo, after.commit);
+  if (fingerprint !== runtimeFingerprint(path, false)) return;
+  atomicWriteFile(
+    buildRecordPath(path),
+    JSON.stringify(help ? { ...record, help } : record) + "\n",
+  );
 }
 
 function readSmallFile(path: string, limit: number) {
@@ -132,18 +141,37 @@ function buildRecord(path: string, fingerprint: string) {
   const recordPath = buildRecordPath(path);
   if (!existsSync(recordPath)) return null;
   try {
-    const value = EngineInstallationIdentitySchema.parse(
-      JSON.parse(readSmallFile(recordPath, 16384)),
-    );
+    const raw = JSON.parse(readSmallFile(recordPath, 16384));
+    const value = EngineInstallationIdentitySchema.parse(raw);
+    const evidence = LlamaHelpEvidenceSchema.safeParse(raw.help);
     return value.evidence === "build" &&
       value.kind === "llama-server" &&
       value.entrypoint === path &&
       value.fingerprint === fingerprint
-      ? value
+      ? {
+          identity: value,
+          help:
+            evidence.success && evidence.data.commit === value.commit
+              ? evidence.data
+              : null,
+        }
       : null;
   } catch {
     return null;
   }
+}
+
+export function recordedBuildHelp(identity: EngineInstallationIdentity) {
+  if (
+    !identity.fingerprint ||
+    identity.evidence !== "build" ||
+    identity.dirty !== false
+  )
+    return null;
+  const record = buildRecord(identity.entrypoint, identity.fingerprint);
+  return record && isDeepStrictEqual(identity, record.identity)
+    ? record.help
+    : null;
 }
 
 function pythonIdentity(
@@ -226,7 +254,7 @@ export async function identifyInstallation(
   try {
     if (python) return pythonIdentity(base);
     const record = buildRecord(path, fingerprint);
-    if (record) return record;
+    if (record) return record.identity;
     const version = await llamaVersion(path);
     if (fingerprint !== runtimeFingerprint(path, false))
       return unknown(kind, path, null);

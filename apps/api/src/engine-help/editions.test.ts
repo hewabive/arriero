@@ -539,3 +539,90 @@ test("base tag discovery is reference-only and respects actual releases, policie
   ])
     assert.equal(discover({ ...build, ...override }, [base]).edition, null);
 });
+
+test("a clean tagged build can discover an earlier reference without declaring compatibility", () => {
+  const build: EngineInstallationIdentity = {
+    ...identity,
+    kind: "llama-server",
+    distribution: "llama.cpp",
+    evidence: "build",
+    dirty: false,
+    version: "b1000",
+    tag: "b1000",
+    commit: "a".repeat(40),
+    baseRelease: { tag: "b1000", commit: "a".repeat(40), distance: 0 },
+  };
+  const release = (version: string, key: string, revision = 1) =>
+    edition({
+      component: "llama.cpp",
+      distribution: "llama.cpp",
+      entrypoint: "llama-server",
+      target: { version, commit: key.repeat(40) },
+      sourceCommit: key.repeat(40),
+      revision,
+    });
+  const prior = release("b100", "b", 2);
+  const editions = [
+    release("b99", "d"),
+    prior,
+    release("b100", "b"),
+    release("b1001", "c"),
+  ];
+  assert.deepEqual(discoverHelpEdition(build, editions), {
+    reason: "earlier",
+    edition: prior,
+  });
+  const { baseRelease, ...legacy } = build;
+  assert.deepEqual(discoverHelpEdition(legacy, editions), {
+    reason: "earlier",
+    edition: prior,
+  });
+  assert.equal(proposeHelpEdition(build, editions).edition, null);
+  assert.equal(
+    discoverHelpEdition(build, editions, null, "exact").edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition(build, editions, prior.id).reason,
+    "unavailable-pin",
+  );
+  assert.equal(
+    discoverHelpEdition(build, [release("b1001", "c")]).edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition({ ...build, dirty: true }, editions).reason,
+    "dirty",
+  );
+  assert.equal(
+    discoverHelpEdition({ ...build, evidence: "version" }, editions).edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition({ ...build, version: "b101" }, editions).edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition({ ...build, tag: "b102" }, editions).edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition(
+      { ...build, baseRelease: { ...baseRelease!, distance: 1 } },
+      editions,
+    ).edition,
+    null,
+  );
+  assert.equal(
+    discoverHelpEdition(build, [...editions, release("b100", "c")]).reason,
+    "conflict",
+  );
+  assert.equal(
+    discoverHelpEdition(build, [...editions, release("b1000", "d")]).reason,
+    "conflict",
+  );
+  assert.equal(
+    discoverHelpEdition(build, [...editions, release("b1000", "a")]).reason,
+    "exact",
+  );
+});

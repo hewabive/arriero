@@ -210,6 +210,11 @@ export function ArgumentsView() {
           {fm.engineeringHelp.reason === "exact" ||
           fm.engineeringHelp.reason === "compatible" ? (
             <Badge color="teal">{fm.engineeringHelp.reason} match</Badge>
+          ) : fm.engineeringHelp.reason === "observed" ? (
+            <Text size="sm" c="yellow">
+              Local reference. The build’s help and CLI matched this edition.
+              Runtime behavior is unverified.
+            </Text>
           ) : (
             <Text size="sm" c="yellow">
               {fm.engineeringHelp.reason === "incompatible"

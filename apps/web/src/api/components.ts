@@ -1,5 +1,7 @@
 import type {
   HelpComponent,
+  HelpComparison,
+  HelpComparisonRequest,
   HelpRepositorySpec,
   HelpCopy,
   HelpInstallation,
@@ -14,6 +16,13 @@ import type {
 import { request } from "./http.js";
 
 const base = "/api/components/help";
+
+export function compareHelp(input: HelpComparisonRequest) {
+  return request<{ data: HelpComparison }>(base + "/compare", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
 
 export function inspectHelpRepository(
   component: HelpComponent,

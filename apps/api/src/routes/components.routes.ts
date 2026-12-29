@@ -1,5 +1,6 @@
 import {
   HelpComponentSchema,
+  HelpComparisonRequestSchema,
   HelpInspectSchema,
   HelpEditionIdSchema,
   HelpOperationSchema,
@@ -12,6 +13,7 @@ import { z } from "zod";
 import { ConfigBusyError } from "../config-git/busy.js";
 import { redactGitOutput } from "../git/process.js";
 import { HelpDelivery } from "../components/help.js";
+import { withComponentLock } from "../components/lock.js";
 import {
   cancelHelpJob,
   getHelpJob,
@@ -121,6 +123,20 @@ export function registerComponentRoutes(
     if (!target.success) return c.json({ error: "Invalid installation" }, 400);
     try {
       return c.json({ data: await delivery.status(target.data) });
+    } catch (error) {
+      if (error instanceof StaleHelpError)
+        return c.json({ error: error.message }, 410);
+      throw error;
+    }
+  });
+  app.post("/api/components/help/compare", async (c) => {
+    const input = await parseJsonBody(c, HelpComparisonRequestSchema);
+    try {
+      return c.json({
+        data: await withComponentLock("llama.cpp", () =>
+          delivery.compare(input),
+        ),
+      });
     } catch (error) {
       if (error instanceof StaleHelpError)
         return c.json({ error: error.message }, 410);

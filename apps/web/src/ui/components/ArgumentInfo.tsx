@@ -51,6 +51,11 @@ export function ArgumentInfo(props: {
         <Text c="dimmed" size="xs" mt={6}>
           {option.names.join(", ")}
         </Text>
+        {help?.reason === "observed" && (
+          <Text size="xs" c="yellow" mt="xs">
+            Local reference · {help.version} · Runtime behavior unverified
+          </Text>
+        )}
         {help && !help.edition && (
           <Text size="xs" c="dimmed" mt="xs">
             {help.reason === "disabled"
