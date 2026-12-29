@@ -48,6 +48,7 @@ const stateSchema = z.strictObject({
   enabled: z.boolean(),
   generation: z.string().optional(),
   active: HelpEditionIdSchema.nullable(),
+  cpuBase: z.literal(true).optional(),
   previous: HelpEditionIdSchema.nullable(),
 });
 type State = z.infer<typeof stateSchema>;
@@ -355,6 +356,8 @@ export class HelpRepository {
       null,
       settings.policy,
     );
+    if (proposal.reason === "cpu-base" && !(state.active && state.cpuBase))
+      return selection(component, target, "incompatible");
     if (
       component === "llama.cpp" &&
       state.active &&
@@ -519,6 +522,12 @@ export class HelpRepository {
         throw new Error("Selection conflicts with the help pin");
       const candidate = this.pinned(component, id);
       if (!candidate) throw new Error("Incompatible help edition");
+      const proposal = proposeHelpEdition(
+        identity,
+        [candidate],
+        id,
+        settings.policy,
+      );
       if (review?.approval) {
         if (
           component !== "llama.cpp" ||
@@ -532,8 +541,7 @@ export class HelpRepository {
           JSON.stringify(review.approval) + "\n",
         );
       } else if (
-        !proposeHelpEdition(identity, [candidate], id, settings.policy)
-          .edition &&
+        !proposal.edition &&
         !(
           input.action === "rollback" &&
           component === "llama.cpp" &&
@@ -541,6 +549,8 @@ export class HelpRepository {
         )
       )
         throw new Error("Incompatible help edition");
+      if (proposal.reason === "cpu-base") next.cpuBase = true;
+      else delete next.cpuBase;
       if (id !== current.active) {
         const active =
           current.active ?? this.initialEdition(component, target, identity);
@@ -562,7 +572,8 @@ export class HelpRepository {
     id: string | null,
     target: HelpTarget | null,
   ): Promise<ArgumentCatalog> {
-    if (!helpSettings(component).enabled) throw new Error("Help is disabled");
+    const settings = helpSettings(component);
+    if (!settings.enabled) throw new Error("Help is disabled");
     const path = target ? this.checkedTarget(target, component) : null;
     const identity =
       target && path ? await identifyInstallation(target.kind, path) : null;
@@ -572,7 +583,9 @@ export class HelpRepository {
     if (!content && component !== "llama.cpp")
       throw new Error("Help reference is unavailable");
     const proposal =
-      content && identity ? proposeHelpEdition(identity, [content]) : null;
+      content && identity
+        ? proposeHelpEdition(identity, [content], null, settings.policy)
+        : null;
     let reason: HelpContext["reason"] =
       proposal?.reason ?? (content ? "manual" : "missing");
     if (

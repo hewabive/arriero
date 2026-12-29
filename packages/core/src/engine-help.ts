@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BackgroundJobStatusSchema } from "./jobs.js";
 import {
   EngineInstallationIdentitySchema,
+  vllmCpuBaseVersion,
   type EngineInstallationIdentity,
 } from "./engine-installation.js";
 
@@ -120,6 +121,7 @@ export const HelpContextSchema = z.object({
   reason: z.enum([
     "exact",
     "compatible",
+    "cpu-base",
     "observed",
     "unknown",
     "dirty",
@@ -211,12 +213,31 @@ export function proposeHelpEdition<T extends HelpEdition>(
   );
   if (new Set(candidates.map((e) => e.id)).size !== candidates.length)
     return { edition: null, reason: "conflict" };
-  return rankHelpEditions(
+  const match = rankHelpEditions(
     candidates,
     (target) => matches(target, identity),
     policy,
     pin ? "unavailable-pin" : editions.length ? "incompatible" : "missing",
   );
+  if (
+    match.edition ||
+    match.reason === "conflict" ||
+    policy === "exact" ||
+    distribution !== "vllm" ||
+    (identity.evidence !== "environment" && identity.evidence !== "metadata") ||
+    !identity.version
+  )
+    return match;
+  const version = vllmCpuBaseVersion(identity.version);
+  if (!version) return match;
+  const base = { ...identity, version };
+  const proposal = rankHelpEditions(
+    candidates,
+    (target) => target.version === version && matches(target, base),
+    "exact",
+    match.reason,
+  );
+  return proposal.edition ? { ...proposal, reason: "cpu-base" } : proposal;
 }
 
 function rankHelpEditions<T extends HelpEdition>(

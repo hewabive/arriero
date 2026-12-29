@@ -10,12 +10,15 @@ export const helpNames: Record<HelpComponent, string> = {
   vllm: "vLLM",
   sglang: "SGLang",
 };
+export const cpuBaseNotice =
+  "This edition covers the base vLLM release. Available options and defaults may differ on CPU.";
 export const helpReasons: Record<HelpReview["reason"], string> = {
   base: "Base release · Compatibility unverified",
   earlier: "Earlier release · Compatibility unverified",
   observed: "Locally compared",
   exact: "Exact match",
   compatible: "Compatible",
+  "cpu-base": "CPU base release",
   unknown: "Unknown version",
   dirty: "Modified build",
   disabled: "Disabled",

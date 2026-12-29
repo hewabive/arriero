@@ -23,6 +23,7 @@ import { Download, Pin, PinOff, RotateCcw, Search } from "lucide-react";
 import { argumentHelpHref } from "../utils/argument-links";
 import { formatLocalDateTime } from "../utils/time";
 import {
+  cpuBaseNotice,
   editionLabel,
   helpReasons,
   repositoryLabel,
@@ -108,20 +109,26 @@ function InstallationActions({
             matchingHelpPins(settings, identity, pinSource(ctl, id)).some(
               (pin) => pin.edition !== id,
             ) ||
-            copies.findIndex((copy) => copy.id === id) !== index ||
-            !proposeHelpEdition(
-              identity,
-              [{ id, manifest }],
-              null,
-              settings.policy,
-            ).edition
+            copies.findIndex((copy) => copy.id === id) !== index
           )
             return [];
+          const proposal = proposeHelpEdition(
+            identity,
+            [{ id, manifest }],
+            null,
+            settings.policy,
+          );
+          if (!proposal.edition) return [];
+          const cpuBase = proposal.reason === "cpu-base";
           return [
             {
               value: id,
+              cpuBase,
               label:
-                editionLabel(manifest, repository) + " · " + id.slice(0, 8),
+                editionLabel(manifest, repository) +
+                " · " +
+                id.slice(0, 8) +
+                (cpuBase ? " · " + helpReasons["cpu-base"] : ""),
             },
           ];
         })
@@ -131,6 +138,15 @@ function InstallationActions({
     .map((item) => item.name);
   const previousCopy = ctl.copies.find((copy) => copy.id === previous);
   const previousManifest = previousCopy?.manifest;
+  const previousMatch =
+    previous && previousManifest && context.component === "vllm"
+      ? proposeHelpEdition(
+          identity,
+          [{ id: previous, manifest: previousManifest }],
+          null,
+          settings.policy,
+        )
+      : null;
   function togglePin() {
     const matches = pins.length
       ? pins
@@ -185,6 +201,11 @@ function InstallationActions({
                     : ""}
                 </Text>
               )}
+              {check.reason === "cpu-base" && (
+                <Text size="xs" c="yellow">
+                  {cpuBaseNotice}
+                </Text>
+              )}
             </Box>
             {release &&
               review &&
@@ -212,7 +233,7 @@ function InstallationActions({
                     setPreview({
                       title: "Activate this edition?",
                       button: "Activate",
-                      description: `${editionLabel(release.manifest, check.repository)} will become active for ${row.path}. ${context.edition ? "The current edition will be kept for rollback." : ""} The engine will keep running.`,
+                      description: `${editionLabel(release.manifest, check.repository)} will become active for ${row.path}. ${check.reason === "cpu-base" ? cpuBaseNotice + " " : ""}${context.edition ? "The current edition will be kept for rollback. " : ""}The engine will keep running.`,
                       affected,
                       change: {
                         kind: "job",
@@ -268,7 +289,7 @@ function InstallationActions({
               setPreview({
                 title: "Activate offline help?",
                 button: "Activate",
-                description: `Use ${choice.label} from this node’s files for ${row.path}.`,
+                description: `Use ${choice.label} from this node’s files for ${row.path}.${choice.cpuBase ? " " + cpuBaseNotice : ""}`,
                 affected,
                 change: {
                   kind: "selection",
@@ -335,12 +356,16 @@ function InstallationActions({
             size="xs"
             variant="default"
             leftSection={<RotateCcw size={13} />}
-            disabled={busy || previousPins.some((p) => p.edition !== previous)}
+            disabled={
+              busy ||
+              previousMatch?.edition === null ||
+              previousPins.some((p) => p.edition !== previous)
+            }
             onClick={() =>
               setPreview({
                 title: "Restore previous help?",
                 button: "Roll back",
-                description: `Switch to ${previousManifest ? editionLabel(previousManifest, previousCopy?.repository) : previous.slice(0, 12)} from this node’s local files. The current edition will stay available.`,
+                description: `Switch to ${previousManifest ? editionLabel(previousManifest, previousCopy?.repository) : previous.slice(0, 12)} from this node’s local files. ${previousMatch?.reason === "cpu-base" ? cpuBaseNotice + " " : ""}The current edition will stay available.`,
                 affected,
                 change: {
                   kind: "selection",
@@ -426,7 +451,7 @@ export function HelpInstallationRow({
               <Badge
                 variant="light"
                 color={
-                  context.reason === "observed"
+                  context.reason === "observed" || context.reason === "cpu-base"
                     ? "yellow"
                     : context.edition
                       ? "teal"
@@ -435,7 +460,10 @@ export function HelpInstallationRow({
                         : "gray"
                 }
               >
-                {helpReasons[context.reason]}
+                {context.reason === "incompatible" ||
+                context.reason === "missing"
+                  ? "No active edition"
+                  : helpReasons[context.reason]}
               </Badge>
             )}
             {pinned && <Badge variant="outline">Pinned</Badge>}

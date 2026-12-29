@@ -267,7 +267,10 @@ export function HelpSourceEditor({
           data={[
             {
               value: "compatible",
-              label: "Exact and explicitly compatible targets",
+              label:
+                component === "vllm"
+                  ? "Exact, compatible and CPU base releases"
+                  : "Exact and explicitly compatible targets",
             },
             { value: "exact", label: "Exact targets only" },
           ]}
@@ -279,6 +282,8 @@ export function HelpSourceEditor({
         <Text size="sm" c="dimmed">
           This policy applies to every {helpNames[component]} installation on
           this node. Switching to exact matches hides compatible-only articles.
+          {component === "vllm" &&
+            " For X.Y.Z+cpu, a base X.Y.Z edition requires explicit activation and is hidden in exact mode."}
           Pausing updates or removing a repository keeps its pins, selected
           editions and downloaded articles.
         </Text>

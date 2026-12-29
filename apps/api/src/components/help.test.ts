@@ -53,7 +53,7 @@ import { helpSettings, saveHelpSettings } from "./repository.js";
 
 type Release = NonNullable<HelpReview["release"]>;
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, version = "1.0", installed = version) {
   const base = mkdtempSync(join(tmpdir(), "arriero-components-"));
   const runtime = join(base, "local");
   const root = join(runtime, "vllm");
@@ -65,7 +65,7 @@ async function fixture(t: TestContext) {
   });
   const { metadata, bin, refId } = install(
     join(base, "env-" + base.split("/").at(-1)),
-    "1.0",
+    installed,
   );
   const fingerprint = (await identifyInstallation("vllm", bin)).fingerprint!;
   const target: HelpTarget = { kind: "vllm", refId, fingerprint };
@@ -97,7 +97,7 @@ async function fixture(t: TestContext) {
   ) {
     const { id, manifest, directory } = stage(
       base,
-      "1.0",
+      version,
       revision,
       text ?? "Исправление " + revision,
     );
@@ -180,6 +180,64 @@ async function job(app: Hono, operation: HelpOperation) {
   assert.equal(finished.status, "succeeded", finished.error ?? "");
   return finished.result!;
 }
+
+test("a vLLM CPU base edition follows review, activation, package pins, policy and rollback", async (t) => {
+  const version = "1.2.3+cpu";
+  const { target, app, publish, index, service, help } = await fixture(
+    t,
+    "1.2.3",
+    version,
+  );
+  const first = publish(1);
+  index(first);
+  const checked = await job(app, { action: "check", target });
+  assert.equal(checked.check?.reason, "cpu-base");
+  const request = { target, review: checked.review!, edition: first.id };
+  const downloaded = await job(app, { action: "download", ...request });
+  assert.equal(downloaded.context.edition, null);
+  const active = await job(app, { action: "activate", ...request });
+  assert.equal(active.context.reason, "cpu-base");
+  assert.equal(active.context.version, "1.2.3");
+  assert.equal(
+    (await service().delivery.status(target)).context.edition,
+    first.id,
+  );
+  const settings = helpSettings("vllm");
+  const next = publish(2);
+  index(first, next);
+  const pin = { distribution: "vllm" as const, version, edition: first.id };
+  saveHelpSettings("vllm", { ...settings, pins: [pin] });
+  assert.equal(
+    (await job(app, { action: "check", target })).check?.release?.id,
+    first.id,
+  );
+  saveHelpSettings("vllm", {
+    ...settings,
+    pins: [{ ...pin, version: "1.2.3" }],
+  });
+  const update = await job(app, { action: "check", target });
+  assert.equal(update.check?.release?.id, next.id);
+  const change = { target, review: update.review!, edition: next.id };
+  await job(app, { action: "download", ...change });
+  await job(app, { action: "activate", ...change });
+  saveHelpSettings("vllm", { ...settings, policy: "exact" });
+  const strict = await job(app, { action: "check", target });
+  assert.equal(strict.check?.release, null);
+  assert.equal(strict.context.edition, null);
+  assert.equal(
+    (await help.reference("vllm", next.id, target)).engineeringHelp?.reason,
+    "incompatible",
+  );
+  await assert.rejects(
+    help.change({ action: "rollback", target }),
+    /Incompatible/,
+  );
+  saveHelpSettings("vllm", settings);
+  assert.equal((await help.inspect(target)).context.edition, next.id);
+  const rolled = await service().help.change({ action: "rollback", target });
+  assert.equal(rolled.edition, first.id);
+  assert.equal(rolled.reason, "cpu-base");
+});
 
 test("the reviewed tag is staged separately and activation and rollback work offline after restart", async (t) => {
   const {

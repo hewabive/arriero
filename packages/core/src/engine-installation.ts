@@ -26,6 +26,10 @@ export type EngineInstallationIdentity = z.infer<
   typeof EngineInstallationIdentitySchema
 >;
 
+export function vllmCpuBaseVersion(version: string) {
+  return /^(\d+\.\d+\.\d+)\+cpu$/.exec(version)?.[1];
+}
+
 export const InstanceInstallationsSchema = z.object({
   selected: EngineInstallationIdentitySchema,
   running: EngineInstallationIdentitySchema.nullable(),

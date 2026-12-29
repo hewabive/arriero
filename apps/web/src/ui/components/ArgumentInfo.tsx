@@ -56,6 +56,11 @@ export function ArgumentInfo(props: {
             Local reference · {help.version} · Runtime behavior unverified
           </Text>
         )}
+        {help?.reason === "cpu-base" && (
+          <Text size="xs" c="yellow" mt="xs">
+            vLLM {help.version} · Options and defaults may differ on CPU.
+          </Text>
+        )}
         {help && !help.edition && (
           <Text size="xs" c="dimmed" mt="xs">
             {help.reason === "disabled"

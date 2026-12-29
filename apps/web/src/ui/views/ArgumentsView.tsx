@@ -31,7 +31,7 @@ import {
 import { useActiveNode } from "../NodeContext";
 import { argumentHelpHref } from "../utils/argument-links";
 import { useHelpCopies } from "./use-help-component";
-import { editionLabel } from "./help-labels";
+import { cpuBaseNotice, editionLabel } from "./help-labels";
 
 function EngineReferenceSummary({ engineId }: { engineId: string }) {
   const queryClient = useQueryClient();
@@ -210,6 +210,10 @@ export function ArgumentsView() {
           {fm.engineeringHelp.reason === "exact" ||
           fm.engineeringHelp.reason === "compatible" ? (
             <Badge color="teal">{fm.engineeringHelp.reason} match</Badge>
+          ) : fm.engineeringHelp.reason === "cpu-base" ? (
+            <Text size="sm" c="yellow">
+              {cpuBaseNotice}
+            </Text>
           ) : fm.engineeringHelp.reason === "observed" ? (
             <Text size="sm" c="yellow">
               Local reference. The build’s help and CLI matched this edition.

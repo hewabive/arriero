@@ -4,6 +4,7 @@ import {
   environmentPypiRequirements,
   KTRANSFORMERS_PYTHON_VERSIONS,
   packageIndexInstallOptions,
+  vllmCpuBaseVersion,
   type ComputeCapability,
   type EnvironmentEngine,
   type EnvironmentJobStep,
@@ -276,7 +277,7 @@ function pythonPackageValidationScript(
   if (moduleVersionAttribute) {
     const cpuRelease =
       spec.engine === "vllm" && spec.variant === "cpu"
-        ? /^(\d+\.\d+\.\d+)\+cpu$/.exec(version)?.[1]
+        ? vllmCpuBaseVersion(version)
         : undefined;
     const constraint = cpuRelease
       ? `in ${JSON.stringify([version, cpuRelease])}`

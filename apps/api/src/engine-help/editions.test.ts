@@ -119,6 +119,87 @@ test("proposal orders supported releases by pin, exactness and revision independ
   );
 });
 
+test("vLLM CPU packages prefer publisher coverage over the matching base release", () => {
+  const cpu = { ...identity, version: "1.2.3+cpu" };
+  const target = { version: "1.2.3" };
+  const base = edition({ target, revision: 2 });
+  const old = edition({ target });
+  const tested = edition({ compatible: [{ version: cpu.version }] });
+  const exact = edition({ target: { version: cpu.version } });
+  const choices = [base, old, tested, exact];
+  assert.equal(discoverHelpEdition(cpu, choices).edition, exact);
+  assert.equal(discoverHelpEdition(cpu, [base, tested]).edition, tested);
+  assert.equal(proposeHelpEdition(cpu, choices, old.id).edition, old);
+  assert.deepEqual(discoverHelpEdition(cpu, [old, base]), {
+    edition: base,
+    reason: "cpu-base",
+  });
+  assert.equal(
+    proposeHelpEdition(cpu, [base], null, "exact").reason,
+    "incompatible",
+  );
+  assert.equal(
+    proposeHelpEdition(cpu, [base], old.id).reason,
+    "unavailable-pin",
+  );
+  assert.equal(
+    proposeHelpEdition(cpu, [
+      base,
+      edition({ target, revision: 2, payloadDigest: "f".repeat(64) }),
+    ]).reason,
+    "conflict",
+  );
+  assert.equal(
+    proposeHelpEdition(cpu, [
+      ...choices,
+      edition({ target: exact.manifest.target, payloadDigest: "f".repeat(64) }),
+    ]).reason,
+    "conflict",
+  );
+  assert.equal(
+    proposeHelpEdition(cpu, [edition({ compatible: [target] })]).edition,
+    null,
+  );
+  assert.equal(
+    proposeHelpEdition({ ...cpu, commit: "a".repeat(40) }, [
+      edition({ target: { ...target, commit: "b".repeat(40) } }),
+    ]).edition,
+    null,
+  );
+  for (const version of [
+    "1.2.4+cpu",
+    "1.2.3+cu130",
+    "1.2.3+custom",
+    "1.2.3+cpu.dev1",
+    "1.2.3rc1+cpu",
+    "1.2.3.dev1+cpu",
+  ])
+    assert.equal(
+      discoverHelpEdition({ ...cpu, version }, [base]).edition,
+      null,
+    );
+  assert.equal(
+    proposeHelpEdition({ ...cpu, evidence: "unknown" }, [base]).reason,
+    "unknown",
+  );
+  assert.equal(
+    proposeHelpEdition({ ...cpu, dirty: true }, [base]).reason,
+    "dirty",
+  );
+  const sglang = edition({
+    component: "sglang",
+    distribution: "sglang",
+    entrypoint: helpEntrypoint("sglang"),
+    target,
+  });
+  assert.equal(
+    proposeHelpEdition({ ...cpu, kind: "sglang", distribution: "sglang" }, [
+      sglang,
+    ]).edition,
+    null,
+  );
+});
+
 test("a build must agree with the commit and KTransformers needs explicit package coverage", () => {
   const llama = edition({
     component: "llama.cpp",
@@ -311,8 +392,7 @@ test("changed payloads and symlinks cannot reuse validated editions", (t) => {
   assert.throws(read, /payload/);
 });
 
-test("a same-size prose edit replaces the bundled edition without changing the runtime catalog", async (t) => {
-  const root = temp(t);
+function vllmBundle(root: string) {
   const bundled = stage(join(root, "fixture"), "0.31.0", 1, "first");
   const content = join(root, "content");
   const tree = join(content, "engine-args", "vllm");
@@ -325,6 +405,42 @@ test("a same-size prose edit replaces the bundled edition without changing the r
       hash: bundled.manifest.sourceHash,
     }),
   );
+  return { content, tree };
+}
+
+test("a CPU package needs explicit selection even with bundled help or a previous exact selection at the same path", async (t) => {
+  const root = temp(t);
+  const { content } = vllmBundle(root);
+  const { catalog, change } = node(root, content);
+  const { url, metadata } = install(join(root, "vllm"), "0.31.0+cpu");
+  const initial = await catalog(url);
+  assert.equal(initial.engineeringHelp?.edition, null);
+  assert.equal(initial.options[0]?.doc.exists, false);
+  const id = bundledEdition("vllm", content)!.id;
+  await change(initial.engineeringHelp!.target!, "select", id);
+  const selected = await node(root, content).catalog(url);
+  assert.equal(selected.engineeringHelp?.reason, "cpu-base");
+  assert.equal(selected.options[0]?.doc.summary, "first");
+  assert.equal(selected.source.hash, initial.source.hash);
+
+  writeFileSync(metadata, "Name: vllm\nVersion: 0.31.0\n");
+  const exact = (await catalog(url)).engineeringHelp!;
+  assert.equal(exact.reason, "exact");
+  await change(exact.target!, "select", id);
+  writeFileSync(metadata, "Name: vllm\nVersion: 0.31.0+cpu\n");
+  const replacement = (await catalog(url)).engineeringHelp!;
+  assert.equal(replacement.edition, null);
+  await change(replacement.target!, "select", id);
+  writeFileSync(metadata, "Name: vllm\nVersion: 0.32.0+cpu\n");
+  assert.equal((await catalog(url)).engineeringHelp?.edition, null);
+  const manual = await catalog(`/api/engine-args/vllm/reference?edition=${id}`);
+  assert.equal(manual.engineeringHelp?.reason, "manual");
+  assert.equal(manual.options[0]?.doc.summary, "first");
+});
+
+test("a same-size prose edit replaces the bundled edition without changing the runtime catalog", async (t) => {
+  const root = temp(t);
+  const { content, tree } = vllmBundle(root);
   const { url } = install(join(root, "vllm-bundled"), "0.31.0");
   const { app, catalog, change } = node(root, content);
   const before = await catalog(url);

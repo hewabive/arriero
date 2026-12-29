@@ -6,7 +6,8 @@ the instance kind and absolute launcher path. Replacing a binary, its libraries 
 at that path triggers a new compatibility check. A running process may still have an older identity.
 
 The reader runs offline. It first checks the enabled state and the selected edition. An installation
-without an explicit selection can use the bundled snapshot if it matches. A missing or invalid
+without an explicit selection can use the bundled snapshot for an exact or publisher-declared
+compatible match. A missing or invalid
 selection leaves the runtime catalog usable without a verified article. Adding files never changes
 an active selection. Standalone browsing is independent of the selection.
 
@@ -53,6 +54,28 @@ A compatible explicit pin takes precedence. A missing or incompatible pin stays 
 the primary target wins over a tested entry in `compatible`, then the highest editorial revision wins.
 Conflicting identities and tied winners are rejected. This pure proposal never writes a selection.
 [Source Sync](ARGUMENT_HELP_WORKFLOW.md) compares the llama.cpp checkout with bundled inputs.
+
+### vLLM CPU packages
+
+For an installed `0.36.0+cpu`, Arriero first checks the full package version against primary
+and publisher-tested targets. Under the compatible policy, if neither matches, it can offer
+an edition whose primary target is exactly `0.36.0`. The check reports `cpu-base` (**CPU base
+release**). The same rule applies to any stable vLLM `X.Y.Z+cpu` identified from environment
+or package metadata. Other suffixes and engines have no such fallback. A conflict or an
+unavailable pin blocks substitution.
+
+**Activate** explicitly accepts the base edition for this launcher. Downloading it, having
+a bundled copy, or previously selecting it for plain `0.36.0` does not attach it to the CPU
+package. Offline selection and rollback also require explicit action. The suffix identifies
+the version convention only. It cannot establish wheel provenance, supported features or
+effective defaults. Controls continue to use the installed CLI catalog.
+
+The installation and its pins retain `0.36.0+cpu`. **Exact targets only** hides base matches
+without erasing the selection. After an upgrade, run **Check for updates** for the new
+version. If no edition matches, the previous copy remains available in **Standalone reference**.
+Existing protocol 1 editions need no changes.
+
+### llama.cpp builds
 
 For llama.cpp builds between tags, **Components** shows the actual build commit and
 the [recorded base release](BUILD.md). If the compatible policy finds no match and
