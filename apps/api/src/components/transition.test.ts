@@ -138,14 +138,14 @@ function fixture(t: TestContext) {
   };
 }
 
-test("a transition preview verifies the tag in isolation and keeps an independent rollback after activation", async (t) => {
+test("a first installation verifies the tag without adopting the legacy copy as a rollback", async (t) => {
   const f = fixture(t);
   const local = (await f.preview())!;
   assert.equal(local.equivalent.status, "unchecked");
   const row = local.installations.find((row) => row.refId === f.refId)!;
   assert.equal(row.selected, null);
-  assert.equal(row.current, f.bundled.id);
-  assert.equal(row.reason, "exact");
+  assert.equal(row.current, null);
+  assert.equal(row.reason, "missing");
   const check = { revision: local.revision, bundled: f.bundled.id };
   const remote = (await f.preview(check))!;
   assert.deepEqual(remote.equivalent, { status: "remote", release: f.release });
@@ -173,10 +173,10 @@ test("a transition preview verifies the tag in isolation and keeps an independen
   const current = active.installations.find((r) => r.refId === f.refId)!;
   assert.equal(current.current, f.release.id);
   assert.equal(current.selected, f.release.id);
-  assert.equal(current.previous, f.bundled.id);
+  assert.equal(current.previous, null);
   assert.deepEqual(
     active.references.find((r) => r.id === f.bundled.id),
-    { id: f.bundled.id, uses: ["previous"], availability: "bundled" },
+    { id: f.bundled.id, uses: [], availability: "bundled" },
   );
   assert.equal(
     active.references.find((r) => r.id === f.release.id)?.availability,

@@ -17,15 +17,14 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { listEngineArgumentReferences } from "../../api/client";
 import { TouchSelect } from "../components/TouchCombobox";
 import { useHashSubpath } from "../routing";
 import { countLabel } from "../utils/plural";
-import { formatLocalDateTime } from "../utils/time";
 import { ArgumentDetailPanel } from "./ArgumentDetailPanel";
 import { ArgumentReferenceList } from "./ArgumentReferenceList";
 import { allFilterValue } from "./arguments-view-helpers";
@@ -37,63 +36,6 @@ import { useActiveNode } from "../NodeContext";
 import { argumentHelpHref } from "../utils/argument-links";
 import { useHelpCopies } from "./use-help-component";
 import { cpuBaseNotice, editionLabel } from "./help-labels";
-
-function EngineReferenceSummary({ engineId }: { engineId: string }) {
-  const queryClient = useQueryClient();
-  const summariesQuery = useQuery({
-    queryKey: ["engine-args-references"],
-    queryFn: listEngineArgumentReferences,
-    retry: false,
-    refetchInterval: 60_000,
-  });
-  const summary = summariesQuery.data?.data.find(
-    (item) => item.engineId === engineId,
-  );
-  const documented = summary?.documented ?? null;
-  const lastDocumented = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (documented === null) {
-      return;
-    }
-    const previous = lastDocumented.current;
-    lastDocumented.current = documented;
-    if (previous === null || previous === documented) {
-      return;
-    }
-    queryClient.invalidateQueries({
-      queryKey: ["engine-args-reference", engineId],
-    });
-  }, [documented, engineId, queryClient]);
-
-  if (!summary) {
-    return null;
-  }
-
-  return (
-    <Group gap="xs" wrap="wrap">
-      {summary.entrypoint && (
-        <Badge variant="outline">{summary.entrypoint}</Badge>
-      )}
-      {summary.total !== null && (
-        <Badge variant="light">{countLabel(summary.total, "argument")}</Badge>
-      )}
-      <Badge color={summary.documented > 0 ? "teal" : "gray"} variant="light">
-        {summary.documented} documented
-      </Badge>
-      {summary.commit && (
-        <Badge color="gray" variant="outline">
-          {summary.commit.slice(0, 12)}
-        </Badge>
-      )}
-      {summary.updatedAt && (
-        <Badge color="gray" variant="outline">
-          reviewed {formatLocalDateTime(summary.updatedAt)}
-        </Badge>
-      )}
-    </Group>
-  );
-}
 
 function EngineSwitcher(props: {
   engineId: string | undefined;
@@ -143,14 +85,17 @@ function EditionPicker({
   const { target, edition, arg } = fm.routeParams;
   const choices = new Map<string, string>();
   for (const copy of copies.data?.data ?? []) {
-    if (!copy.manifest) continue;
+    if (!copy.manifest || copy.provider !== "local") continue;
     choices.set(
       copy.id,
-      `${copy.provider === "local" ? "Local" : "Bundled"} · ${editionLabel(copy.manifest, copy.repository)} · ${copy.id.slice(0, 7)}`,
+      `Local · ${editionLabel(copy.manifest, copy.repository)} · ${copy.id.slice(0, 7)}`,
     );
   }
   if (edition && !choices.has(edition))
-    choices.set(edition, `Edition ${edition.slice(0, 10)}`);
+    choices.set(
+      edition,
+      `${fm.engineeringHelp?.provider === "bundled" ? "Legacy edition" : "Edition"} ${edition.slice(0, 10)}`,
+    );
   return (
     <>
       {(fm.binaries.length > 0 || choices.size > 0 || target) && (
@@ -302,8 +247,10 @@ function ArgumentsPage({
       {fm.engineeringHelp?.edition && (
         <Group gap="xs">
           <Badge variant="outline">
-            {fm.engineeringHelp.provider} ·{" "}
-            {fm.engineeringHelp.version ?? "snapshot"} · revision{" "}
+            {fm.engineeringHelp.provider === "bundled"
+              ? "Legacy"
+              : fm.engineeringHelp.provider}{" "}
+            · {fm.engineeringHelp.version ?? "snapshot"} · revision{" "}
             {fm.engineeringHelp.revision}
           </Badge>
           {fm.engineeringHelp.reason === "exact" ||
@@ -352,13 +299,6 @@ function ArgumentsPage({
         </Text>
       )}
       <SavedDefaults fm={fm} />
-      {engineId &&
-        fm.standalone &&
-        !fm.binary &&
-        fm.engineeringHelp?.provider === "bundled" && (
-          <EngineReferenceSummary key={engineId} engineId={engineId} />
-        )}
-
       <Paper withBorder p="md" radius="sm">
         <Group justify="space-between" align="flex-end" wrap="wrap">
           <Group className="args-filter-controls" align="flex-end" gap="xs">

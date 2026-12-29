@@ -193,10 +193,10 @@ function Impact({ report }: { report: HelpTransition }) {
             {editionLabel(bundled.manifest)} · {bundled.id.slice(0, 12)}
           </Text>
           <Text size="sm">
-            The default bundled reference would disappear.
+            The legacy edition remains available by ID.
             {local.has(bundled.id)
               ? " A local copy has the same ID, so links to that ID can still resolve."
-              : " Links to this edition ID would expire. Save new links after choosing an external copy, even if the articles match."}
+              : " Removing the legacy files would break links to this ID. Save new links after choosing an external copy, even if the articles match."}
           </Text>
         </>
       )}
@@ -257,18 +257,18 @@ export function HelpTransitionPreview({
           preview.mutate(undefined);
         }}
       >
-        Preview without bundled help
+        Check legacy references
       </Button>
       <Modal
         opened={opened}
         onClose={() => setOpened(false)}
         size="lg"
-        title={helpNames[component] + " without bundled help"}
+        title={helpNames[component] + " legacy references"}
       >
         <Stack>
           <Text size="sm" c="dimmed">
-            This preview leaves files, selections and pins unchanged. It covers
-            the current node.
+            This preview shows which selections, pins and links would be
+            affected if legacy files were removed from this node.
           </Text>
           {preview.isPending && (
             <Group>

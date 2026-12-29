@@ -551,7 +551,7 @@ export const HelpOperationSchema = z.discriminatedUnion("action", [
     source: sourceKey.optional(),
   }),
   z.strictObject({
-    action: z.enum(["download", "activate"]),
+    action: z.enum(["download", "install", "activate"]),
     target: HelpTargetSchema,
     review: HelpEditionIdSchema,
     edition: HelpEditionIdSchema,

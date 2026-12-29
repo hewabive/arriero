@@ -141,6 +141,7 @@ function JobPanel({ ctl }: { ctl: HelpController }) {
   const action = {
     check: "Check",
     download: "Download",
+    install: "Installation",
     activate: "Activation",
     reuse: "Local reference",
   }[job.operation.action];
@@ -257,7 +258,7 @@ function Editions({ ctl }: { ctl: HelpController }) {
                 variant="light"
                 color={provider === "bundled" ? "gray" : "blue"}
               >
-                {provider}
+                {provider === "bundled" ? "Legacy reference" : provider}
               </Badge>
               {manifest ? (
                 <Anchor

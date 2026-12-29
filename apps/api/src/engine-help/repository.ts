@@ -230,26 +230,12 @@ export class HelpRepository {
 
   copies(component: HelpComponent): HelpCopy[] {
     if (!helpSettings(component).enabled) return [];
-    return this.inventory(component).copies;
+    return this.inventory(component, "referenced").copies;
   }
 
-  inventory(component: HelpComponent) {
+  inventory(component: HelpComponent, legacy: "all" | "referenced" = "all") {
     const { ids, invalid } = this.protection(component);
     const copies: HelpCopy[] = [];
-    let invalidBundle = false;
-    try {
-      const bundled = bundledEdition(component, this.contentRoot);
-      if (bundled)
-        copies.push({
-          id: bundled.id,
-          manifest: bundled.manifest,
-          provider: "bundled",
-          protectedBy: ids.get(bundled.id) ?? [],
-        });
-    } catch (err) {
-      invalidBundle = true;
-      logger.warn({ err, component }, "Cannot list bundled help");
-    }
     const root = join(this.runtime, component);
     const editions = join(root, "editions");
     if (checkedDirectory(editions)) {
@@ -275,6 +261,24 @@ export class HelpRepository {
           protectedBy,
           ...(repository ? { repository } : {}),
         });
+      }
+    }
+    let invalidBundle = false;
+    const unresolved = new Set(ids.keys());
+    for (const copy of copies) unresolved.delete(copy.id);
+    if (legacy === "all" || unresolved.size) {
+      try {
+        const bundled = bundledEdition(component, this.contentRoot);
+        if (bundled && (legacy === "all" || unresolved.has(bundled.id)))
+          copies.push({
+            id: bundled.id,
+            manifest: bundled.manifest,
+            provider: "bundled",
+            protectedBy: ids.get(bundled.id) ?? [],
+          });
+      } catch (err) {
+        invalidBundle = true;
+        logger.warn({ err, component }, "Cannot list bundled help");
       }
     }
     return { copies, invalidBundle, ids, invalidSelections: invalid };
@@ -304,7 +308,8 @@ export class HelpRepository {
   }
 
   private edition(component: HelpComponent, id: string | null) {
-    if (id && checkedDirectory(this.runtime)) {
+    if (!id) return null;
+    if (checkedDirectory(this.runtime)) {
       const local = localEdition(component, join(this.runtime, component), id);
       if (local) {
         const series = editionOrigin(join(this.runtime, component), id)?.series;
@@ -312,7 +317,7 @@ export class HelpRepository {
       }
     }
     const bundled = bundledEdition(component, this.contentRoot);
-    return !id || bundled?.id === id ? bundled : null;
+    return bundled?.id === id ? bundled : null;
   }
 
   private pinned(component: HelpComponent, id: string | null) {
@@ -495,24 +500,6 @@ export class HelpRepository {
     };
   }
 
-  private initialEdition(
-    component: HelpComponent,
-    target: HelpTarget,
-    identity: EngineInstallationIdentity,
-  ) {
-    try {
-      return this.resolve(component, target, identity, {
-        schema: 1,
-        enabled: true,
-        active: null,
-        previous: null,
-      }).context.edition;
-    } catch (err) {
-      logger.warn({ err, component }, "Bundled help unavailable for rollback");
-      return null;
-    }
-  }
-
   async change(input: HelpSelectionChange) {
     return withComponentLock(helpComponent(input.target.kind), () =>
       this.publish(input),
@@ -602,9 +589,7 @@ export class HelpRepository {
       if (proposal.reason === "cpu-base") next.cpuBase = true;
       else delete next.cpuBase;
       if (id !== current.active) {
-        const active =
-          current.active ?? this.initialEdition(component, target, identity);
-        next.previous = active === id ? null : active;
+        next.previous = current.active;
         next.active = id;
       }
     } else next.enabled = input.action === "enable";
@@ -618,28 +603,15 @@ export class HelpRepository {
   }
 
   standaloneSummary(component: "vllm" | "sglang") {
-    const empty = {
+    return {
       entrypoint: null,
       commit: null,
       updatedAt: null,
-      total: null,
+      total: helpSettings(component).enabled
+        ? baseReference(component).length
+        : null,
       documented: 0,
     };
-    if (!helpSettings(component).enabled) return empty;
-    try {
-      const content = this.pinned(component, null);
-      if (!content) return { ...empty, total: baseReference(component).length };
-      return {
-        entrypoint: content.manifest.entrypoint,
-        commit: content.manifest.sourceCommit,
-        updatedAt: content.updatedAt,
-        total: content.options.length,
-        documented: content.articles.size,
-      };
-    } catch (err) {
-      logger.warn({ component, err }, "Standalone reference unavailable");
-      return empty;
-    }
   }
 
   async reference(

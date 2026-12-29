@@ -415,63 +415,66 @@ export class HelpDelivery {
       snapshot,
       operation,
     );
-    if (standalone && operation.action === "activate")
+    if (standalone && operation.action !== "download")
       throw new Error(
         "This standalone reference needs a separate local comparison",
       );
+    if (operation.action === "install" && review.reason === "cpu-base")
+      throw new Error("CPU base editions require separate activation");
     const { id, packageCommit } = release;
     bindRelease(root, origin, review);
     const recorded = editionOrigin(root, id);
     if (recorded?.series && helpRepositoryKey(recorded) !== key)
       throw new Error("Edition already belongs to another collection");
-    if (operation.action === "activate") {
-      log("Verifying the local edition and installation");
-      const before = status(root, snapshot, review);
-      if (!before.downloaded)
-        throw new Error("Download the reviewed edition first");
-      recordEditionOrigin(root, review);
-      const context = await this.help.activate(target, id, expected, signal);
-      log("Selection saved");
-      const previous = snapshot.state.active ?? snapshot.context.edition;
-      return {
-        context,
-        previous: previous === id ? before.previous : previous,
-        check: null,
-        review: null,
-        downloaded: true,
-      };
+    if (operation.action !== "activate") {
+      await withGitStage(root, origin, signal, async (git, stage) => {
+        log("Fetching the reviewed release tag");
+        const actual = await git.fetch(tag(id));
+        if (actual !== packageCommit)
+          throw new Error("The release tag moved after the check");
+        const editions = ensureDirectory(join(root, "editions"));
+        const destination = join(editions, id);
+        if (!localEdition(component, root, id)) {
+          log("Validating the data tree and payload");
+          const staged = join(stage, "editions", id);
+          await git.materialize(actual, staged, (path, directory) =>
+            allowedHelpPath(component, path, directory),
+          );
+          if (!localEdition(component, stage, id))
+            throw new Error("Invalid staged edition");
+          await this.recheck(target, snapshot, signal);
+          if (checkedDirectory(destination))
+            throw new Error("Destination changed during download");
+          renameSync(staged, destination);
+        } else await this.recheck(target, snapshot, signal);
+        recordEditionOrigin(root, review);
+        log("Edition available locally");
+      });
+      if (operation.action === "download")
+        return {
+          context: snapshot.context,
+          previous: snapshot.state.previous,
+          check: review,
+          review: operation.review,
+          downloaded: true,
+        };
     }
-
-    return withGitStage(root, origin, signal, async (git, stage) => {
-      log("Fetching the reviewed release tag");
-      const actual = await git.fetch(tag(id));
-      if (actual !== packageCommit)
-        throw new Error("The release tag moved after the check");
-      const editions = ensureDirectory(join(root, "editions"));
-      const destination = join(editions, id);
-      if (!localEdition(component, root, id)) {
-        log("Validating the data tree and payload");
-        const staged = join(stage, "editions", id);
-        await git.materialize(actual, staged, (path, directory) =>
-          allowedHelpPath(component, path, directory),
-        );
-        if (!localEdition(component, stage, id))
-          throw new Error("Invalid staged edition");
-        await this.recheck(target, snapshot, signal);
-        if (checkedDirectory(destination))
-          throw new Error("Destination changed during download");
-        renameSync(staged, destination);
-      } else await this.recheck(target, snapshot, signal);
-      recordEditionOrigin(root, review);
-      log("Edition available locally");
-      return {
-        context: snapshot.context,
-        previous: snapshot.state.previous,
-        check: review,
-        review: operation.review,
-        downloaded: true,
-      };
-    });
+    signal.throwIfAborted();
+    log("Verifying the local edition and installation");
+    const before = status(root, snapshot, review);
+    if (!before.downloaded)
+      throw new Error("Download the reviewed edition first");
+    if (operation.action === "activate") recordEditionOrigin(root, review);
+    const context = await this.help.activate(target, id, expected, signal);
+    log("Selection saved");
+    const previous = snapshot.state.active ?? snapshot.context.edition;
+    return {
+      context,
+      previous: previous === id ? before.previous : previous,
+      check: null,
+      review: null,
+      downloaded: true,
+    };
   }
 }
 

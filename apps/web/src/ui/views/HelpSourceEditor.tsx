@@ -47,7 +47,13 @@ export function HelpSourceEditor({
     ),
   );
   const [policy, setPolicy] = useState(settings.policy);
-  const [url, setUrl] = useState("");
+  const suggested =
+    "https://github.com/hewabive/" +
+    component.replace(".", "-") +
+    "-help-ru.git";
+  const firstSource =
+    !helpRepositories(settings).length && !repositories.length && !pins.length;
+  const [url, setUrl] = useState(firstSource ? suggested : "");
   const origin = url.trim();
   const inspect = useMutation({
     mutationFn: (address: string) => inspectHelpRepository(component, address),
@@ -74,6 +80,14 @@ export function HelpSourceEditor({
   }
   function add() {
     if (!candidate) return;
+    if (firstSource) {
+      ctl.change({
+        kind: "settings",
+        source,
+        settings: { ...settings, origin, repositories: [candidate], policy },
+      });
+      return;
+    }
     const previous = existing ?? replacement;
     const next = repositories.filter((item) => item !== previous);
     setRepositories([
@@ -99,10 +113,6 @@ export function HelpSourceEditor({
     setRepositories((items) => items.filter((item) => item !== repository));
     if (preferred === repository.origin) setPreferred(null);
   }
-  const suggested =
-    "https://github.com/hewabive/" +
-    component.replace(".", "-") +
-    "-help-ru.git";
   return (
     <Modal
       opened
@@ -173,7 +183,7 @@ export function HelpSourceEditor({
         <Stack gap="xs">
           <TextInput
             label="Add or review a repository"
-            description="Enter a trusted HTTPS, SSH or file:/// Git URL. Inspect reads the publication index on the selected node."
+            description="Review the suggested Russian repository or enter a trusted HTTPS, SSH or file:/// Git URL. Inspect contacts this repository from the selected node."
             placeholder="https://host/engine-help.git"
             value={url}
             onChange={(event) => edit(event.currentTarget.value)}
@@ -237,30 +247,34 @@ export function HelpSourceEditor({
                     disabled={pending}
                     onClick={add}
                   >
-                    {existing || replacement
-                      ? "Accept changes"
-                      : "Add repository"}
+                    {firstSource
+                      ? "Add as default and save"
+                      : existing || replacement
+                        ? "Accept changes"
+                        : "Add repository"}
                   </Button>
                 )}
               </Stack>
             </Paper>
           )}
         </Stack>
-        <Select
-          label="Default for update checks"
-          value={preferred ?? ""}
-          allowDeselect={false}
-          data={[
-            { value: "", label: "Local editions only" },
-            ...repositories
-              .filter((r) => r.enabled !== false)
-              .map((r) => ({
-                value: r.origin,
-                label: repositoryLabel(r),
-              })),
-          ]}
-          onChange={(value) => setPreferred(value || null)}
-        />
+        {!firstSource && (
+          <Select
+            label="Default for update checks"
+            value={preferred ?? ""}
+            allowDeselect={false}
+            data={[
+              { value: "", label: "Local editions only" },
+              ...repositories
+                .filter((r) => r.enabled !== false)
+                .map((r) => ({
+                  value: r.origin,
+                  label: repositoryLabel(r),
+                })),
+            ]}
+            onChange={(value) => setPreferred(value || null)}
+          />
+        )}
         <Select
           label="Match policy"
           allowDeselect={false}
@@ -296,16 +310,18 @@ export function HelpSourceEditor({
           <Button variant="default" onClick={() => ctl.setEditing(null)}>
             Cancel
           </Button>
-          <Button
-            disabled={pending || !!origin || !valid.success}
-            loading={ctl.saving}
-            onClick={() =>
-              valid.success &&
-              ctl.change({ kind: "settings", source, settings: valid.data })
-            }
-          >
-            Save sources
-          </Button>
+          {!firstSource && (
+            <Button
+              disabled={pending || !!origin || !valid.success}
+              loading={ctl.saving}
+              onClick={() =>
+                valid.success &&
+                ctl.change({ kind: "settings", source, settings: valid.data })
+              }
+            >
+              Save sources
+            </Button>
+          )}
         </Group>
       </Stack>
     </Modal>

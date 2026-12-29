@@ -88,6 +88,8 @@ function InstallationActions({
   const { context, previous, check, downloaded, review } = status;
   const release = check?.release;
   const standalone = check?.reason === "base" || check?.reason === "earlier";
+  const installable =
+    check?.reason === "exact" || check?.reason === "compatible";
   const scope = pinSource(ctl, context.edition);
   const pins = matchingHelpPins(settings, identity, scope);
   const previousPins = matchingHelpPins(
@@ -102,36 +104,39 @@ function InstallationActions({
   const pin = pinFor(row, ctl);
   const offlineChoices =
     enabled && !settings.origin
-      ? ctl.copies.flatMap(({ id, manifest, repository }, index, copies) => {
-          if (
-            !manifest ||
-            id === context.edition ||
-            matchingHelpPins(settings, identity, pinSource(ctl, id)).some(
-              (pin) => pin.edition !== id,
-            ) ||
-            copies.findIndex((copy) => copy.id === id) !== index
-          )
-            return [];
-          const proposal = proposeHelpEdition(
-            identity,
-            [{ id, manifest }],
-            null,
-            settings.policy,
-          );
-          if (!proposal.edition) return [];
-          const cpuBase = proposal.reason === "cpu-base";
-          return [
-            {
-              value: id,
-              cpuBase,
-              label:
-                editionLabel(manifest, repository) +
-                " · " +
-                id.slice(0, 8) +
-                (cpuBase ? " · " + helpReasons["cpu-base"] : ""),
-            },
-          ];
-        })
+      ? ctl.copies.flatMap(
+          ({ id, manifest, repository, provider }, index, copies) => {
+            if (
+              provider !== "local" ||
+              !manifest ||
+              id === context.edition ||
+              matchingHelpPins(settings, identity, pinSource(ctl, id)).some(
+                (pin) => pin.edition !== id,
+              ) ||
+              copies.findIndex((copy) => copy.id === id) !== index
+            )
+              return [];
+            const proposal = proposeHelpEdition(
+              identity,
+              [{ id, manifest }],
+              null,
+              settings.policy,
+            );
+            if (!proposal.edition) return [];
+            const cpuBase = proposal.reason === "cpu-base";
+            return [
+              {
+                value: id,
+                cpuBase,
+                label:
+                  editionLabel(manifest, repository) +
+                  " · " +
+                  id.slice(0, 8) +
+                  (cpuBase ? " · " + helpReasons["cpu-base"] : ""),
+              },
+            ];
+          },
+        )
       : [];
   const affected = ctl.installations
     .filter((item) => item.kind === row.kind && item.path === row.path)
@@ -201,6 +206,13 @@ function InstallationActions({
                     : ""}
                 </Text>
               )}
+              {standalone && (
+                <Text size="xs" c="yellow">
+                  {downloaded
+                    ? "For reading only. Compare with the installed CLI to check local use."
+                    : "No verified match. You can download this edition for reading."}
+                </Text>
+              )}
               {check.reason === "cpu-base" && (
                 <Text size="xs" c="yellow">
                   {cpuBaseNotice}
@@ -250,24 +262,60 @@ function InstallationActions({
                   Activate
                 </Button>
               ) : (
-                <Button
-                  size="xs"
-                  leftSection={<Download size={14} />}
-                  disabled={busy}
-                  onClick={() =>
-                    change({
-                      kind: "job",
-                      operation: {
-                        action: "download",
-                        target,
-                        review,
-                        edition: release.id,
-                      },
-                    })
-                  }
-                >
-                  {standalone ? "Download for reading" : "Download"}
-                </Button>
+                <Group gap="xs">
+                  {installable && (
+                    <Button
+                      size="xs"
+                      disabled={busy}
+                      leftSection={<Download size={14} />}
+                      onClick={() => {
+                        const install = {
+                          kind: "job" as const,
+                          operation: {
+                            action: "install" as const,
+                            target,
+                            review,
+                            edition: release.id,
+                          },
+                        };
+                        if (affected.length === 1 && !context.edition)
+                          change(install);
+                        else
+                          setPreview({
+                            title: "Install and activate help?",
+                            button: "Install and activate",
+                            description: `${editionLabel(release.manifest, check.repository)} will become active for ${row.path}. ${context.edition ? "The current edition will be kept for rollback. " : ""}The engine will keep running.`,
+                            affected,
+                            change: install,
+                          });
+                      }}
+                    >
+                      Install and activate
+                    </Button>
+                  )}
+                  <Button
+                    size="xs"
+                    variant={installable ? "default" : "light"}
+                    disabled={busy}
+                    onClick={() =>
+                      change({
+                        kind: "job",
+                        operation: {
+                          action: "download",
+                          target,
+                          review,
+                          edition: release.id,
+                        },
+                      })
+                    }
+                  >
+                    {standalone
+                      ? "Download for reading"
+                      : installable
+                        ? "Download only"
+                        : "Download"}
+                  </Button>
+                </Group>
               ))}
           </Group>
         </Paper>
@@ -497,8 +545,8 @@ export function HelpInstallationRow({
           w="fit-content"
           href={argumentHelpHref(null, context, ctl.activeNodeId)}
         >
-          Open {context.provider} help · {context.version ?? "snapshot"} · r
-          {context.revision}
+          Open {context.provider === "bundled" ? "legacy" : context.provider}{" "}
+          help · {context.version ?? "snapshot"} · r{context.revision}
           {context.series ? " · " + seriesLabel(context.series) : ""}
         </Anchor>
       )}

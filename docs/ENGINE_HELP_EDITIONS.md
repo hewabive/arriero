@@ -5,11 +5,17 @@ Two launchers at different paths can use different editions of the same engine. 
 the instance kind and absolute launcher path. Replacing a binary, its libraries or a Python distribution
 at that path triggers a new compatibility check. A running process may still have an older identity.
 
-The reader runs offline. It first checks the enabled state and the selected edition. An installation
-without an explicit selection can use the bundled snapshot for an exact or publisher-declared
-compatible match. A missing or invalid
-selection leaves the runtime catalog usable without a verified article. Adding files never changes
-an active selection. Standalone browsing is independent of the selection.
+The reader runs offline. Installations start without an active edition. The CLI and
+built-in argument controls remain available. Adding a repository, syncing developer
+checkouts and downloading files never select an edition. Each launcher needs an
+explicit activation. A missing or invalid selection leaves the runtime catalog usable.
+Standalone browsing is independent of the selection.
+
+Arriero retains the frozen articles for [older updaters](SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help)
+and exact legacy IDs. Saved selections, pins, rollback destinations and links can still
+refer to those IDs. New installations and the standalone catalog never fall back to
+a frozen edition. The first activation records no previous edition unless a selection
+was already saved.
 
 ## Operator workflow
 
@@ -17,14 +23,18 @@ Choose the node in the header and open **Engines → Components** (`#/components
 llama.cpp, vLLM or SGLang. The SGLang source also serves KTransformers. The page lists launchers
 from that node's path catalog, including inaccessible paths. Register a missing launcher there.
 
-1. Choose **Add repository** or **Manage repositories**. Enter a trusted Git URL or fill in
-   the suggested Russian repository. Choose **Inspect repository**, review the publisher,
-   language, collection ID and protocol, then **Add repository**. Select a default for
-   update checks and a match policy. Choose **Save sources**. No default repository is
-   contacted automatically. Refreshing the inventory reads only local state.
-2. Choose a repository on an installation and select **Check for updates**. This choice
-   applies to the check. Review the proposed version, revision, source, match reason and commit. **Download** prepares a local copy. **Activate** shows the affected
-   installations before saving the selection. Neither step restarts the engine.
+1. Choose **Add repository**. Check the suggested Russian repository URL or enter a
+   trusted URL. Choose **Inspect repository**, review the publisher, language, collection ID
+   and protocol, then **Add as default and save**. For more collections use **Manage
+   repositories**, choose a default and match policy, and **Save sources**. Opening the
+   page reads only local state.
+2. Choose a repository on an installation and select **Check for updates**. Review the
+   proposed target, revision, match reason, publisher and commit. **Install and activate**
+   downloads, validates and selects an exact or publisher-compatible edition in one job.
+   Replacing active help or sharing a path across entries requires confirmation.
+   **Download only** leaves the selection unchanged for inspection and later **Activate**.
+   CPU base releases need separate activation. Earlier llama.cpp references can be
+   downloaded for reading and [compared locally](#compare-local-help). No engine restarts.
 3. Use **Pin edition** to keep a target on the current edition. A pin applies to every installation
    with that distribution and version or commit in the same collection. Two translations can
    be pinned independently. **Roll back** restores the previous selection after checking the
@@ -37,7 +47,7 @@ from that node's path catalog, including inaccessible paths. Register a missing 
    blocks removal. Open links to removed copies expire.
 
 **Open help** in an instance form follows the selected launcher. The edition picker in
-**Arguments** browses local and bundled editions without changing an installation. Switching
+**Arguments** browses downloaded editions without changing an installation. Switching
 editions keeps the current argument in the link. An installation link also keeps the target for compatibility feedback. **Standalone
 reference** drops that target. The **Sources** page checks llama.cpp integration drift and
 [stable Python releases](SOURCE_REPOSITORIES.md#check-stable-releases) independently of installed editions.
@@ -51,7 +61,7 @@ A CLI choice is local to the view. Selecting an edition opens its ID for reading
 without changing the launcher's saved selection. Opening an expired edition link
 still returns HTTP 410. Select another source to continue.
 
-Without bundled help, or when help is disabled, the standalone reference
+With or without help, the standalone reference
 shows the llama.cpp registry or the smaller built-in vLLM and SGLang option
 sets. These are fallback controls. They cannot establish what a particular
 binary supports. Installed editions remain explicit choices when help is enabled.
@@ -63,21 +73,20 @@ defaults file blocks editing to avoid replacing other engine sections.
 
 ## Preview without bundled help
 
-On **Engines → Components**, select a node and engine, then **Preview without bundled help**.
+On **Engines → Components**, select a node and engine, then **Check legacy references**.
 This is a read-only snapshot. Opening it reads local files and checks enabled launcher identities
 using the same probes as the installations list. It does not contact Git or run a CLI comparison.
 Disabled entries retain their saved choices. An inaccessible launcher cannot establish coverage.
 
-- A **Bundled default** needs an explicit selection even if the same ID also exists on disk.
-  A **Bundled selection** depends on the recorded ID. Use the normal check, download and
-  activation flow before retiring the default. Review any conflicting pin first.
+- A **Bundled selection** depends on the recorded legacy ID. Use the normal check,
+  download and activation flow to replace it. Review any conflicting pin first.
 - A **Local selection** keeps its files. Check the previous ID separately. Activating a
-  downloaded edition often saves the bundle as the rollback target. A local previous
+  downloaded edition over a legacy selection saves that legacy ID for rollback. A local previous
   copy still needs to pass the usual compatibility and pin checks at rollback time.
 - The report includes pins and saved references even for launchers no longer listed.
   Resolve missing or invalid files and unreadable selections before drawing conclusions.
   The match reason describes the source of coverage. It does not measure working CLI options.
-- The standalone catalog falls back to argument controls without bundled files. A link containing an edition ID
+- The standalone catalog always uses argument controls. A link containing an edition ID
   needs that exact ID to remain readable on the same node. Save new links if the replacement
   has a different ID. The preview cannot enumerate browser bookmarks.
 
@@ -172,7 +181,7 @@ It requires a clean verified Arriero build, compatible policy, no applicable pin
 a matching block, zero missing parser rows and a complete CLI match. A binary version
 probe alone cannot qualify. With a configured origin only the downloaded proposal
 from the current repository check qualifies. Local-only installations can compare and
-choose a previously downloaded or bundled reference offline. A paused repository
+choose a previously downloaded reference offline. A paused repository
 cannot authorize new local use. Confirm the launcher and edition to repeat the
 comparison and save the choice. The resulting label is **Locally compared**.
 Runtime behavior, effective defaults and hardware support remain unverified.
@@ -338,7 +347,7 @@ Pass the source's `revision` as a quoted `If-Match` header when saving. A stale 
   `bundled` set to its full `bundled.id`. A stale or ineligible request returns 412. The
   response distinguishes a verified local copy from a verified remote package. The report
   refers only to this node and component. Refresh it after making changes.
-- GET `/:component/editions` lists local and bundled manifests and protection reasons. DELETE
+- GET `/:component/editions` lists local manifests and protection reasons. A legacy manifest appears only for a saved selection, rollback target or pin. DELETE
   `/:component/editions/:id` rechecks protection under the component lock and moves an unused
   local edition out of the reader's directory before deleting it.
 - GET `/:component/latest` retrieves the latest job, including its phase log and cancellation state.
@@ -355,7 +364,10 @@ Pass the source's `revision` as a quoted `If-Match` header when saving. A stale 
    collection ID or legacy URL. Omit it to use the default repository. Review `result.check.release` and
    the match reason. An unresolved proposal has a null release. A successful check leaves all
    installed editions and selections untouched.
-3. POST `/jobs` with `action` set to `download`, the same `target`, `edition` from the proposed
+3. For an exact or compatible match use `action` set to `install` with the reviewed
+   `target`, `edition` and `review` to combine download and activation. Cancellation or
+   failure after publication can leave a verified copy on disk for a later activation.
+   To keep these steps separate, POST `/jobs` with `action` set to `download`, the same `target`, `edition` from the proposed
    release ID and `review` from the check result. The node downloads and validates that release.
 4. POST the same body with `action` set to `activate`. This works offline after download, including
    after a restart. Changes to the target, policy or active selection invalidate the review.
@@ -380,7 +392,7 @@ whether the active edition is local when there is no candidate.
   revalidates the previous edition and survives a restart.
 - The `reference` and `docs/:primaryName` routes under `/api/llama-args` and
   `/api/engine-args/:engineId` accept `edition` and the optional target fields `kind`, `refId`
-  and `fingerprint`. Omit these parameters for the standalone bundled reference. An explicit
+  and `fingerprint`. Omit these parameters for the standalone controls. An explicit
   edition can be browsed even when it is incompatible. The UI marks unverified references.
 
 Links preserve the node, target and edition across articles. An available old edition stays

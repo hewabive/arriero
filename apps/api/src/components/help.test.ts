@@ -181,6 +181,42 @@ async function job(app: Hono, operation: HelpOperation) {
   return finished.result!;
 }
 
+test("install verifies the checked release and only replaces the selection after a successful download", async (t) => {
+  const { app, help, publish, index, check, run, git, target } =
+    await fixture(t);
+  const first = publish(1);
+  index(first);
+  const install = { action: "install" as const, ...(await check(first)) };
+  const active = await job(app, install);
+  assert.equal(active.context.edition, first.id);
+  assert.equal(active.previous, null);
+  assert.equal(active.downloaded, true);
+  await assert.rejects(run(install), /Refresh/);
+  const second = publish(2);
+  index(first, second);
+  const update = { action: "install" as const, ...(await check(second)) };
+  git("tag", "-f", "help/" + second.id, first.packageCommit);
+  await assert.rejects(run(update), /moved/);
+  assert.equal((await help.inspect(target)).context.edition, first.id);
+  git("tag", "-f", "help/" + second.id, second.packageCommit);
+  const cancel = new AbortController();
+  const delivery = new HelpDelivery(help);
+  await assert.rejects(
+    delivery.run(update, cancel.signal, (line) => {
+      if (line === "Edition available locally") cancel.abort();
+    }),
+    /abort/i,
+  );
+  assert.equal((await help.inspect(target)).context.edition, first.id);
+  const next = await job(app, update);
+  assert.equal(next.context.edition, second.id);
+  assert.equal(next.previous, first.id);
+  assert.equal(
+    (await help.change({ action: "rollback", target })).edition,
+    first.id,
+  );
+});
+
 test("a vLLM CPU base edition follows review, activation, package pins, policy and rollback", async (t) => {
   const version = "1.2.3+cpu";
   const { target, app, publish, index, service, help } = await fixture(
@@ -193,6 +229,14 @@ test("a vLLM CPU base edition follows review, activation, package pins, policy a
   const checked = await job(app, { action: "check", target });
   assert.equal(checked.check?.reason, "cpu-base");
   const request = { target, review: checked.review!, edition: first.id };
+  await assert.rejects(
+    service().delivery.run(
+      { action: "install", ...request },
+      new AbortController().signal,
+      () => {},
+    ),
+    /separate activation/,
+  );
   const downloaded = await job(app, { action: "download", ...request });
   assert.equal(downloaded.context.edition, null);
   const active = await job(app, { action: "activate", ...request });
@@ -1104,6 +1148,7 @@ test("local reuse requires a reviewed comparison and survives a missing checkout
   const checked = await run({ action: "check", target });
   assert.equal(checked.check?.reason, "earlier");
   const input = { target, review: checked.review!, edition: item.id };
+  await assert.rejects(run({ action: "install", ...input }), /standalone/);
   await run({ action: "download", ...input });
   await assert.rejects(run({ action: "activate", ...input }), /standalone/);
   rmSync(upstream, { recursive: true });

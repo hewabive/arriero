@@ -109,7 +109,9 @@ export function LlamaHelpComparison({
     showCheck && status?.downloaded ? status.check?.release?.id : null;
   const items = ctl.copies.flatMap(
     ({ id, manifest, repository, provider }, i, all) =>
-      manifest && all.findIndex((copy) => copy.id === id) === i
+      provider === "local" &&
+      manifest &&
+      all.findIndex((copy) => copy.id === id) === i
         ? [
             {
               value: id,

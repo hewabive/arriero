@@ -421,12 +421,33 @@ test("a CPU package needs explicit selection even with bundled help or a previou
   assert.equal(manual.options[0]?.doc.summary, "first");
 });
 
-test("a same-size prose edit replaces the bundled edition without changing the runtime catalog", async (t) => {
+test("only explicit legacy IDs retain articles and rollback, content changes expire old links", async (t) => {
   const root = temp(t);
   const { content, tree } = vllmBundle(root);
   const { url } = install(join(root, "vllm-bundled"), "0.31.0");
   const { app, catalog, change } = node(root, content);
-  const before = await catalog(url);
+  const initial = await catalog(url);
+  assert.equal(initial.engineeringHelp?.reason, "missing");
+  assert.equal(initial.options[0]?.doc.exists, false);
+  const legacy = bundledEdition("vllm", content)!;
+  const ref = "/api/engine-args/vllm/reference";
+  assert.equal((await catalog(ref)).engineeringHelp?.edition, null);
+  assert.equal(
+    (await catalog(ref + "?edition=" + legacy.id)).options[0]?.doc.summary,
+    "first",
+  );
+  const inventory = new HelpRepository(root, content);
+  assert.deepEqual(inventory.copies("vllm"), []);
+  assert.equal(
+    (
+      await app.request(
+        "/api/engine-args/vllm/docs/--dtype?edition=" + legacy.id,
+      )
+    ).status,
+    200,
+  );
+  await change(initial.engineeringHelp!.target!, "select", legacy.id);
+  const before = await node(root, content).catalog(url);
   const help = before.engineeringHelp!;
   assert.equal(help.reason, "exact");
   assert.equal(help.provider, "bundled");
@@ -435,8 +456,8 @@ test("a same-size prose edit replaces the bundled edition without changing the r
   const raw = readFileSync(path, "utf8");
   writeFileSync(path, raw.replaceAll("first", "other"));
   const after = await catalog(url);
-  assert.notEqual(after.engineeringHelp?.edition, help.edition);
-  assert.equal(after.options[0]?.doc.summary, "other");
+  assert.equal(after.engineeringHelp?.edition, null);
+  assert.equal(after.options[0]?.doc.exists, false);
   assert.equal(after.source.hash, before.source.hash);
   assert.equal(
     (
@@ -446,14 +467,16 @@ test("a same-size prose edit replaces the bundled edition without changing the r
     ).status,
     410,
   );
+  writeFileSync(path, raw);
   const local = stage(root, "0.31.0", 2, "local");
   await change(help.target!, "select", local.id);
   assert.equal((await catalog(url)).options[0]?.doc.summary, "local");
-  await change(help.target!, "rollback");
-  assert.equal(
-    (await catalog(url)).engineeringHelp?.edition,
-    after.engineeringHelp?.edition,
+  assert.deepEqual(
+    inventory.copies("vllm").find((copy) => copy.id === legacy.id)?.protectedBy,
+    ["previous"],
   );
+  await change(help.target!, "rollback");
+  assert.equal((await catalog(url)).engineeringHelp?.edition, legacy.id);
   writeFileSync(path, "bad article");
   const invalid = await catalog(url);
   assert.equal(invalid.engineeringHelp?.reason, "invalid");
