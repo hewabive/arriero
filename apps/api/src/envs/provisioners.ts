@@ -263,10 +263,10 @@ function commonLayoutError(input: {
 }
 
 function pythonPackageValidationScript(
-  distribution: string,
-  version: string,
+  spec: SingleDistributionSpec,
   moduleVersionAttribute: boolean,
 ) {
+  const { engine: distribution, version } = spec;
   const module = distribution.replace(/-/g, "_");
   const lines = [
     "import importlib.metadata as metadata",
@@ -274,7 +274,14 @@ function pythonPackageValidationScript(
     `assert metadata.version('${distribution}') == ${JSON.stringify(version)}`,
   ];
   if (moduleVersionAttribute) {
-    lines.push(`assert ${module}.__version__ == ${JSON.stringify(version)}`);
+    const cpuRelease =
+      spec.engine === "vllm" && spec.variant === "cpu"
+        ? /^(\d+\.\d+\.\d+)\+cpu$/.exec(version)?.[1]
+        : undefined;
+    const constraint = cpuRelease
+      ? `in ${JSON.stringify([version, cpuRelease])}`
+      : `== ${JSON.stringify(version)}`;
+    lines.push(`assert ${module}.__version__ ${constraint}`);
   }
   return lines.join("; ");
 }
@@ -344,11 +351,7 @@ function singleDistributionProvisioner(options: {
       return [
         resolve(finalDir, "bin", "python"),
         "-c",
-        pythonPackageValidationScript(
-          engine,
-          checked.version,
-          moduleVersionAttribute,
-        ),
+        pythonPackageValidationScript(checked, moduleVersionAttribute),
       ];
     },
     validateLayout(spec, finalDir) {

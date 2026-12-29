@@ -135,8 +135,15 @@ The vLLM provisioner installs:
 - PyPI: `vllm[extras]==version`;
 - wheel: one file, HTTP, or HTTPS URL with optional SHA-256;
 - entrypoint: `bin/vllm`;
-- validation: `import vllm`, exact `vllm` metadata and module version;
+- validation: `import vllm`, exact distribution metadata and matching module version;
 - catalog tag: `vllm`.
+
+For an upstream CPU wheel such as `0.36.0+cpu`, choose the CPU variant, enter
+the full version including `+cpu` and select the CPU torch backend. vLLM can
+write `__version__` before adding the CPU suffix to the wheel. For CPU pins of
+the form `X.Y.Z+cpu`, the module can report either that exact version or `X.Y.Z`.
+The package metadata, freeze file and installation identity retain the full pin.
+[Help matching](ENGINE_HELP_EDITIONS.md#matching) still uses that identity.
 
 The SGLang provisioner installs upstream SGLang the same way vLLM is installed:
 
