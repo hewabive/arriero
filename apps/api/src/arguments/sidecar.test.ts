@@ -263,6 +263,30 @@ test("getArgumentCatalogAsync regenerates duplicate primary names from cache and
   }
 });
 
+test("vLLM regenerates a cached alias that collides with a separate option", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "llm-args-alias-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binaryPath = join(dir, "vllm");
+  const help =
+    "  --parser {auto} or name registered in --plugin\n  --plugin PATH";
+  writeFileSync(binaryPath, `#!/bin/sh\necho '${help}'\n`, { mode: 0o755 });
+  const stale = {
+    ...sampleCatalog(binaryPath),
+    ...binaryStat(binaryPath, "vllm-help"),
+    parserId: "vllm-help",
+    options: parseLlamaArgumentOptions(help),
+  };
+  assert.deepEqual(stale.options[0]?.names, ["--parser", "--plugin"]);
+  saveArgumentCatalog(stale);
+  writeArgumentCatalogSidecar(stale);
+  const catalog = await getArgumentCatalogAsync(binaryPath, {
+    parserId: "vllm-help",
+  });
+  assert.equal(catalog.cache.refreshed, true);
+  assert.equal(catalog.cache.stale, true);
+  assert.deepEqual(catalog.options[0]?.names, ["--parser"]);
+});
+
 test("vLLM catalog falls back when runtime help cannot initialize", async () => {
   const dir = mkdtempSync(join(tmpdir(), "llm-vllm-fallback-"));
   try {

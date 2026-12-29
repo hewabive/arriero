@@ -1,4 +1,4 @@
-import { parseLlamaArgumentOptions } from "./help-parser.js";
+import { parseArgparseOptions } from "./help-parser.js";
 
 export function parseSglangArgumentOptions(helpOutput: string) {
   const lines = helpOutput.split(/\r?\n/);
@@ -17,7 +17,7 @@ export function parseSglangArgumentOptions(helpOutput: string) {
     })
     .join("\n");
 
-  return parseLlamaArgumentOptions(normalized).map((option) => {
+  return parseArgparseOptions(normalized).map((option) => {
     const repeated = option.names.some((name) => repeatedValueNames.has(name));
     return {
       ...option,

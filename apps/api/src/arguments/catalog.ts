@@ -121,13 +121,21 @@ function catalogMatchesBinary(
   cached: CachedArgumentCatalog,
   stat: ReturnType<typeof binaryStat>,
 ) {
-  const primaryNames = cached.options.map((option) => option.primaryName);
+  const primaryNames = new Set(
+    cached.options.map((option) => option.primaryName),
+  );
   return (
     stat.runtimeFingerprint !== null &&
     cached.runtimeFingerprint === stat.runtimeFingerprint &&
     cached.binarySize === stat.binarySize &&
     cached.binaryMtimeMs === stat.binaryMtimeMs &&
-    new Set(primaryNames).size === primaryNames.length
+    primaryNames.size === cached.options.length &&
+    (cached.parserId === "llama-help" ||
+      cached.options.every((option) =>
+        option.names.every(
+          (name) => name === option.primaryName || !primaryNames.has(name),
+        ),
+      ))
   );
 }
 

@@ -3,6 +3,36 @@ import test from "node:test";
 
 import { parseVllmArgumentOptions } from "./vllm-help-parser.js";
 
+test("a flag mentioned in a vLLM value hint is not a parser alias", () => {
+  const options = parseVllmArgumentOptions(`usage: vllm serve [options]
+  --tool-call-parser {auto,hermes} or name registered in --tool-parser-plugin
+  --tool-parser-plugin TOOL_PARSER_PLUGIN
+  --api-server-count N, -asc N
+  --enable-log-requests, --disable-log-requests
+`);
+  const option = (name: string) =>
+    options.find((item) => item.primaryName === name)!;
+  const parser = option("--tool-call-parser");
+  assert.deepEqual(parser.names, ["--tool-call-parser"]);
+  assert.deepEqual(parser.compatibility.binaryNames, parser.names);
+  assert.equal(
+    parser.valueHint,
+    "{auto,hermes} or name registered in --tool-parser-plugin",
+  );
+  assert.deepEqual(parser.allowedValues, []);
+  assert.deepEqual(option("--tool-parser-plugin").names, [
+    "--tool-parser-plugin",
+  ]);
+  assert.deepEqual(option("--api-server-count").names, [
+    "--api-server-count",
+    "-asc",
+  ]);
+  assert.deepEqual(option("--enable-log-requests").names, [
+    "--enable-log-requests",
+    "--disable-log-requests",
+  ]);
+});
+
 test("parses vllm argparse groups, choices, and paired booleans", () => {
   const options = parseVllmArgumentOptions(`INFO import preamble
 usage: vllm serve [model_tag] [options]

@@ -81,10 +81,14 @@ function parseHelpOutput(helpOutput: string): ParsedHelpOption[] {
   return parsed;
 }
 
-function namesFromOptionText(optionText: string) {
-  const matches =
-    optionText.match(/(?:^|[\s,])-{1,2}[A-Za-z0-9][A-Za-z0-9_.-]*/g) ?? [];
-  return [...new Set(matches.map((item) => item.trim().replace(/,$/, "")))];
+type HelpSyntax = "llama" | "argparse";
+
+function namesFromOptionText(optionText: string, syntax: HelpSyntax) {
+  const pattern =
+    syntax === "argparse"
+      ? /(?:^|,\s+)(-{1,2}[A-Za-z0-9][A-Za-z0-9_.-]*)/g
+      : /(?:^|[\s,])(-{1,2}[A-Za-z0-9][A-Za-z0-9_.-]*)/g;
+  return [...new Set(Array.from(optionText.matchAll(pattern), (m) => m[1]!))];
 }
 
 function valueHintFromOptionText(optionText: string, names: string[]) {
@@ -227,8 +231,11 @@ function helpWithoutEnv(help: string) {
     .trim();
 }
 
-function toOption(parsed: ParsedHelpOption): ArgumentOption | null {
-  const names = namesFromOptionText(parsed.optionText);
+function toOption(
+  parsed: ParsedHelpOption,
+  syntax: HelpSyntax = "llama",
+): ArgumentOption | null {
+  const names = namesFromOptionText(parsed.optionText, syntax);
   if (names.length === 0) {
     return null;
   }
@@ -304,13 +311,21 @@ export function parseLlamaHelpTable(block: string) {
   return options;
 }
 
-export function parseLlamaArgumentOptions(helpOutput: string) {
+function parseOptions(helpOutput: string, syntax: HelpSyntax) {
   return parseHelpOutput(helpOutput)
-    .map(toOption)
+    .map((option) => toOption(option, syntax))
     .filter((option): option is ArgumentOption => Boolean(option))
     .sort(
       (left, right) =>
         left.category.localeCompare(right.category) ||
         left.primaryName.localeCompare(right.primaryName),
     );
+}
+
+export function parseLlamaArgumentOptions(helpOutput: string) {
+  return parseOptions(helpOutput, "llama");
+}
+
+export function parseArgparseOptions(helpOutput: string) {
+  return parseOptions(helpOutput, "argparse");
 }
