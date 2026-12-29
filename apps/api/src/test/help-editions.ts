@@ -5,7 +5,7 @@ import {
   type EngineArgumentExtract,
 } from "@arriero/core";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { engineArgumentSurfaceHash } from "../arguments/help-source.js";
@@ -119,4 +119,20 @@ export function install(root: string, version: string) {
     bin,
     refId: entry.id,
   };
+}
+
+export function vllmBundle(root: string) {
+  const bundled = stage(join(root, "fixture"), "0.31.0", 1, "first");
+  const content = join(root, "content");
+  const tree = join(content, "engine-args", "vllm");
+  cpSync(bundled.directory, tree, { recursive: true });
+  rmSync(join(tree, "manifest.json"));
+  writeFileSync(
+    join(tree, "source/help-source.json"),
+    JSON.stringify({
+      commit: "db9527a46873454610df6dbedf79a36d6bf1a7f6",
+      hash: bundled.manifest.sourceHash,
+    }),
+  );
+  return { content, tree, directory: bundled.directory };
 }

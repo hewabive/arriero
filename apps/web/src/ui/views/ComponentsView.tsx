@@ -43,6 +43,7 @@ import { countLabel } from "../utils/plural";
 import { formatLocalDateTime } from "../utils/time";
 import { HelpSourceEditor } from "./HelpSourceEditor";
 import { HelpInstallationRow } from "./HelpInstallationRow";
+import { HelpTransitionPreview } from "./HelpTransitionPreview";
 import { editionLabel, helpNames, seriesLabel } from "./help-labels";
 import { useHelpComponent, type HelpController } from "./use-help-component";
 
@@ -348,6 +349,9 @@ function ComponentPanel({ source }: { source: HelpSource }) {
   return (
     <Stack gap="md">
       <HelpSourcePanel ctl={ctl} />
+      <Group justify="end">
+        <HelpTransitionPreview component={source.component} busy={ctl.busy} />
+      </Group>
       {ctl.error && <Alert color="red">{ctl.error.message}</Alert>}
       <JobPanel ctl={ctl} />
       {!source.settings.enabled ? (

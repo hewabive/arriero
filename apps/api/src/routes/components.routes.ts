@@ -6,6 +6,7 @@ import {
   HelpOperationSchema,
   HelpSettingsSchema,
   HelpTargetSchema,
+  HelpTransitionCheckSchema,
 } from "@arriero/core";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -93,6 +94,47 @@ export function registerComponentRoutes(
       return c.json({ error: "Unknown help component" }, 400);
     return c.json({ data: await delivery.installations(component.data) });
   });
+  app.on(
+    ["GET", "POST"],
+    "/api/components/help/:component/transition",
+    async (c) => {
+      const component = HelpComponentSchema.safeParse(c.req.param("component"));
+      if (!component.success)
+        return c.json({ error: "Unknown help component" }, 400);
+      const check =
+        c.req.method === "POST"
+          ? await parseJsonBody(c, HelpTransitionCheckSchema)
+          : undefined;
+      try {
+        const data = await delivery.transition(
+          component.data,
+          c.req.raw.signal,
+          check,
+        );
+        return c.json({ data }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        if (error instanceof ConfigBusyError) throw error;
+        if (error instanceof StaleHelpError)
+          return c.json(
+            {
+              error:
+                "Help settings or bundled edition changed. Reopen the preview.",
+            },
+            412,
+          );
+        return c.json(
+          {
+            error: redactGitOutput(
+              error instanceof Error
+                ? error.message
+                : "Cannot inspect help transition",
+            ).slice(0, 1024),
+          },
+          400,
+        );
+      }
+    },
+  );
   app.get("/api/components/help/:component/editions", (c) => {
     const component = HelpComponentSchema.safeParse(c.req.param("component"));
     if (!component.success)

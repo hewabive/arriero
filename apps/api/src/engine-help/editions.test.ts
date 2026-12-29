@@ -13,7 +13,6 @@ import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { edition, stage, install } from "../test/help-editions.js";
+import { edition, stage, install, vllmBundle } from "../test/help-editions.js";
 import { loadModeB10354, loadModeB11539 } from "../test/llama-help.js";
 import { registerArgumentRoutes } from "../routes/arguments.routes.js";
 import { bundledEdition, localEdition, payloadDigest } from "./editions.js";
@@ -391,22 +390,6 @@ test("changed payloads and symlinks cannot reuse validated editions", (t) => {
   symlinkSync("port.md", path);
   assert.throws(read, /payload/);
 });
-
-function vllmBundle(root: string) {
-  const bundled = stage(join(root, "fixture"), "0.31.0", 1, "first");
-  const content = join(root, "content");
-  const tree = join(content, "engine-args", "vllm");
-  cpSync(bundled.directory, tree, { recursive: true });
-  rmSync(join(tree, "manifest.json"));
-  writeFileSync(
-    join(tree, "source/help-source.json"),
-    JSON.stringify({
-      commit: "db9527a46873454610df6dbedf79a36d6bf1a7f6",
-      hash: bundled.manifest.sourceHash,
-    }),
-  );
-  return { content, tree };
-}
 
 test("a CPU package needs explicit selection even with bundled help or a previous exact selection at the same path", async (t) => {
   const root = temp(t);

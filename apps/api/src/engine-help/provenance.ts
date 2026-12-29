@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { checkedDirectory } from "./editions.js";
 
-export function editionOrigin(root: string, id: string) {
+export function editionProvenance(root: string, id: string) {
   const dir = join(root, "provenance");
   if (!checkedDirectory(dir)) return;
   const path = join(dir, HelpEditionIdSchema.parse(id) + ".json");
@@ -18,7 +18,14 @@ export function editionOrigin(root: string, id: string) {
     throw new Error("Invalid edition provenance");
   const data = JSON.parse(readFileSync(path, "utf8"));
   if (data.id !== id) throw new Error("Mismatched edition provenance");
-  return HelpRepositorySchema.parse(data.repository);
+  return {
+    repository: HelpRepositorySchema.parse(data.repository),
+    packageCommit: data.packageCommit as unknown,
+  };
+}
+
+export function editionOrigin(root: string, id: string) {
+  return editionProvenance(root, id)?.repository;
 }
 
 export function recordEditionOrigin(root: string, review: HelpReview) {

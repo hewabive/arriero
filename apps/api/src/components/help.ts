@@ -1,17 +1,13 @@
 import {
   HelpComponentSchema,
-  HELP_PROTOCOL,
-  HelpSeriesSchema,
   helpRepositories,
   helpRepositoryKey,
   type HelpRepositorySpec,
   HelpEditionIdSchema,
-  helpComponent,
-  pathCatalogBinaryEngineKind,
+  type HelpTransitionCheck,
   type HelpInstallation,
   type HelpComparisonRequest,
   HelpReviewSchema,
-  HelpReleaseIndexSchema,
   discoverHelpEdition,
   type HelpComponent,
   type HelpTarget,
@@ -19,16 +15,8 @@ import {
   type HelpReview,
   type HelpStatus,
 } from "@arriero/core";
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { rm } from "node:fs/promises";
 
 import { config } from "../config.js";
@@ -45,29 +33,23 @@ import {
 import { logger } from "../logger.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
-import { stagingPrefix, withGitStage, type GitDataSource } from "./git.js";
-import { listPathCatalogEntries } from "../path-catalog/repository.js";
+import { stagingPrefix, withGitStage } from "./git.js";
+import {
+  assertReviewed,
+  bindRelease,
+  ensureDirectory,
+  readIndex,
+  readJson,
+  tag,
+} from "./publication.js";
+import { previewTransition } from "./transition.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
-import { runtimeFingerprint } from "../engine-installation/runtime-files.js";
 import { ConfigBusyError } from "../config-git/state.js";
 import { withComponentLock } from "./lock.js";
 import { helpPin, helpSettings } from "./repository.js";
 
 type Snapshot = Awaited<ReturnType<HelpRepository["inspect"]>>;
 type Log = (message: string) => void;
-
-function ensureDirectory(path: string) {
-  if (!checkedDirectory(path)) mkdirSync(path, { recursive: true });
-  return path;
-}
-
-function readJson(path: string) {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return null;
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 8 * 1024 * 1024)
-    throw new Error("Invalid local component record");
-  return JSON.parse(readFileSync(path, "utf8")) as unknown;
-}
 
 function reviewPath(root: string, target: HelpTarget) {
   const key = canonicalJsonDigest({ kind: target.kind, refId: target.refId });
@@ -79,80 +61,6 @@ function reviewPath(root: string, target: HelpTarget) {
 function cachedReview(root: string, target: HelpTarget) {
   const data = readJson(reviewPath(root, target));
   return data ? HelpReviewSchema.parse(data) : null;
-}
-
-function tag(id: string) {
-  return "refs/tags/help/" + id;
-}
-
-function validateIndex(raw: unknown, component: HelpComponent) {
-  const index = HelpReleaseIndexSchema.parse(raw);
-  for (const entry of index.releases) {
-    if (
-      entry.manifest.component !== component ||
-      canonicalJsonDigest(entry.manifest) !== entry.id
-    )
-      throw new Error("Index entry does not match its component or edition ID");
-  }
-  return index;
-}
-
-function validateSeries(raw: unknown, component: HelpComponent) {
-  if (raw === null) return null;
-  const parsed = HelpSeriesSchema.safeParse(raw);
-  if (!parsed.success)
-    throw new Error(
-      `Invalid series.json or unsupported help protocol. This reader supports protocol ${HELP_PROTOCOL}.`,
-    );
-  if (parsed.data.component !== component)
-    throw new Error("This help repository belongs to another engine");
-  return parsed.data;
-}
-
-async function readIndex(
-  git: GitDataSource,
-  root: string,
-  origin: string,
-  component: HelpComponent,
-) {
-  const ref = "refs/heads/main";
-  const indexCommit = await git.remoteCommit(ref);
-  if (!indexCommit || !/^[0-9a-f]{40}$/.test(indexCommit))
-    throw new Error("Missing release index branch");
-  const dir = ensureDirectory(join(root, "indexes"));
-  const path = join(dir, canonicalJsonDigest({ origin }) + ".json");
-  try {
-    const cached = readJson(path);
-    if (
-      cached &&
-      typeof cached === "object" &&
-      "commit" in cached &&
-      cached.commit === indexCommit &&
-      "index" in cached &&
-      "series" in cached
-    ) {
-      return {
-        indexCommit,
-        index: validateIndex(cached.index, component),
-        series: validateSeries(cached.series, component),
-      };
-    }
-  } catch (err) {
-    logger.warn(
-      { err, component },
-      "Ignoring an unreadable release index cache",
-    );
-  }
-  if ((await git.fetch(ref)) !== indexCommit)
-    throw new Error("Release index changed during the check");
-  const raw = await git.readIndex(indexCommit);
-  const series = validateSeries(raw.series, component);
-  const index = validateIndex(raw.index, component);
-  atomicWriteFile(
-    path,
-    JSON.stringify({ commit: indexCommit, index, series }) + "\n",
-  );
-  return { indexCommit, index, series };
 }
 
 function sourceRoot(runtime: string, component: HelpComponent) {
@@ -171,20 +79,6 @@ function configured(snapshot: Snapshot, key?: string) {
   if (!repository || repository.enabled === false)
     throw new Error("No configured help repository for this check");
   return repository;
-}
-
-function assertReviewed(
-  settings: Snapshot["settings"],
-  configured: HelpRepositorySpec,
-  actual: HelpRepositorySpec,
-) {
-  if (
-    configured.origin !== actual.origin ||
-    (settings.repositories &&
-      canonicalJsonDigest(configured.series) !==
-        canonicalJsonDigest(actual.series))
-  )
-    throw new Error("Repository descriptor changed. Review this source again.");
 }
 
 function reviewedRelease(
@@ -236,27 +130,6 @@ function reviewedRelease(
   };
 }
 
-function bindRelease(root: string, origin: string, review: HelpReview) {
-  const release = review.release;
-  if (!release) return;
-  const dir = ensureDirectory(join(root, "bindings"));
-  const series = review.repository?.series;
-  const keys = [
-    { origin, id: release.id },
-    ...(series ? [{ series: series.id, id: release.id }] : []),
-  ];
-  const missing: string[] = [];
-  for (const key of keys) {
-    const file = join(dir, canonicalJsonDigest(key) + ".json");
-    const previous = readJson(file);
-    if (previous === null) missing.push(file);
-    else if (previous !== release.packageCommit)
-      throw new Error("A previously checked tag moved");
-  }
-  for (const file of missing)
-    atomicWriteFile(file, JSON.stringify(release.packageCommit) + "\n");
-}
-
 function status(
   root: string,
   snapshot: Snapshot,
@@ -299,20 +172,22 @@ export class HelpDelivery {
     return this.help.copies(component);
   }
 
-  async installations(component: HelpComponent) {
-    const entries = listPathCatalogEntries("binary").flatMap(
-      ({ id: refId, name, path, engineKind }) => {
-        const kind = pathCatalogBinaryEngineKind({ path, engineKind });
-        if (kind === "rpc-worker" || helpComponent(kind) !== component)
-          return [];
-        return [{ refId, name, path, kind }];
-      },
+  transition(
+    component: HelpComponent,
+    signal: AbortSignal,
+    check?: HelpTransitionCheck,
+  ) {
+    return withComponentLock(component, () =>
+      previewTransition(this.help, component, signal, check),
     );
+  }
+
+  async installations(component: HelpComponent) {
     return mapWithConcurrency(
-      entries,
+      this.help.launchers(component),
       3,
       async (entry): Promise<HelpInstallation> => {
-        const { refId, kind, path } = entry;
+        const { refId } = entry;
         const item: HelpInstallation = {
           ...entry,
           identity: null,
@@ -324,13 +199,9 @@ export class HelpDelivery {
         };
         if (!helpSettings(component).enabled) return item;
         try {
-          const fingerprint = runtimeFingerprint(
-            resolve(path),
-            component !== "llama.cpp",
-          );
-          if (!fingerprint) return { ...item, error: "Launcher unavailable" };
-          const target = { refId, kind, fingerprint };
-          const snapshot = await this.help.inspect(target);
+          const snapshot = await this.help.inspectLauncher(entry);
+          if (!snapshot) return { ...item, error: "Launcher unavailable" };
+          const { target } = snapshot;
           const root = sourceRoot(this.help.runtime, component);
           const check = cachedReview(root, target);
           return {

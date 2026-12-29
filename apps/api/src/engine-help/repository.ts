@@ -33,7 +33,10 @@ import { config } from "../config.js";
 import { identifyInstallation } from "../engine-installation/identity.js";
 import { runtimeFingerprint } from "../engine-installation/runtime-files.js";
 import { logger } from "../logger.js";
-import { getPathCatalogEntry } from "../path-catalog/repository.js";
+import {
+  getPathCatalogEntry,
+  listPathCatalogEntries,
+} from "../path-catalog/repository.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import {
@@ -157,6 +160,38 @@ export class HelpRepository {
     return stateSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   }
 
+  launchers(component: HelpComponent) {
+    return listPathCatalogEntries("binary").flatMap(
+      ({ id: refId, name, path, engineKind }) => {
+        const kind = pathCatalogBinaryEngineKind({ path, engineKind });
+        if (kind === "rpc-worker" || helpComponent(kind) !== component)
+          return [];
+        return [{ refId, name, path, kind }];
+      },
+    );
+  }
+
+  savedSelection(kind: HelpTarget["kind"], path: string) {
+    return this.state(this.statePath(helpComponent(kind), kind, path));
+  }
+
+  async inspectLauncher({
+    kind,
+    refId,
+    path,
+  }: {
+    kind: HelpTarget["kind"];
+    refId: string;
+    path: string;
+  }) {
+    const fingerprint = runtimeFingerprint(
+      resolve(path),
+      kind !== "llama-server",
+    );
+    if (!fingerprint) return null;
+    return this.inspect({ refId, kind, fingerprint });
+  }
+
   protection(component: HelpComponent) {
     const ids = new Map<string, HelpCopy["protectedBy"]>();
     const mark = (id: string, reason: HelpCopy["protectedBy"][number]) => {
@@ -187,8 +222,13 @@ export class HelpRepository {
 
   copies(component: HelpComponent): HelpCopy[] {
     if (!helpSettings(component).enabled) return [];
+    return this.inventory(component).copies;
+  }
+
+  inventory(component: HelpComponent) {
     const { ids, invalid } = this.protection(component);
     const copies: HelpCopy[] = [];
+    let invalidBundle = false;
     try {
       const bundled = bundledEdition(component, this.contentRoot);
       if (bundled)
@@ -199,6 +239,7 @@ export class HelpRepository {
           protectedBy: ids.get(bundled.id) ?? [],
         });
     } catch (err) {
+      invalidBundle = true;
       logger.warn({ err, component }, "Cannot list bundled help");
     }
     const root = join(this.runtime, component);
@@ -228,7 +269,7 @@ export class HelpRepository {
         });
       }
     }
-    return copies;
+    return { copies, invalidBundle, ids, invalidSelections: invalid };
   }
 
   reconcile(component: HelpComponent) {
@@ -435,6 +476,7 @@ export class HelpRepository {
     });
     return {
       component,
+      target,
       path,
       identity,
       statePath,

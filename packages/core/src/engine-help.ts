@@ -611,6 +611,62 @@ export const HelpCopySchema = z.object({
 });
 export type HelpCopy = z.infer<typeof HelpCopySchema>;
 
+export const HelpTransitionCheckSchema = z.strictObject({
+  revision: HelpEditionIdSchema,
+  bundled: HelpEditionIdSchema,
+});
+export type HelpTransitionCheck = z.infer<typeof HelpTransitionCheckSchema>;
+
+export const HelpTransitionSchema = z.object({
+  component: HelpComponentSchema,
+  revision: HelpEditionIdSchema,
+  enabled: z.boolean(),
+  bundled: editionSchema.nullable(),
+  invalidBundle: z.boolean(),
+  invalidSelections: z.boolean(),
+  repository: HelpRepositorySchema.nullable(),
+  equivalent: z.discriminatedUnion("status", [
+    z.object({
+      status: z.enum(["local", "remote"]),
+      release: HelpReleaseIndexSchema.shape.releases.element,
+    }),
+    z.object({
+      status: z.enum([
+        "disabled",
+        "no-bundle",
+        "no-source",
+        "unchecked",
+        "unverified",
+        "ambiguous",
+        "not-found",
+      ]),
+    }),
+  ]),
+  references: z.array(
+    z.object({
+      id: HelpEditionIdSchema,
+      uses: HelpCopySchema.shape.protectedBy,
+      availability: z.enum(["local", "bundled", "missing", "invalid"]),
+    }),
+  ),
+  pins: HelpSettingsSchema.shape.pins,
+  installations: z.array(
+    z.object({
+      refId: z.string(),
+      name: z.string(),
+      path: z.string(),
+      kind: HelpTargetSchema.shape.kind,
+      version: z.string().nullable(),
+      reason: HelpContextSchema.shape.reason.or(z.literal("unavailable")),
+      current: HelpEditionIdSchema.nullable(),
+      selected: HelpEditionIdSchema.nullable(),
+      previous: HelpEditionIdSchema.nullable(),
+      pins: z.array(HelpEditionIdSchema),
+    }),
+  ),
+});
+export type HelpTransition = z.infer<typeof HelpTransitionSchema>;
+
 export function matchingHelpPins(
   settings: HelpSettings,
   identity: EngineInstallationIdentity,

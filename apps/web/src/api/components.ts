@@ -11,11 +11,23 @@ import type {
   HelpSource,
   HelpSelectionChange,
   HelpContext,
+  HelpTransition,
+  HelpTransitionCheck,
 } from "@arriero/core";
 
 import { request } from "./http.js";
 
 const base = "/api/components/help";
+
+export function previewHelpTransition(
+  component: HelpComponent,
+  check?: HelpTransitionCheck,
+) {
+  return request<{ data: HelpTransition }>(
+    `${base}/${component}/transition`,
+    check ? { method: "POST", body: JSON.stringify(check) } : {},
+  );
+}
 
 export function compareHelp(input: HelpComparisonRequest) {
   return request<{ data: HelpComparison }>(base + "/compare", {

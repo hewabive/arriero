@@ -42,6 +42,40 @@ editions keeps the current argument in the link. An installation link also keeps
 reference** drops that target. The **Sources** page checks llama.cpp integration drift and
 [stable Python releases](SOURCE_REPOSITORIES.md#check-stable-releases) independently of installed editions.
 
+## Preview without bundled help
+
+On **Engines → Components**, select a node and engine, then **Preview without bundled help**.
+This is a read-only snapshot. Opening it reads local files and checks enabled launcher identities
+using the same probes as the installations list. It does not contact Git or run a CLI comparison.
+Disabled entries retain their saved choices. An inaccessible launcher cannot establish coverage.
+
+- A **Bundled default** needs an explicit selection even if the same ID also exists on disk.
+  A **Bundled selection** depends on the recorded ID. Use the normal check, download and
+  activation flow before retiring the default. Review any conflicting pin first.
+- A **Local selection** keeps its files. Check the previous ID separately. Activating a
+  downloaded edition often saves the bundle as the rollback target. A local previous
+  copy still needs to pass the usual compatibility and pin checks at rollback time.
+- The report includes pins and saved references even for launchers no longer listed.
+  Resolve missing or invalid files and unreadable selections before drawing conclusions.
+  The match reason describes the source of coverage. It does not measure working CLI options.
+- The default standalone catalog depends on bundled files. A link containing an edition ID
+  needs that exact ID to remain readable on the same node. Save new links if the replacement
+  has a different ID. The preview cannot enumerate browser bookmarks.
+
+**Matching publication** checks for a copy of the frozen Russian edition from the reviewed
+default repository. The local check uses validated files, recorded provenance and both
+immutable tag bindings. **Verify in repository** explicitly contacts the configured default
+and reads its current index, package tag and data into a temporary directory. It leaves
+the node's caches, checks, downloads, pins and selections unchanged. A missing descriptor,
+another language or a local-only configuration prevents network verification. No other
+publisher is selected automatically.
+
+The comparison checks the full manifest and payload, allowing only the extractor revision
+to differ. This accounts for imported articles whose original edition ID differs. A newer
+editorial revision, an ambiguous match or a different engine target requires separate review.
+Verification never grants activation, changes a pin or redirects a link. When an engine
+check offers a newer revision, review that edition independently.
+
 ## Matching
 
 A manifest names one distribution and entrypoint. KTransformers requires explicit `sglang-kt` and
@@ -280,6 +314,11 @@ Pass the source's `revision` as a quoted `If-Match` header when saving. A stale 
   origin and series descriptor or a null series for legacy repositories. It leaves settings unchanged.
 - GET `/:component/installations` lists identities, last check times, current proposals and
   per-installation status. The `expected` value guards local selection changes against stale previews.
+- GET `/:component/transition` returns the [local preview](#preview-without-bundled-help).
+  To verify the reviewed default, POST to the same path with `revision` from the report and
+  `bundled` set to its full `bundled.id`. A stale or ineligible request returns 412. The
+  response distinguishes a verified local copy from a verified remote package. The report
+  refers only to this node and component. Refresh it after making changes.
 - GET `/:component/editions` lists local and bundled manifests and protection reasons. DELETE
   `/:component/editions/:id` rechecks protection under the component lock and moves an unused
   local edition out of the reader's directory before deleting it.
