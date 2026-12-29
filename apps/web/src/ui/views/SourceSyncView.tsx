@@ -1,6 +1,6 @@
 import type {
   SourceReleaseCheck,
-  SourceRepositoryOperationJob,
+  SourcePublisherStatus,
   SourceRepositoryStatus,
   SourceSyncReport,
   SourceSyncSection,
@@ -32,27 +32,30 @@ import {
   Save,
   XCircle,
 } from "lucide-react";
-import type { ReactNode } from "react";
+
 import { useState } from "react";
 
 import {
   cloneSourceRepository,
-  getLlamaArgumentHelpDiff,
-  getLlamaArgumentDocsSyncReport,
+  listSourcePublishers,
   getSourceRepositoryDrift,
   checkSourceRelease,
   listSourceRepositories,
   pullSourceRepository,
   updateSourceRepositorySettings,
 } from "../../api/client";
-import { LazyDiff } from "../components/LazyDiff";
+
 import { formatLocalDateTime } from "../utils/time";
 import { countLabel } from "../utils/plural";
-import { SourceSyncPanel } from "./ArgumentSourceSyncPanel";
+import {
+  SourceBatchPanel,
+  useSourceBatch,
+  type SourceBatchController,
+} from "./SourceBatchPanel";
+import { SourcePublishers } from "./SourcePublishers";
 import { SourceOperationPanel } from "./SourceOperationPanel";
 import {
   invalidateSourceQueries,
-  sourceOperationQueryKey,
   useSourceRepositoryOperation,
 } from "./use-source-repository-operation";
 import { notifyError } from "../utils/notify";
@@ -85,11 +88,7 @@ function repositoryStateLabel(status: SourceRepositoryStatus) {
   return status.state;
 }
 
-function isPullable(repository: SourceRepositoryStatus) {
-  return repository.valid && repository.state !== "busy";
-}
-
-function SectionCard(props: { section: SourceSyncSection; extra?: ReactNode }) {
+function SectionCard(props: { section: SourceSyncSection }) {
   const { section } = props;
 
   if (section.status === "in-sync") {
@@ -108,7 +107,6 @@ function SectionCard(props: { section: SourceSyncSection; extra?: ReactNode }) {
             in sync
           </Badge>
         </Group>
-        {props.extra}
       </Paper>
     );
   }
@@ -180,8 +178,6 @@ function SectionCard(props: { section: SourceSyncSection; extra?: ReactNode }) {
           ))}
         </Stack>
       )}
-
-      {props.extra}
     </Paper>
   );
 }
@@ -230,22 +226,7 @@ function DriftReport({ report }: { report: SourceSyncReport }) {
         </Alert>
       )}
       {report.sections.map((section) => (
-        <SectionCard
-          key={section.id}
-          section={section}
-          extra={
-            report.sourceId === LLAMA_CPP_SOURCE_ID &&
-            section.id === "argument-help" &&
-            section.status === "drift" ? (
-              <Box mt="sm">
-                <LazyDiff
-                  queryKey={["llama-arg-help-diff"]}
-                  queryFn={getLlamaArgumentHelpDiff}
-                />
-              </Box>
-            ) : null
-          }
-        />
+        <SectionCard section={section} key={section.id} />
       ))}
     </Stack>
   );
@@ -418,22 +399,15 @@ function StableRelease({ repository }: { repository: SourceRepositoryStatus }) {
 
 function SourceRepositoryPanel({
   repository,
+  publishers,
+  ctl,
 }: {
+  publishers: SourcePublisherStatus[];
+  ctl: SourceBatchController;
   repository: SourceRepositoryStatus;
 }) {
   const queryClient = useQueryClient();
   const sourceOperation = useSourceRepositoryOperation(repository.spec.id);
-
-  const showBundledHelp =
-    repository.spec.id === LLAMA_CPP_SOURCE_ID &&
-    repository.valid &&
-    repository.state !== "busy";
-  const docsSyncQuery = useQuery({
-    queryKey: ["llama-arg-docs-sync"],
-    queryFn: getLlamaArgumentDocsSyncReport,
-    enabled: showBundledHelp,
-    retry: false,
-  });
 
   const driftQuery = useQuery({
     queryKey: ["source-repository-drift", repository.spec.id],
@@ -484,6 +458,7 @@ function SourceRepositoryPanel({
   });
 
   const busy =
+    ctl.busy ||
     repository.state === "busy" ||
     sourceOperation.running ||
     cloneMutation.isPending ||
@@ -541,10 +516,12 @@ function SourceRepositoryPanel({
                 variant="default"
                 leftSection={<DownloadCloud size={14} />}
                 loading={pullMutation.isPending}
-                disabled={busy}
+                disabled={
+                  busy || !!repository.dirty || !repository.originMatches
+                }
                 onClick={() => pullMutation.mutate()}
               >
-                Pull
+                Sync
               </Button>
             )}
           </Group>
@@ -556,6 +533,9 @@ function SourceRepositoryPanel({
               <Badge color="teal" variant="light">
                 Stable releases
               </Badge>
+            )}
+            {!repository.branch && repository.tracking === "branch" && (
+              <Badge color="gray">Detached · fetch only</Badge>
             )}
             {repository.branch && (
               <Badge color="blue" variant="light">
@@ -646,12 +626,17 @@ function SourceRepositoryPanel({
           onCancel={() => sourceOperation.cancelMutation.mutate()}
         />
 
-        {showBundledHelp && (
-          <SourceSyncPanel
-            report={docsSyncQuery.data?.data}
-            error={docsSyncQuery.error}
-          />
-        )}
+        <SourcePublishers
+          component={
+            repository.spec.id === LLAMA_CPP_SOURCE_ID
+              ? "llama.cpp"
+              : repository.spec.id === "sglang"
+                ? "sglang"
+                : "vllm"
+          }
+          rows={publishers}
+          ctl={ctl}
+        />
         {repository.driftSupported &&
           repository.valid &&
           repository.state !== "busy" && (
@@ -670,7 +655,14 @@ function SourceRepositoryPanel({
                 </Alert>
               )}
               {driftQuery.data?.data && (
-                <DriftReport report={driftQuery.data.data} />
+                <details>
+                  <summary>
+                    Arriero integration · {driftQuery.data.data.status}
+                  </summary>
+                  <Box mt="xs">
+                    <DriftReport report={driftQuery.data.data} />
+                  </Box>
+                </details>
               )}
             </Box>
           )}
@@ -688,91 +680,61 @@ export function SourceSyncView() {
   });
 
   const repositories = repositoriesQuery.data?.data ?? [];
-  const pullableRepositories = repositories.filter(isPullable);
-
-  const pullAllMutation = useMutation({
-    mutationFn: (targets: SourceRepositoryStatus[]) =>
-      Promise.all(
-        targets.map(
-          async (
-            repository,
-          ): Promise<{
-            repository: SourceRepositoryStatus;
-            job: SourceRepositoryOperationJob | null;
-            error: string | null;
-          }> => {
-            try {
-              const response = await pullSourceRepository(repository.spec.id);
-              return { repository, job: response.data, error: null };
-            } catch (error) {
-              return { repository, job: null, error: (error as Error).message };
-            }
-          },
-        ),
-      ),
-    onSuccess: async (outcomes) => {
-      const started = outcomes.filter((outcome) => outcome.job !== null);
-      for (const outcome of started) {
-        queryClient.setQueryData(
-          sourceOperationQueryKey(outcome.repository.spec.id),
-          { data: outcome.job },
-        );
-      }
-      for (const outcome of outcomes) {
-        if (outcome.error === null) continue;
-        notifications.show({
-          color: "red",
-          title: `${outcome.repository.displayName} pull failed`,
-          message: outcome.error,
-        });
-      }
-      if (started.length > 0) {
-        notifications.show({
-          title: `Pull started for ${countLabel(started.length, "repository", "repositories")}`,
-          message: started
-            .map((outcome) => outcome.repository.displayName)
-            .join(", "),
-        });
-      }
-      await queryClient.invalidateQueries({
-        queryKey: ["source-repositories"],
-      });
-    },
+  const ctl = useSourceBatch();
+  const publishers = useQuery({
+    queryKey: ["source-publishers"],
+    queryFn: listSourcePublishers,
+    retry: false,
+    refetchInterval: 60000,
   });
-
   const refresh = async () => {
     await Promise.all([
       repositoriesQuery.refetch(),
-      queryClient.invalidateQueries({
-        queryKey: ["source-repository-drift"],
-      }),
+      publishers.refetch(),
+      queryClient.invalidateQueries({ queryKey: ["source-repository-drift"] }),
       queryClient.resetQueries({ queryKey: ["source-release"] }),
     ]);
   };
-
   return (
     <Stack gap="md">
-      <Group justify="flex-end" gap="xs">
-        <Button
-          size="xs"
-          leftSection={<DownloadCloud size={14} />}
-          loading={pullAllMutation.isPending}
-          disabled={pullableRepositories.length === 0}
-          onClick={() => pullAllMutation.mutate(pullableRepositories)}
-        >
-          Pull all
-        </Button>
-        <Button
-          size="xs"
-          variant="light"
-          leftSection={<RefreshCw size={14} />}
-          loading={repositoriesQuery.isFetching}
-          onClick={() => void refresh()}
-        >
-          Refresh
-        </Button>
+      <Group justify="space-between">
+        <Text size="sm" c="dimmed" style={{ flex: "1 1 18rem" }}>
+          Sync updates existing checkouts on this node. Installed engines and
+          active help stay unchanged.
+        </Text>
+        <Group gap="xs">
+          <Tooltip label="Refresh local status">
+            <ActionIcon
+              aria-label="Refresh local status"
+              variant="subtle"
+              loading={repositoriesQuery.isFetching || publishers.isFetching}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw size={15} />
+            </ActionIcon>
+          </Tooltip>
+          <Button
+            size="xs"
+            variant="default"
+            disabled={ctl.busy}
+            onClick={() => ctl.start({ action: "check" })}
+          >
+            Check all
+          </Button>
+          <Button
+            size="xs"
+            leftSection={<DownloadCloud size={14} />}
+            disabled={ctl.busy}
+            onClick={() => ctl.start({ action: "sync" })}
+          >
+            Sync all
+          </Button>
+        </Group>
       </Group>
-
+      <SourceBatchPanel ctl={ctl} />
+      {publishers.error && (
+        <Alert color="red">{publishers.error.message}</Alert>
+      )}
       {repositoriesQuery.isLoading && (
         <Group gap="xs">
           <Loader size="sm" />
@@ -792,6 +754,13 @@ export function SourceSyncView() {
         <SourceRepositoryPanel
           key={repository.spec.id}
           repository={repository}
+          ctl={ctl}
+          publishers={(publishers.data?.data ?? []).filter(
+            (p) =>
+              (p.series.component === "llama.cpp"
+                ? LLAMA_CPP_SOURCE_ID
+                : p.series.component) === repository.spec.id,
+          )}
         />
       ))}
     </Stack>

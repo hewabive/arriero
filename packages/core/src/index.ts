@@ -31,6 +31,7 @@ export * from "./filesystem.js";
 export * from "./jobs.js";
 export * from "./logs.js";
 export * from "./sources.js";
+export * from "./source-sync.js";
 export * from "./build.js";
 export * from "./environments.js";
 export * from "./environment-descriptor.js";

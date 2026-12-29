@@ -248,8 +248,7 @@ export function useBuildView() {
           queryKey: ["source-repository-status", LLAMA_CPP_SOURCE_ID],
         }),
         queryClient.invalidateQueries({ queryKey: ["llama-source-refs"] }),
-        queryClient.invalidateQueries({ queryKey: ["llama-arg-docs-sync"] }),
-        queryClient.invalidateQueries({ queryKey: ["llama-arg-help-diff"] }),
+        queryClient.invalidateQueries({ queryKey: ["source-publishers"] }),
       ]);
       notifications.show({
         title: "Checked out",

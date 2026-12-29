@@ -350,6 +350,12 @@ export function generatedHelpDiff() {
 export function generatedHelpChangedLines() {
   const stored = readStoredGeneratedHelpBlock() ?? "";
   const current = readCurrentGeneratedHelpBlock();
+  return changedHelpLines(stored, current);
+}
+
+export function changedHelpLines(stored: string, current: string) {
+  if (stored.split("\n").length * current.split("\n").length > 2_000_000)
+    throw new Error("Help diff exceeds the line limit");
   return diffLines(stored.split("\n"), current.split("\n"))
     .filter((op) => op.kind !== "equal")
     .map((op) => (op.kind === "add" ? `+${op.line}` : `-${op.line}`))

@@ -72,8 +72,9 @@ Other entries under `data/`:
   hold shallow Git objects and staged payloads until publication or cleanup.
 - `runtime/help-publishers/` — standard [developer layout](ARGUMENT_HELP_WORKFLOW.md#developer-setup)
   for independent authoring checkouts and their linked `worktrees/` for historical edits.
-  These are optional on a serving node. Arriero never
-  creates, cleans or updates them. Installing a release needs only a Git URL and leaves
+  These are optional on a serving node. [Sources](SOURCE_REPOSITORIES.md#sync-a-development-node)
+  can clone and register a publisher or update its clean main branch. Linked worktrees
+  stay under developer control. Installing a release needs only a Git URL and leaves
   a validated data directory under `runtime/engine-help/`. Back up unpublished edits before
   replacing any runtime directory.
 - `runtime/sources/` — managed inference source checkouts (`config.sourcesDir`); `llama-cpp`

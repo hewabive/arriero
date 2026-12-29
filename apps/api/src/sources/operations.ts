@@ -41,6 +41,7 @@ import {
   saveSourceRepositoryOrigin,
   sourceRepositoryPath,
 } from "./repository.js";
+import { syncCheckout } from "./checkout-sync.js";
 import { withSourceRepositoryOperation } from "./state.js";
 
 const CLONE_STAGING_PREFIX = ".source-clone-";
@@ -288,49 +289,6 @@ export async function updateSourceRepositorySettings(
   return result(sourceId, "set-origin", output);
 }
 
-async function pullTrackingBranch(
-  repoPath: string,
-  runtime: SourceRepositoryOperationRuntime,
-): Promise<string> {
-  runtime.onPhase?.({
-    phase: "updating",
-    message: "Fetching and fast-forwarding the tracking branch.",
-  });
-  const pulled = await runGit(
-    repoPath,
-    ["pull", "--progress", "--ff-only"],
-    longGitOptions(runtime, 10 * 60_000),
-  );
-  return gitOutput(pulled) || "Already up to date.";
-}
-
-async function pullLatestStableTag(
-  repoPath: string,
-  runtime: SourceRepositoryOperationRuntime,
-): Promise<string> {
-  runtime.onPhase?.({
-    phase: "updating",
-    message: "Fetching origin history and release tags.",
-  });
-  const fetched = await runGit(
-    repoPath,
-    ["fetch", "--progress", "--tags", "--prune", "origin"],
-    longGitOptions(runtime, 10 * 60_000),
-  );
-  assertOperationNotCanceled(runtime);
-  runtime.onPhase?.({
-    phase: "resolving",
-    message: "Resolving the latest stable release tag.",
-  });
-  const tag = await resolveLatestStableTag(repoPath);
-  if (!tag) {
-    throw new Error(`no stable release tag found in ${repoPath}`);
-  }
-  const checkout = await checkoutStableTag(repoPath, tag, runtime);
-  const fetchOutput = gitOutput(fetched);
-  return fetchOutput ? `${fetchOutput}\n${checkout}` : checkout;
-}
-
 export async function pullSourceRepository(
   sourceId: string,
   runtime: SourceRepositoryOperationRuntime = {},
@@ -343,9 +301,17 @@ export async function pullSourceRepository(
     async () => {
       assertOperationNotCanceled(runtime);
       const status = await assertSourceRepositoryReady(sourceId);
-      return definition.tracking === "stable-tag"
-        ? pullLatestStableTag(status.repoPath, runtime)
-        : pullTrackingBranch(status.repoPath, runtime);
+      if (!status.currentCommit) throw new Error("Missing checkout commit");
+      return syncCheckout(
+        {
+          path: status.repoPath,
+          head: status.currentCommit,
+          origin: status.spec.originUrl,
+          tracking: definition.tracking,
+          branch: status.branch || null,
+        },
+        runtime,
+      );
     },
   );
   return result(sourceId, "pull", output);

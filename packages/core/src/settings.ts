@@ -9,6 +9,7 @@ import { LogRetentionSettingsSchema } from "./logs.js";
 import { ModelScanSettingsSchema } from "./models.js";
 import { PackageRegistriesSettingsSchema } from "./registries.js";
 import { SourceRepositorySpecSchema } from "./sources.js";
+import { SourcePublishersSchema } from "./source-sync.js";
 
 export const BUILD_HOST_FACT_KEYS = ["native", "parallelJobs"] as const;
 
@@ -25,6 +26,7 @@ function stripLegacyDownloadSettings(value: unknown): unknown {
 export const AppSettingsFileSchema = z
   .object({
     modelScan: ModelScanSettingsSchema.catchall(z.unknown()).optional(),
+    sourcePublishers: SourcePublishersSchema.optional(),
     sourceRepositories: z
       .array(storedConfigSchema(SourceRepositorySpecSchema))
       .optional(),

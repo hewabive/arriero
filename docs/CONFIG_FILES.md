@@ -107,10 +107,10 @@ reconciled on listing, pruned at boot, and a dangling or absent entry self-heals
 
 ## `settings.json` — host-wide settings sections
 
-Sections `modelScan` / `sourceRepositories` / `build` / `environments` / `registries` / `downloads`
+Sections `modelScan` / `sourceRepositories` / `sourcePublishers` / `build` / `environments` / `registries` / `downloads`
 / `logs` (`settings/store.ts`). The `logs` section is the retention policy for `runtime/logs/`
 (`docs/LOG_RETENTION.md`). Portable source specs store adapter, origin and location policy; managed
-paths derive from `config.sourcesDir`. The `build` section holds host-independent intent only —
+paths derive from `config.sourcesDir`. Optional [publisher registrations](SOURCE_REPOSITORIES.md#sync-a-development-node) store a directory name, Git origin and expected series descriptor. A node without a matching checkout skips it during sync. The `build` section holds host-independent intent only —
 the physical-host knobs `native` and `parallelJobs` live in the machine-local `machine.json`
 (`docs/BUILD.md`), and the file schema strips them if a legacy or foreign tree reintroduces them. `registries.npmRegistryUrl` is the host-wide npm registry
 (`GET/PUT /api/registries`), applied as `npm ci --registry` in the llama.cpp `ui-install` build step

@@ -1,4 +1,9 @@
 import type {
+  SourcePublisherStatus,
+  PublisherProbe,
+  PublisherProbeRequest,
+  SourceBatchRequest,
+  SourceBatch,
   SourceReleaseCheck,
   SourceRepositoryClone,
   SourceRepositoryOperationJob,
@@ -80,5 +85,30 @@ export function cancelSourceRepositoryOperation(id: string) {
   return request<{ data: SourceRepositoryOperationJob }>(
     sourcePath(id, "/operation/cancel"),
     { method: "POST" },
+  );
+}
+
+export function listSourcePublishers() {
+  return request<{ data: SourcePublisherStatus[] }>("/api/source-publishers");
+}
+export function comparePublisher(input: PublisherProbeRequest) {
+  return request<{ data: PublisherProbe }>("/api/source-publishers/compare", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+export function startSourceBatch(input: SourceBatchRequest) {
+  return request<{ data: SourceBatch }>("/api/source-batches", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+export function latestSourceBatch() {
+  return request<{ data: SourceBatch | null }>("/api/source-batches/latest");
+}
+export function cancelSourceBatch(id: string) {
+  return request<{ data: SourceBatch }>(
+    "/api/source-batches/" + encodeURIComponent(id) + "/cancel",
+    { method: "POST", body: "{}" },
   );
 }

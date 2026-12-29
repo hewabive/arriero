@@ -5,6 +5,79 @@ runtime-engine installation. The first registered source is `llama-cpp`; the
 same domain is intended for sources that are inspected for integration drift
 even when arriero never builds them.
 
+## Sync a development node
+
+On **Engines → Sources**, select the node that holds the working trees. Opening
+the page reads local state. **Check all** queries the configured origins of existing
+checkouts without fetching objects or changing Git refs. It reports the remote tip,
+the relationship to the local commit when known, and counts of new, local-only and
+conflicting tags. A different commit may need a fetch before ancestry can be established.
+**Sync all** updates the engine sources and registered publisher checkouts on this node.
+It never clones missing repositories, builds engines, runs publisher scripts, publishes
+changes or installs and activates help. Those are independent operations.
+
+- **Add publisher** accepts a trusted Git origin and a directory name under
+  `runtime/help-publishers/`. Choose an origin from Components or enter one
+  independently. **Clone for development** stages a full clone with tags, checks
+  its main branch and publishes the directory after validation. Use an authoring
+  repository with history. A data-only mirror may lack editorial files.
+- A valid local clone appears as **Unregistered**. Review the URL and identity,
+  then **Register** to include it. The working tree must be a standalone Git root.
+  Arriero checks the committed series descriptor, engine, protocol, index IDs and
+  release tag bindings. Multiple languages and publishers can share one engine checkout.
+  **Forget** removes only the registration. Linked maintenance worktrees under
+  `worktrees/` are excluded.
+- Publishers fetch history and tags and fast-forward a clean `main` only. An
+  unpublished local tip stays in place. Resolve conflicting tags, changed origins,
+  descriptor changes and divergent branches manually. Fetch can leave newly
+  obtained Git objects and refs when validation prevents moving the branch.
+  No automatic reset, stash, tag replacement or application-wide rollback occurs.
+- Up to three independent operations run together. Leaving the page keeps them
+  running. Cancel stops outstanding work. Completed changes remain. Inspect each
+  result, including skipped rows. A skipped dirty tree needs operator attention.
+
+### Interpret coverage
+
+The report uses the newest supported primary release on the publisher's local
+`main`, ordered by engine version and then editorial revision. Uncommitted edits
+and unpublished maintenance branches do not change the baseline. Compare the
+reported commit with the selected engine checkout. A dirty engine tree is
+compared at its committed HEAD. The most recent fetched tag may differ from HEAD.
+
+For llama.cpp the report compares the package's verified generated help block with
+the selected engine commit and checks for rows absent from the parser. **Compare
+installed CLI** explicitly runs the selected path-catalog binary's `--help`.
+Even an identical generated table can omit real flags. This diagnostic grants
+no approval to activate an edition. HTTP endpoint and RPC flag checks remain
+available without any publisher. For vLLM and SGLang the report lists missing
+stable primary releases from the first indexed version onward, including patch
+releases on older lines. Check the publisher inventory for editorial decisions.
+A matching tag alone cannot establish runtime compatibility.
+
+### Batch API
+
+Use the selected node's normal admin API. Start a job with `POST /api/source-batches`
+and one JSON body from this table.
+
+| Operation | Example body |
+| --- | --- |
+| Check existing repositories | `{"action":"check"}` |
+| Sync existing repositories | `{"action":"sync"}` |
+| Sync one engine | `{"action":"sync","sourceId":"llama-cpp"}` |
+| Check one registered publisher | `{"action":"check","directory":"vllm-help-ru"}` |
+| Clone and register | `{"action":"clone","component":"vllm","directory":"vllm-help-ru","origin":"https://github.com/hewabive/vllm-help-ru.git"}` |
+| Register in place | `{"action":"register","component":"vllm","directory":"vllm-help-ru","origin":"git@github.com:hewabive/vllm-help-ru.git"}` |
+| Remove registration | `{"action":"forget","directory":"vllm-help-ru","seriesId":"hewabive/vllm-help-ru"}` |
+
+HTTP 202 returns the job. Poll `GET /api/source-batches/:id` until terminal.
+Only one batch runs per node. Read `GET /api/source-batches/latest` after
+navigation or `POST /api/source-batches/:id/cancel` with `{}` to stop the named
+job. The last 16 jobs are kept in memory. After a restart recheck local state.
+Use `GET /api/source-publishers` for registrations, discovery candidates and
+local coverage. For a registered llama.cpp publisher send `directory`, the
+reported `edition` ID and the launcher's `refId` to
+`POST /api/source-publishers/compare` for a fresh CLI comparison.
+
 ## Managed and external checkouts
 
 A fresh installation synthesizes this portable source specification:
@@ -44,9 +117,8 @@ KTransformers uses its own package pair and has no source registration.
 
 Each source definition declares how pull chooses the commit to check out:
 
-- `branch` (llama.cpp) — `git pull --ff-only` fast-forwards the current tracking
-  branch. arriero builds llama.cpp from source, so the checkout follows upstream
-  head.
+- `branch` (llama.cpp) — fetch history and tags, then fast-forward the current
+  branch tracking origin. A detached checkout keeps its selected commit.
 - `stable-tag` (vLLM, SGLang) — pull fetches origin history and
   tags, resolves the newest stable release tag (PEP 440 ordering via
   `sources/stable-tag.ts`; pre-release and dev tags are ignored, `.postN` counts
@@ -73,7 +145,7 @@ It includes the check time and both commits, resolving annotated tags to their t
 A newer release, a matching checkout, a local version ahead of the origin, conflicting
 commits, an untagged or missing checkout and an origin with no stable release are distinct
 outcomes. A failed request leaves the release status unknown. Resolve an origin mismatch
-before checking. **Pull** updates sources separately. An engine release says nothing
+before checking. **Sync** updates sources separately. An engine release says nothing
 about which help edition an installed engine needs. After a refresh use the publisher's
 `inventory` command to find gaps, including patches released on older lines.
 
@@ -116,7 +188,7 @@ sweeps an interrupted clone's staging directory.
 
 For [help development](ARGUMENT_HELP_WORKFLOW.md#developer-setup), run the operation on
 the node that holds the source checkout. In **Engines → Sources** (`#/source-sync`), locate
-the engine, check the path and origin, then use **Clone** for a missing checkout or **Pull**
+the engine, check the path and origin, then use **Clone** for a missing checkout or **Sync**
 for an existing clean checkout. Wait for completion. Record the repository path shown by
 Arriero. A publisher can read that same checkout at a different tag.
 

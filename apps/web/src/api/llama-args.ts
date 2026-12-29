@@ -2,8 +2,6 @@ import type {
   ArgumentCatalog,
   ArgumentDefaults,
   InstanceKind,
-  LlamaArgumentDocsSyncReport,
-  LlamaArgumentHelpDiff,
 } from "@arriero/core";
 
 import { buildQuery, request } from "./http.js";
@@ -19,18 +17,6 @@ export async function getLlamaArguments(
     refresh: options?.refresh ? "true" : undefined,
   });
   return request<{ data: ArgumentCatalog }>(`/api/llama-args${query}`);
-}
-
-export async function getLlamaArgumentDocsSyncReport() {
-  return request<{ data: LlamaArgumentDocsSyncReport }>(
-    "/api/llama-args/docs-sync",
-  );
-}
-
-export async function getLlamaArgumentHelpDiff() {
-  return request<{ data: LlamaArgumentHelpDiff }>(
-    "/api/llama-args/docs-sync/diff",
-  );
 }
 
 export async function getLlamaArgumentDefaults() {

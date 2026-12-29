@@ -1,8 +1,23 @@
 import {
   SourceRepositoryCloneSchema,
+  SourceBatchRequestSchema,
+  PublisherProbeRequestSchema,
   SourceRepositoryIdSchema,
   SourceRepositorySettingsUpdateSchema,
 } from "@arriero/core";
+import { z } from "zod";
+import { parseJsonBody } from "./validation.js";
+import {
+  listPublishers,
+  probeSourcePublisher,
+  sourceError,
+} from "../sources/publishers.js";
+import {
+  startSourceBatch,
+  sourceBatch,
+  latestSourceBatch,
+  cancelSourceBatch,
+} from "../sources/batch.js";
 import type { Context, Hono } from "hono";
 
 import { getSourceRepositoryDriftReport } from "../sources/drift.js";
@@ -43,6 +58,41 @@ export function sourceRepositoryFailure(c: Context, error: unknown) {
 }
 
 export function registerSourceRepositoryRoutes(app: Hono) {
+  app.get("/api/source-publishers", async (c) =>
+    c.json({ data: await listPublishers() }),
+  );
+  app.post("/api/source-publishers/compare", async (c) => {
+    const request = await parseJsonBody(c, PublisherProbeRequestSchema);
+    try {
+      return c.json({ data: await probeSourcePublisher(request) });
+    } catch (err) {
+      return c.json({ error: sourceError(err) }, 400);
+    }
+  });
+  app.post("/api/source-batches", async (c) => {
+    const request = await parseJsonBody(c, SourceBatchRequestSchema);
+    try {
+      return c.json({ data: startSourceBatch(request) }, 202);
+    } catch (err) {
+      return sourceRepositoryFailure(c, err);
+    }
+  });
+  app.get("/api/source-batches/latest", (c) =>
+    c.json({ data: latestSourceBatch() }),
+  );
+  app.get("/api/source-batches/:id", (c) => {
+    const job = sourceBatch(c.req.param("id"));
+    return job
+      ? c.json({ data: job })
+      : c.json({ error: "Source batch not found" }, 404);
+  });
+  app.post("/api/source-batches/:id/cancel", async (c) => {
+    await parseJsonBody(c, z.strictObject({}));
+    const job = cancelSourceBatch(c.req.param("id"));
+    return job
+      ? c.json({ data: job })
+      : c.json({ error: "Source batch not found" }, 404);
+  });
   app.get("/api/source-repositories", async (c) => {
     return c.json({ data: await listSourceRepositoryStatuses() });
   });

@@ -32,7 +32,7 @@ export function tag(id: string) {
   return "refs/tags/help/" + id;
 }
 
-function validateIndex(raw: unknown, component: HelpComponent) {
+export function validateIndex(raw: unknown, component: HelpComponent) {
   const index = HelpReleaseIndexSchema.parse(raw);
   for (const entry of index.releases) {
     if (

@@ -8,7 +8,7 @@ These versions can legitimately differ.
 | --- | --- |
 | Read, install, pin or roll back published help | [Engines → Components](ENGINE_HELP_EDITIONS.md#operator-workflow) on the owning node |
 | Correct an article or prepare help for another engine release | [Set up the publisher](#developer-setup) and [select a target](#maintaining-an-edition) |
-| Inspect differences between the bundled llama.cpp snapshot and a local checkout | Sources or the read-only commands below |
+| Inspect differences between the bundled llama.cpp snapshot and a local checkout | The read-only commands below |
 | Compare one llama.cpp edition with a selected build | [Components → Compare local help](ENGINE_HELP_EDITIONS.md#compare-local-help) |
 | Check the latest vLLM or SGLang source release | [Sources → Check releases](SOURCE_REPOSITORIES.md#check-stable-releases) |
 | Change runtime controls or estimation | The Arriero registry, adapters and tests |
@@ -26,14 +26,16 @@ Paths reported by a remote node belong to that machine.
 | vLLM | `vllm` | `sources/vllm` | [`help-publishers/vllm-help-ru`](https://github.com/hewabive/vllm-help-ru) | `0.31.0` → `v0.31.0` |
 | SGLang | `sglang` | `sources/sglang` | [`help-publishers/sglang-help-ru`](https://github.com/hewabive/sglang-help-ru) | `0.5.21` → `v0.5.21` |
 
-**Arriero manages engine sources.** The developer manages the publisher clones separately.
+Use [Sources](SOURCE_REPOSITORIES.md#sync-a-development-node) for both engine sources
+and registered publisher clones. Sync all refreshes existing checkouts in one operation.
 Installing a release in Components creates validated files under `engine-help/`. Neither those
 files nor a data-only offline bundle contain a publisher working tree. An alternate collection
 or translation has its own origin, language, revision history and instructions.
 
 ### Check out the publisher
 
-For the Russian collections, choose the repository name from the table. Run this example once
+On a new machine select **Add publisher → Clone for development**. For an existing
+clone review its origin and use **Register**. To clone manually, choose the repository name from the table. Run this example once
 from the Arriero root for a missing destination. Set `RUNTIME` to the actual absolute runtime
 directory if the default differs. Use the HTTPS clone URL from the table with a `.git` suffix
 on a machine without GitHub SSH access.
@@ -57,8 +59,8 @@ Check `series.json` against the expected collection ID (`hewabive/$PUBLISHER`), 
 language and protocol. In the publisher root read its `AGENTS.md`, `CLAUDE.md`, `README.md`,
 `AUTHORING.md` and its own `arg-help-sync` skill. These files belong to an independent repository.
 Use Python 3.12, Git and Node.js 24. Run `python3 -B publisher.py verify` from its `main`
-checkout to check the release index, package tags and matching editorial trees. An Arriero
-pull never refreshes a publisher clone. A data-only bundle cannot supply editorial history.
+checkout to check the release index, package tags and matching editorial trees. An engine-only
+pull leaves publisher clones unchanged. A data-only bundle cannot supply editorial history.
 Independent collections may use their own authoring layout.
 
 ### Share the engine checkout
@@ -133,9 +135,9 @@ fixes to later editions separately. Preserve both tag families when distributing
 
 ## Read-only diagnostics in Arriero
 
-The [Sources page](SOURCE_REPOSITORIES.md) compares the llama.cpp checkout with the bundled
-snapshot. It cannot tell whether the publisher or the installed edition needs a correction.
-Use the component check to look for matching releases.
+The [Sources page](SOURCE_REPOSITORIES.md#interpret-coverage) compares each registered
+publisher with local engine sources. Use Components to find editions for installed engines.
+The following legacy commands inspect the frozen compatibility baseline only.
 
 ```sh
 pnpm --filter @arriero/api args:docs:source-sync

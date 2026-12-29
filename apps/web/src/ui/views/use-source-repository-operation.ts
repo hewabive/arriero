@@ -13,7 +13,7 @@ import {
 } from "../../api/client";
 import { notifyError } from "../utils/notify";
 
-export function sourceOperationQueryKey(sourceId: string) {
+function sourceOperationQueryKey(sourceId: string) {
   return ["source-repository-operation", sourceId] as const;
 }
 
@@ -31,8 +31,7 @@ export async function invalidateSourceQueries(
     }),
     queryClient.invalidateQueries({ queryKey: ["llama-source-refs"] }),
     queryClient.invalidateQueries({ queryKey: ["build-settings"] }),
-    queryClient.invalidateQueries({ queryKey: ["llama-arg-docs-sync"] }),
-    queryClient.invalidateQueries({ queryKey: ["llama-arg-help-diff"] }),
+    queryClient.invalidateQueries({ queryKey: ["source-publishers"] }),
   ]);
 }
 

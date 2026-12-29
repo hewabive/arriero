@@ -8,10 +8,6 @@ import type {
 } from "@arriero/core";
 import { RPC_SERVER_SUPPORTED_FLAGS } from "@arriero/core";
 
-import {
-  generatedHelpChangedLines,
-  getLlamaArgumentHelpSourceSync,
-} from "../arguments/docs-source.js";
 import { LLAMA_CPP_SOURCE_ID } from "../sources/registry.js";
 import { getSourceRepositoryStatus } from "../sources/repository.js";
 import { capabilityDefinitions } from "./probe.js";
@@ -341,58 +337,6 @@ function reconcileRpcServerFlags(repoPath: string): SourceSyncSection {
   };
 }
 
-function reconcileArgumentHelp(): SourceSyncSection {
-  const base = {
-    id: "argument-help",
-    title: "llama-server argument help",
-    description:
-      "Stored argument help snapshot vs the llama.cpp tools/server/README.md HELP block.",
-    sourcePath: "tools/server/README.md",
-    divergences: [] as SourceSyncDivergence[],
-  };
-
-  const help = getLlamaArgumentHelpSourceSync();
-  const sourceError = help.current.error ?? help.stored.error;
-
-  if (sourceError || help.inSync === null) {
-    return {
-      ...base,
-      status: "error",
-      summary:
-        "Could not compare the stored argument help snapshot with llama.cpp.",
-      error: sourceError ?? "Argument help snapshot or source is unavailable.",
-    };
-  }
-
-  if (help.inSync) {
-    return {
-      ...base,
-      status: "in-sync",
-      summary: "Argument help matches the llama.cpp source.",
-      error: null,
-    };
-  }
-
-  let added = 0;
-  let removed = 0;
-  try {
-    for (const line of generatedHelpChangedLines().split("\n")) {
-      if (line.startsWith("+")) added += 1;
-      else if (line.startsWith("-")) removed += 1;
-    }
-  } catch {
-    added = 0;
-    removed = 0;
-  }
-
-  return {
-    ...base,
-    status: "drift",
-    summary: `Argument help differs from llama.cpp (${added} added, ${removed} removed line(s)).`,
-    error: null,
-  };
-}
-
 export async function getLlamaSourceSyncReport(): Promise<LlamaSourceSyncReport> {
   const repository = await getSourceRepositoryStatus(LLAMA_CPP_SOURCE_ID);
   const repoPath = repository.repoPath;
@@ -411,7 +355,6 @@ export async function getLlamaSourceSyncReport(): Promise<LlamaSourceSyncReport>
   const sections = [
     reconcileCapabilityEndpoints(repoPath),
     reconcileRpcServerFlags(repoPath),
-    reconcileArgumentHelp(),
   ];
   const status = sections.some((section) => section.status === "error")
     ? "error"

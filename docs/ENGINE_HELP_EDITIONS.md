@@ -87,7 +87,7 @@ by prefix. Dirty builds and unknown identities have no automatic match.
 A compatible explicit pin takes precedence. A missing or incompatible pin stays unresolved. Otherwise
 the primary target wins over a tested entry in `compatible`, then the highest editorial revision wins.
 Conflicting identities and tied winners are rejected. This pure proposal never writes a selection.
-[Source Sync](ARGUMENT_HELP_WORKFLOW.md) compares the llama.cpp checkout with bundled inputs.
+[Sources](SOURCE_REPOSITORIES.md#interpret-coverage) compares registered publisher editions with engine checkouts independently of installation choices.
 
 ### vLLM CPU packages
 

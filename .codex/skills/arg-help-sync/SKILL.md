@@ -10,6 +10,11 @@ metadata:
 Read the [workflow](../../../docs/ARGUMENT_HELP_WORKFLOW.md) to distinguish checkout drift,
 installed help and publisher revisions. Keep bundled snapshots and legacy headers intact.
 
+For a development refresh use the [batch API](../../../docs/SOURCE_REPOSITORIES.md#batch-api)
+on the selected node. Check each result and read publisher coverage after completion.
+Scope requests to one repository unless the user wants a wider refresh. Never register an
+unreviewed origin. A matching generated table does not prove CLI compatibility.
+
 For authoring, use [developer setup](../../../docs/ARGUMENT_HELP_WORKFLOW.md#developer-setup)
 to locate or clone the chosen publisher under `runtime/help-publishers/`. Refresh the engine
 through [Arriero Sources](../../../docs/SOURCE_REPOSITORIES.md#refresh-an-engine-checkout)
