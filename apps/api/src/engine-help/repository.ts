@@ -28,6 +28,8 @@ import {
   localReference,
 } from "./comparison.js";
 import { newId } from "../utils/id.js";
+import { vllmFallbackArgumentOptions } from "../arguments/vllm-fallback.js";
+import { sglangFallbackArgumentOptions } from "../arguments/sglang-fallback.js";
 import { llamaReferenceOptions } from "../arguments/catalog.js";
 import { config } from "../config.js";
 import { identifyInstallation } from "../engine-installation/identity.js";
@@ -130,6 +132,12 @@ function attach(options: ArgumentOption[], content: EditionContent) {
       },
     };
   });
+}
+
+function baseReference(component: HelpComponent) {
+  if (component === "vllm") return vllmFallbackArgumentOptions();
+  if (component === "sglang") return sglangFallbackArgumentOptions();
+  return llamaReferenceOptions();
 }
 
 export class HelpRepository {
@@ -609,27 +617,52 @@ export class HelpRepository {
     return result.context;
   }
 
+  standaloneSummary(component: "vllm" | "sglang") {
+    const empty = {
+      entrypoint: null,
+      commit: null,
+      updatedAt: null,
+      total: null,
+      documented: 0,
+    };
+    if (!helpSettings(component).enabled) return empty;
+    try {
+      const content = this.pinned(component, null);
+      if (!content) return { ...empty, total: baseReference(component).length };
+      return {
+        entrypoint: content.manifest.entrypoint,
+        commit: content.manifest.sourceCommit,
+        updatedAt: content.updatedAt,
+        total: content.options.length,
+        documented: content.articles.size,
+      };
+    } catch (err) {
+      logger.warn({ component, err }, "Standalone reference unavailable");
+      return empty;
+    }
+  }
+
   async reference(
     component: HelpComponent,
     id: string | null,
     target: HelpTarget | null,
   ): Promise<ArgumentCatalog> {
     const settings = helpSettings(component);
-    if (!settings.enabled) throw new Error("Help is disabled");
+    if (!settings.enabled && (id || target))
+      throw new Error("Help is disabled");
     const path = target ? this.checkedTarget(target, component) : null;
     const identity =
       target && path ? await identifyInstallation(target.kind, path) : null;
     if (target && target.fingerprint !== identity?.fingerprint)
       throw new StaleHelpError();
-    const content = this.pinned(component, id);
-    if (!content && component !== "llama.cpp")
-      throw new Error("Help reference is unavailable");
+    const content = settings.enabled ? this.pinned(component, id) : null;
     const proposal =
       content && identity
         ? proposeHelpEdition(identity, [content], null, settings.policy)
         : null;
     let reason: HelpContext["reason"] =
-      proposal?.reason ?? (content ? "manual" : "missing");
+      proposal?.reason ??
+      (content ? "manual" : settings.enabled ? "missing" : "disabled");
     if (
       component === "llama.cpp" &&
       reason === "incompatible" &&
@@ -651,7 +684,7 @@ export class HelpRepository {
           : this.contentRoot,
       generatedAt: content?.updatedAt ?? new Date().toISOString(),
       source: {
-        kind: "reference",
+        kind: content ? "reference" : "fallback",
         command: ["arriero", "argument-reference", component],
         hash: content?.id ?? "",
         binarySize: 0,
@@ -660,7 +693,7 @@ export class HelpRepository {
       cache: { hit: true, refreshed: false, stale: false },
       options: content
         ? attach(content.options, content)
-        : llamaReferenceOptions(),
+        : baseReference(component),
     };
   }
 

@@ -42,6 +42,25 @@ editions keeps the current argument in the link. An installation link also keeps
 reference** drops that target. The **Sources** page checks llama.cpp integration drift and
 [stable Python releases](SOURCE_REPOSITORIES.md#check-stable-releases) independently of installed editions.
 
+## Using Arguments without an edition
+
+The **Argument source** picker in **Engines → Arguments** lists the standalone
+reference, registered launchers and available editions. Choosing a launcher
+requests its CLI catalog and applies the usual help selection for that launcher.
+A CLI choice is local to the view. Selecting an edition opens its ID for reading
+without changing the launcher's saved selection. Opening an expired edition link
+still returns HTTP 410. Select another source to continue.
+
+Without bundled help, or when help is disabled, the standalone reference
+shows the llama.cpp registry or the smaller built-in vLLM and SGLang option
+sets. These are fallback controls. They cannot establish what a particular
+binary supports. Installed editions remain explicit choices when help is enabled.
+For unknown flags use the instance form's raw argument editor.
+
+Saved defaults outside the current catalog remain listed separately. Their
+values can be updated or unpinned without installing an edition. An unreadable
+defaults file blocks editing to avoid replacing other engine sections.
+
 ## Preview without bundled help
 
 On **Engines → Components**, select a node and engine, then **Preview without bundled help**.
@@ -58,7 +77,7 @@ Disabled entries retain their saved choices. An inaccessible launcher cannot est
 - The report includes pins and saved references even for launchers no longer listed.
   Resolve missing or invalid files and unreadable selections before drawing conclusions.
   The match reason describes the source of coverage. It does not measure working CLI options.
-- The default standalone catalog depends on bundled files. A link containing an edition ID
+- The standalone catalog falls back to argument controls without bundled files. A link containing an edition ID
   needs that exact ID to remain readable on the same node. Save new links if the replacement
   has a different ID. The preview cannot enumerate browser bookmarks.
 

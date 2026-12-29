@@ -1,8 +1,13 @@
-import { HelpComponentSchema, type HelpComponent } from "@arriero/core";
+import {
+  type ArgumentDefault,
+  HelpComponentSchema,
+  type HelpComponent,
+} from "@arriero/core";
 import {
   Alert,
   Anchor,
   Badge,
+  Button,
   Group,
   Paper,
   SegmentedControl,
@@ -14,7 +19,7 @@ import {
 } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { listEngineArgumentReferences } from "../../api/client";
 import { TouchSelect } from "../components/TouchCombobox";
@@ -148,20 +153,27 @@ function EditionPicker({
     choices.set(edition, `Edition ${edition.slice(0, 10)}`);
   return (
     <>
-      {(choices.size > 0 || target) && (
+      {(fm.binaries.length > 0 || choices.size > 0 || target) && (
         <TouchSelect
-          aria-label="Help edition"
+          aria-label="Argument source"
           w={430}
           maw="100%"
+          allowDeselect={false}
           data={[
             { value: "default", label: "Standalone reference" },
+            ...fm.binaries.map((p) => ({
+              value: "cli:" + p.id,
+              label: "CLI · " + p.name,
+            })),
             ...Array.from(choices, ([value, label]) => ({ value, label })),
           ]}
-          value={edition ?? "default"}
-          allowDeselect={false}
+          value={fm.binary ? "cli:" + fm.binary.id : (edition ?? "default")}
           onChange={(value) => {
             if (!value) return;
-            const standalone = value === "default";
+            const cli = value.startsWith("cli:");
+            fm.setSelected(cli ? value.slice(4) : null);
+            const standalone = value === "default" || cli;
+            if (standalone && fm.standalone) return;
             window.location.hash = argumentHelpHref(
               fm.selectedOption?.primaryName ?? arg,
               {
@@ -186,9 +198,96 @@ function EditionPicker({
   );
 }
 
+function SavedDefaultRow({
+  item,
+  fm,
+}: {
+  item: ArgumentDefault;
+  fm: ArgumentsViewController;
+}) {
+  const [value, setValue] = useState(item.value);
+  const busy = !fm.defaultsReady || fm.defaultsMutation.isPending;
+  return (
+    <Group gap="xs" wrap="wrap">
+      <Text ff="monospace" size="sm">
+        {item.key}
+      </Text>
+      <Badge variant="outline">{item.valueType}</Badge>
+      {item.valueType !== "flag" && item.valueType !== "null" && (
+        <>
+          <TextInput
+            size="xs"
+            aria-label={"Default for " + item.key}
+            value={value}
+            disabled={busy}
+            onChange={(e) => setValue(e.currentTarget.value)}
+          />
+          <Button
+            size="compact-xs"
+            disabled={busy || value === item.value}
+            onClick={() => fm.saveDefaultEntry(item.key, { ...item, value })}
+          >
+            Save
+          </Button>
+        </>
+      )}
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        disabled={busy}
+        onClick={() => fm.saveDefaultEntry(item.key, null)}
+      >
+        Unpin
+      </Button>
+    </Group>
+  );
+}
+function SavedDefaults({ fm }: { fm: ArgumentsViewController }) {
+  if (fm.defaultsError)
+    return <Alert color="red">{fm.defaultsError.message}</Alert>;
+  if (!fm.argsCatalog || !fm.defaultsReady) return null;
+  const missing = fm.instanceDefaultsSection.filter(
+    (item) => !fm.options.some((o) => o.primaryName === item.key),
+  );
+  if (!missing.length) return null;
+  return (
+    <details>
+      <summary>
+        {countLabel(missing.length, "saved default")} outside this catalog
+      </summary>
+      <Stack gap="xs" mt="xs">
+        {missing.map((item) => (
+          <SavedDefaultRow
+            key={item.key + "-" + item.valueType + "-" + item.value}
+            item={item}
+            fm={fm}
+          />
+        ))}
+      </Stack>
+    </details>
+  );
+}
+
 export function ArgumentsView() {
   const [subpath, setSubpath] = useHashSubpath("args");
   const engineId = subpath.split("/")[0] || undefined;
+  const { activeNodeId } = useActiveNode();
+  return (
+    <ArgumentsPage
+      key={activeNodeId + ":" + engineId}
+      engineId={engineId}
+      setSubpath={setSubpath}
+    />
+  );
+}
+
+function ArgumentsPage({
+  engineId,
+  setSubpath,
+}: {
+  engineId: string | undefined;
+  setSubpath: (value: string) => void;
+}) {
   const fm = useArgumentsView(engineId);
   const component = HelpComponentSchema.safeParse(engineId ?? "llama.cpp").data;
 
@@ -235,9 +334,30 @@ export function ArgumentsView() {
         </Alert>
       )}
 
-      {engineId && fm.standalone && fm.argsCatalog && (
-        <EngineReferenceSummary key={engineId} engineId={engineId} />
+      {fm.standalone && fm.launcherError && (
+        <Text size="xs" c="orange">
+          {fm.launcherError.message}
+        </Text>
       )}
+      {fm.argsCatalog && !fm.engineeringHelp?.edition && (
+        <Text size="sm" c="dimmed">
+          {fm.argsCatalog.source.kind === "help"
+            ? "Showing options from the selected binary."
+            : fm.binary
+              ? "Live CLI unavailable. Showing fallback options."
+              : "Showing built-in argument controls."}{" "}
+          {fm.engineeringHelp?.reason === "disabled"
+            ? "Engineering help is disabled."
+            : "Choose a local edition or open Manage help to install one."}
+        </Text>
+      )}
+      <SavedDefaults fm={fm} />
+      {engineId &&
+        fm.standalone &&
+        !fm.binary &&
+        fm.engineeringHelp?.provider === "bundled" && (
+          <EngineReferenceSummary key={engineId} engineId={engineId} />
+        )}
 
       <Paper withBorder p="md" radius="sm">
         <Group justify="space-between" align="flex-end" wrap="wrap">

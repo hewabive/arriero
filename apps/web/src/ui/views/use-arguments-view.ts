@@ -1,5 +1,6 @@
 import {
   argumentDefaultsSection,
+  pathCatalogBinaryEngineKind,
   type ArgumentDefault,
   type ArgumentOption,
 } from "@arriero/core";
@@ -10,6 +11,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getEngineArgumentDoc,
   getEngineArgumentReference,
+  getLlamaArguments,
+  listPathCatalog,
   getLlamaArgumentDefaults,
   updateLlamaArgumentDefaults,
 } from "../../api/client";
@@ -56,6 +59,20 @@ export function useArgumentsView(engineId?: string) {
     : routeParams.invalid
       ? "Invalid installation link. Refresh the argument catalog."
       : null;
+  const standalone = !routeParams.target && !routeParams.edition;
+  const [selected, setSelected] = useState<string | null>(null);
+  const launchers = useQuery({
+    queryKey: ["path-catalog", "binary", "arguments", activeNodeId],
+    queryFn: () => listPathCatalog("binary"),
+    enabled: !routeError,
+    retry: false,
+  });
+  const binaries = (launchers.data?.data ?? []).filter(
+    (p) => pathCatalogBinaryEngineKind(p) === (engineId ?? "llama-server"),
+  );
+  const binary = standalone
+    ? binaries.find((p) => p.id === selected)
+    : undefined;
   const argsCatalogQuery = useQuery({
     queryKey: [
       "engine-args-reference",
@@ -63,8 +80,16 @@ export function useArgumentsView(engineId?: string) {
       activeNodeId,
       routeParams.target,
       routeParams.edition,
+      binary?.id,
+      binary?.path,
     ],
-    queryFn: () => getEngineArgumentReference(engineId, routeParams),
+    queryFn: () =>
+      binary
+        ? getLlamaArguments(binary.path, {
+            kind: pathCatalogBinaryEngineKind(binary),
+            refId: binary.id,
+          })
+        : getEngineArgumentReference(engineId, routeParams),
     enabled: !routeError,
     retry: false,
     staleTime: 0,
@@ -76,7 +101,6 @@ export function useArgumentsView(engineId?: string) {
       ? undefined
       : argsCatalogQuery.data?.data;
   const engineeringHelp = argsCatalog?.engineeringHelp;
-  const standalone = !routeParams.target && !routeParams.edition;
   const options = argsCatalog?.options ?? [];
   const categories = useMemo(
     () =>
@@ -243,8 +267,7 @@ export function useArgumentsView(engineId?: string) {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["llama-arg-defaults"] });
       notifications.show({
-        title: "Default arguments saved",
-        message: selectedOption?.primaryName,
+        message: "Default arguments saved",
       });
     },
     onError: notifyError("Default arguments save failed"),
@@ -269,6 +292,37 @@ export function useArgumentsView(engineId?: string) {
       .catch(notifyError("Copy failed"));
   }
 
+  function saveDefaultEntry(key: string, next: ArgumentDefault | null) {
+    if (
+      !argumentDefaultsQuery.data ||
+      argumentDefaultsQuery.isError ||
+      defaultsMutation.isPending
+    )
+      return;
+    if (next) {
+      const error = validateArgumentDefault(next);
+      if (error) {
+        notifications.show({
+          color: "yellow",
+          title: "Check the saved value",
+          message: error,
+        });
+        return;
+      }
+    }
+    const nextSection = next
+      ? upsertDefault(instanceDefaultsSection, next)
+      : instanceDefaultsSection.filter((item) => item.key !== key);
+    defaultsMutation.mutate(
+      engineId
+        ? {
+            ...argumentDefaults,
+            engines: { ...argumentDefaults.engines, [engineId]: nextSection },
+          }
+        : { ...argumentDefaults, instance: nextSection },
+    );
+  }
+
   function saveInstanceDefault(
     enabled: boolean,
     patch?: Partial<ArgumentDefault>,
@@ -290,30 +344,7 @@ export function useArgumentsView(engineId?: string) {
       selectedOption,
     );
     const nextDefault = { ...base, ...current, ...patch };
-    const validationError = enabled
-      ? validateArgumentDefault(nextDefault)
-      : null;
-    if (validationError) {
-      notifications.show({
-        color: "red",
-        title: "Default argument is incomplete",
-        message: validationError,
-      });
-      return;
-    }
-
-    const nextSection = enabled
-      ? upsertDefault(instanceDefaultsSection, nextDefault)
-      : instanceDefaultsSection.filter((item) => item.key !== base.key);
-
-    defaultsMutation.mutate(
-      engineId
-        ? {
-            ...argumentDefaults,
-            engines: { ...argumentDefaults.engines, [engineId]: nextSection },
-          }
-        : { ...argumentDefaults, instance: nextSection },
-    );
+    saveDefaultEntry(base.key, enabled ? nextDefault : null);
   }
 
   const selectedDefaultUnavailableMessage = selectedOption
@@ -337,6 +368,14 @@ export function useArgumentsView(engineId?: string) {
     routeParams,
     routeError,
     standalone,
+    binaries,
+    binary,
+    setSelected,
+    launcherError: launchers.error,
+    saveDefaultEntry,
+    defaultsReady:
+      !!argumentDefaultsQuery.data && !argumentDefaultsQuery.isError,
+    defaultsError: argumentDefaultsQuery.error,
     setSearch,
     category,
     setCategory,

@@ -6,12 +6,6 @@ import {
   type EngineArgumentValueType,
 } from "@arriero/core";
 
-import { argumentDocFiles } from "./docs.js";
-import {
-  engineArgumentContentPaths,
-  readEngineExtractMetadata,
-  readStoredEngineExtract,
-} from "./engine-content.js";
 import { defaultArgumentControl } from "./registry.js";
 import { valueTypeFromChoices } from "./value-type.js";
 
@@ -134,34 +128,4 @@ export function toArgumentOption(
     },
     deprecated: /\bdeprecated\b/i.test(option.help),
   };
-}
-
-export function engineArgumentReferenceSummaries(
-  enabled: (id: string) => boolean,
-) {
-  return listEngineArgumentReferences().map((engine) => {
-    if (!enabled(engine.engineId))
-      return {
-        ...engine,
-        entrypoint: null,
-        commit: null,
-        updatedAt: null,
-        total: null,
-        documented: 0,
-      };
-    const metadata = readEngineExtractMetadata(engine.engineId);
-    const stored = readStoredEngineExtract(engine.engineId);
-    return {
-      ...engine,
-      entrypoint:
-        typeof metadata?.entrypoint === "string" ? metadata.entrypoint : null,
-      commit: typeof metadata?.commit === "string" ? metadata.commit : null,
-      updatedAt:
-        typeof metadata?.updatedAt === "string" ? metadata.updatedAt : null,
-      total: stored.extract?.options.length ?? null,
-      documented: argumentDocFiles(
-        engineArgumentContentPaths(engine.engineId).docsDirectory,
-      ).length,
-    };
-  });
 }

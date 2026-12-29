@@ -10,7 +10,6 @@ export function engineArgumentContentPaths(engineId: string) {
   return {
     docsDirectory: resolve(root, "args"),
     snapshotPath: resolve(root, "source", "extract.json"),
-    metadataPath: resolve(root, "source", "help-source.json"),
   };
 }
 
@@ -53,30 +52,4 @@ export function readStoredEngineExtract(engineId: string): StoredEngineExtract {
   };
   extractCache.set(engineId, { mtimeMs: stat.mtimeMs, value });
   return value;
-}
-
-export type EngineExtractMetadataFile = Partial<{
-  schema: number;
-  engine: string;
-  entrypoint: string;
-  sourcePaths: string[];
-  hash: string;
-  commit: string | null;
-  updatedAt: string;
-}>;
-
-export function readEngineExtractMetadata(
-  engineId: string,
-): EngineExtractMetadataFile | null {
-  const { metadataPath } = engineArgumentContentPaths(engineId);
-  if (!existsSync(metadataPath)) {
-    return null;
-  }
-  try {
-    return JSON.parse(
-      readFileSync(metadataPath, "utf8"),
-    ) as EngineExtractMetadataFile;
-  } catch {
-    return null;
-  }
 }

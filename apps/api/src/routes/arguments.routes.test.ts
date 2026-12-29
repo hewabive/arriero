@@ -51,7 +51,16 @@ test("retiring Python checkout comparisons preserves catalogs and the llama.cpp 
   );
   for (const row of data) {
     assert.ok(row.total > 0);
-    assert.equal(row.documented, row.total);
+    const reference = await app.request(
+      "/api/engine-args/" + row.engineId + "/reference",
+    );
+    const catalog = (await reference.json()).data;
+    assert.equal(row.total, catalog.options.length);
+    assert.equal(
+      row.documented,
+      catalog.options.filter((o: { doc: { exists: boolean } }) => o.doc.exists)
+        .length,
+    );
     for (const suffix of ["", "/diff"]) {
       const retired = await app.request(path + "/" + row.engineId + suffix);
       assert.equal(retired.status, 410);

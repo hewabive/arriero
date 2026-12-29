@@ -21,8 +21,7 @@ import {
   getLlamaHelpSourceReport,
 } from "../arguments/docs-source.js";
 import { getLlamaArgumentDocsSyncReport } from "../arguments/docs-sync.js";
-import { engineArgumentReferenceSummaries } from "../arguments/engine-reference.js";
-import { helpSettings } from "../components/repository.js";
+import { listEngineArgumentReferences } from "../arguments/engine-reference.js";
 import { ConfigBusyError } from "../config-git/busy.js";
 import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
 import { parseJsonBody } from "./validation.js";
@@ -186,10 +185,10 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
 
   app.get("/api/engine-args/references", (c) => {
     return c.json({
-      data: engineArgumentReferenceSummaries((id) => {
-        const component = HelpComponentSchema.safeParse(id);
-        return !component.success || helpSettings(component.data).enabled;
-      }),
+      data: listEngineArgumentReferences().map((engine) => ({
+        ...engine,
+        ...help.standaloneSummary(engine.engineId),
+      })),
     });
   });
 

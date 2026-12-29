@@ -725,3 +725,46 @@ test("a clean tagged build can discover an earlier reference without declaring c
     "exact",
   );
 });
+
+test("bare installations offer controls without requiring an edition or redirecting an expired link", async (t) => {
+  const root = temp(t);
+  const { catalog, app } = node(root);
+  for (const [prefix, example] of [
+    ["/api/llama-args", "--ctx-size"],
+    ["/api/engine-args/vllm", "--dtype"],
+    ["/api/engine-args/sglang", "--model-path"],
+  ] as const) {
+    const path = prefix + "/reference";
+    const record = await catalog(path);
+    assert.equal(record.source.kind, "fallback");
+    assert.equal(record.engineeringHelp?.reason, "missing");
+    assert.equal(record.engineeringHelp?.edition, null);
+    assert.ok(
+      record.options.some((o) => o.names.includes(example)),
+      prefix,
+    );
+    assert.ok(record.options.every((o) => !o.doc.exists));
+    assert.equal(
+      (await app.request(path + "?edition=" + "0".repeat(64))).status,
+      410,
+    );
+  }
+  const summaries = await (
+    await app.request("/api/engine-args/references")
+  ).json();
+  for (const entry of summaries.data) {
+    assert.equal(entry.documented, 0);
+    assert.equal(
+      entry.total,
+      (await catalog("/api/engine-args/" + entry.engineId + "/reference"))
+        .options.length,
+    );
+  }
+  const external = stage(root, "2.0", 1, "independent");
+  const base = "/api/engine-args/vllm/reference";
+  assert.equal((await catalog(base)).engineeringHelp?.edition, null);
+  assert.equal(
+    (await catalog(base + "?edition=" + external.id)).engineeringHelp?.provider,
+    "local",
+  );
+});

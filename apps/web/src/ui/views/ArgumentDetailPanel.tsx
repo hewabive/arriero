@@ -122,7 +122,7 @@ function InstanceDefaultsCard({ fm }: { fm: ArgumentsViewController }) {
         <Switch
           label="Pin to new instances"
           checked={enabled}
-          disabled={fm.defaultsMutation.isPending}
+          disabled={!fm.defaultsReady || fm.defaultsMutation.isPending}
           onChange={(event) => commit(event.currentTarget.checked, draftValue)}
         />
       </Tooltip>
@@ -133,7 +133,7 @@ function InstanceDefaultsCard({ fm }: { fm: ArgumentsViewController }) {
           ariaLabel="Default value"
           value={draftValue}
           allowEmpty
-          disabled={fm.defaultsMutation.isPending}
+          disabled={!fm.defaultsReady || fm.defaultsMutation.isPending}
           size="xs"
           w={200}
           style={{ flex: "0 0 auto" }}
@@ -285,7 +285,8 @@ export function ArgumentDetailPanel({ fm }: { fm: ArgumentsViewController }) {
                 )}
               </ScrollArea>
             ) : fm.selectedDocQuery.isError ||
-              fm.selectedDocQuery.isFetching ? null : (
+              fm.selectedDocQuery.isFetching ||
+              !fm.engineeringHelp?.edition ? null : (
               <Paper withBorder p="sm" radius="sm">
                 <Stack gap={4}>
                   <Text fw={600} size="sm">
