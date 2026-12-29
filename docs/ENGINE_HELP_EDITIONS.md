@@ -38,8 +38,8 @@ from that node's path catalog, including inaccessible paths. Register a missing 
 **Open help** in an instance form follows the selected launcher. The edition picker in
 **Arguments** browses local and bundled editions without changing an installation. Switching
 editions keeps the current argument in the link. An installation link also keeps the target for compatibility feedback. **Standalone
-reference** drops that target. The **Sources** page compares bundled authoring inputs with the
-upstream checkout independently of installed editions.
+reference** drops that target. The **Sources** page checks llama.cpp integration drift and
+[stable Python releases](SOURCE_REPOSITORIES.md#check-stable-releases) independently of installed editions.
 
 ## Matching
 
@@ -52,7 +52,7 @@ by prefix. Dirty builds and unknown identities have no automatic match.
 A compatible explicit pin takes precedence. A missing or incompatible pin stays unresolved. Otherwise
 the primary target wins over a tested entry in `compatible`, then the highest editorial revision wins.
 Conflicting identities and tied winners are rejected. This pure proposal never writes a selection.
-[Source Sync](ARGUMENT_HELP_WORKFLOW.md) separately compares the author's checkout with bundled inputs.
+[Source Sync](ARGUMENT_HELP_WORKFLOW.md) compares the llama.cpp checkout with bundled inputs.
 
 For llama.cpp builds between tags, **Components** shows the actual build commit and
 the [recorded base release](BUILD.md). If the compatible policy finds no match and

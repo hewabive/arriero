@@ -1,4 +1,5 @@
 import type {
+  SourceReleaseCheck,
   SourceRepositoryClone,
   SourceRepositoryOperationJob,
   SourceRepositoryOperationResult,
@@ -21,6 +22,15 @@ export function listSourceRepositories() {
 
 export function getSourceRepositoryStatus(id: string) {
   return request<{ data: SourceRepositoryStatus }>(sourcePath(id, "/status"));
+}
+
+export function checkSourceRelease(id: string) {
+  return request<{ data: SourceReleaseCheck }>(
+    sourcePath(id, "/check-release"),
+    {
+      method: "POST",
+    },
+  );
 }
 
 export function getSourceRepositoryOperation(id: string) {

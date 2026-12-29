@@ -1,14 +1,15 @@
 # Argument help workflow
 
-Choose the operation before changing files. Arriero can compare its frozen reference with an
-engine checkout, run a different engine build and display a third edition for standalone reading.
+Choose the operation before changing files. Arriero can compare its frozen llama.cpp reference with a
+source checkout, run a different engine build and display a third edition for standalone reading.
 These versions can legitimately differ.
 
 | Goal | Where to work |
 | --- | --- |
 | Read, install, pin or roll back published help | [Engines → Components](ENGINE_HELP_EDITIONS.md#operator-workflow) on the owning node |
 | Correct an article or prepare help for another engine release | [Set up the publisher](#developer-setup) and [select a target](#maintaining-an-edition) |
-| Inspect differences between the bundled snapshot and a local checkout | Sources or the read-only commands below |
+| Inspect differences between the bundled llama.cpp snapshot and a local checkout | Sources or the read-only commands below |
+| Check the latest vLLM or SGLang source release | [Sources → Check releases](SOURCE_REPOSITORIES.md#check-stable-releases) |
 | Change runtime controls or estimation | The Arriero registry, adapters and tests |
 
 ## Developer setup
@@ -117,30 +118,32 @@ fixes to later editions separately. Preserve both tag families when distributing
    only that version. For a new target, preview `prepare` against an explicit published base, then
    replace the clean base content with a draft using `--write`. Check older publisher clones for command
    availability. A missing tool is a reason to inspect the clone's revision.
-3. Review changed declarations against the pinned implementation, including aliases, deprecations,
+3. For vLLM and SGLang, compare the maintained range of stable tags against the edition
+   index with `inventory`. This also catches new patches on older release lines. Verify the
+   base and target commits, then inspect `git -C "$UPSTREAM" diff "$BASE_SHA" "$TARGET_SHA"`
+   alongside the `prepare` preview. Trace default resolution, feature gates, scheduler behavior
+   and related examples even for unchanged declarations. Record findings in the publisher.
+4. Review changed declarations against the pinned implementation, including aliases, deprecations,
    defaults, references from neighbouring articles and [phantom rows](CASE_PHANTOM_HELP_ARGS.md).
    Check moved declarations against their new source paths. Reused text still needs review.
-4. Validate the target against the source and run the publisher checks. Review the proposed
+5. Validate the target against the source and run the publisher checks. Review the proposed
    package before an authorized release. Keep earlier tags and editions available. Publication
    and activation on an installation are independent operations.
 
 ## Read-only diagnostics in Arriero
 
-The [Sources page](SOURCE_REPOSITORIES.md) compares the configured checkout with the bundled
+The [Sources page](SOURCE_REPOSITORIES.md) compares the llama.cpp checkout with the bundled
 snapshot. It cannot tell whether the publisher or the installed edition needs a correction.
 Use the component check to look for matching releases.
 
 ```sh
 pnpm --filter @arriero/api args:docs:source-sync
 pnpm --filter @arriero/api args:docs:source-sync -- --diff
-pnpm --filter @arriero/api args:docs:source-sync -- --engine vllm --diff
-pnpm --filter @arriero/api args:docs:source-sync -- --engine sglang --diff
 pnpm --filter @arriero/api args:docs:quality
 ```
 
 Omit `--diff` for the status report. A null `inSync` means the comparison is unavailable.
-The [Python extractors](ARGUMENT_SOURCE_EXTRACTION.md) can fall back to commit history. For llama.cpp
-the reader compares the generated block in `tools/server/README.md` with the snapshot and reports
+The llama.cpp reader compares the generated block in `tools/server/README.md` with the snapshot and reports
 names missing from `common/arg.cpp`. A literal match alone cannot prove a flag is enabled in a build.
 
 ## Transition from article-backed controls

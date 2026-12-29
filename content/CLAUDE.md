@@ -4,7 +4,7 @@ Read the [argument help workflow](../docs/ARGUMENT_HELP_WORKFLOW.md). Keep the b
 articles, names, legacy headers and extracts frozen for the
 [first self-update](../docs/SELF_UPDATE.md#first-upgrade-to-versioned-engineering-help).
 Use the selected publisher checkout for new releases and corrections. Arriero's
-`args:docs:source-sync` compares the bundled snapshot with local sources. It is read-only.
+`args:docs:source-sync` compares the bundled llama.cpp snapshot with local sources. It is read-only.
 `args:docs:quality` verifies the bundled baseline.
 
 ## Two article layouts
@@ -21,19 +21,15 @@ Use the selected publisher checkout for new releases and corrections. Arriero's
 
 ## Where the Python-engine surface comes from
 
-vLLM and SGLang publish no help block, so the sync source is a **declaration extract** read from the
-checkout by stdlib-`ast` scripts (`scripts/extract-args/vllm.py`, `scripts/extract-args/sglang.py`) —
-no venv, no engine import, no GPU. One `help-source` adapter per engine
-(`arguments/help-source-adapters.ts`, CLI `args:docs:source-sync -- --engine <id>`,
-`GET /api/engine-args/help-sources`) compares it with the snapshot under `engine-args/<engine>/source/`; the stored
-hash covers the argument surface only (`origin` excluded), and an unavailable extractor degrades to a
-git commit-range signal instead of a fake in-sync.
+Use the vLLM or SGLang publisher for versioned extraction and diff review. Arriero
+checks stable release tags in Sources. Preserve the frozen declaration snapshots under
+`engine-args/<engine>/source/`.
 
 The committed extract supplies the bundled **reference catalog**. `arguments/engine-reference.ts`
 maps declarations to options. The [edition reader](../docs/ENGINE_HELP_EDITIONS.md) attaches Russian
 help and serves `GET /api/engine-args/:engineId/reference` for `#/args/<engine>`.
 Instance defaults save into the per-engine `engines.<id>` section of `argument-defaults.json`.
-Contract and measured coverage: `docs/ARGUMENT_SOURCE_EXTRACTION.md`.
+Reader contract in `docs/ARGUMENT_SOURCE_EXTRACTION.md`.
 
 ## The one structural default channel
 

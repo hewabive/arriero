@@ -296,13 +296,22 @@ export async function getSourceRepositoryStatus(
     const branch = await tryGit(repoPath, ["branch", "--show-current"]);
     const remoteRaw = await tryGit(repoPath, ["remote", "get-url", "origin"]);
     const remoteUrl = remoteRaw ? redactGitOutput(remoteRaw) : null;
-    const latestTag = await tryGit(repoPath, [
-      "describe",
-      "--tags",
-      "--abbrev=0",
-    ]);
+    const latestTag =
+      definition.tracking === "stable-tag"
+        ? selectLatestStableTag(
+            (
+              await gitValue(repoPath, ["tag", "--points-at", currentCommit])
+            ).split("\n"),
+          )
+        : await tryGit(repoPath, ["describe", "--tags", "--abbrev=0"]);
     const dirty =
-      (await gitValue(repoPath, ["status", "--porcelain"])).length > 0;
+      (
+        await gitValue(repoPath, [
+          "--no-optional-locks",
+          "status",
+          "--porcelain",
+        ])
+      ).length > 0;
 
     return SourceRepositoryStatusSchema.parse({
       spec,

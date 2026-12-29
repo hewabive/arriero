@@ -1,5 +1,6 @@
 import {
   ArgumentDefaultsSchema,
+  LLAMA_CPP_SOURCE_ID,
   engineDescriptor,
   InstanceKindSchema,
   HelpSelectionChangeSchema,
@@ -14,13 +15,13 @@ import {
   getArgumentDefaults,
   saveArgumentDefaults,
 } from "../arguments/defaults-repository.js";
-import { generatedHelpChangedLines } from "../arguments/docs-source.js";
+import {
+  generatedHelpChangedLines,
+  generatedHelpDiff,
+  getLlamaHelpSourceReport,
+} from "../arguments/docs-source.js";
 import { getLlamaArgumentDocsSyncReport } from "../arguments/docs-sync.js";
 import { engineArgumentReferenceSummaries } from "../arguments/engine-reference.js";
-import {
-  getEngineHelpSourceAdapter,
-  listEngineHelpSourceAdapters,
-} from "../arguments/help-source-adapters.js";
 import { helpSettings } from "../components/repository.js";
 import { ConfigBusyError } from "../config-git/busy.js";
 import { HelpRepository, StaleHelpError } from "../engine-help/repository.js";
@@ -151,37 +152,37 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
     }
   });
 
-  app.get("/api/engine-args/help-sources", async (c) => {
-    try {
-      return c.json({
-        data: await Promise.all(
-          listEngineHelpSourceAdapters()
-            .filter((adapter) => !adapter.coveredByDriftReport)
-            .map((adapter) => adapter.sync()),
-        ),
-      });
-    } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
-    }
-  });
+  app.get("/api/engine-args/help-sources", (c) => c.json({ data: [] }));
 
-  app.get("/api/engine-args/help-sources/:engineId", async (c) => {
-    try {
-      const adapter = getEngineHelpSourceAdapter(c.req.param("engineId"));
-      return c.json({ data: await adapter.sync() });
-    } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
-    }
-  });
-
-  app.get("/api/engine-args/help-sources/:engineId/diff", async (c) => {
-    try {
-      const adapter = getEngineHelpSourceAdapter(c.req.param("engineId"));
-      return c.json({ data: { diff: await adapter.diff() } });
-    } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
-    }
-  });
+  app.on(
+    "GET",
+    [
+      "/api/engine-args/help-sources/:engineId",
+      "/api/engine-args/help-sources/:engineId/diff",
+    ],
+    async (c) => {
+      const id = c.req.param("engineId");
+      if (id === "vllm" || id === "sglang")
+        return c.json(
+          {
+            error:
+              "Python source comparisons moved to the help publisher. Use publisher.py inventory and prepare.",
+          },
+          410,
+        );
+      if (id !== LLAMA_CPP_SOURCE_ID)
+        return c.json({ error: "Unknown engine help source" }, 400);
+      try {
+        return c.json({
+          data: c.req.path.endsWith("/diff")
+            ? { diff: generatedHelpDiff() }
+            : await getLlamaHelpSourceReport(),
+        });
+      } catch (error) {
+        return c.json({ error: (error as Error).message }, 400);
+      }
+    },
+  );
 
   app.get("/api/engine-args/references", (c) => {
     return c.json({

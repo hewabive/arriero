@@ -67,6 +67,26 @@ export const SourceRepositoryStatusSchema = z.object({
   error: z.string().nullable(),
 });
 
+export const SourceReleaseCheckSchema = z.object({
+  sourceId: SourceRepositoryIdSchema,
+  originUrl: SourceRepositorySpecSchema.shape.originUrl,
+  localCommit: z.string().nullable(),
+  localTag: z.string().nullable(),
+  latestTag: z.string().nullable(),
+  latestCommit: z.string().nullable(),
+  status: z.enum([
+    "newer",
+    "current",
+    "local-ahead",
+    "conflict",
+    "unversioned",
+    "no-release",
+  ]),
+  checkedAt: z.string(),
+});
+
+export type SourceReleaseCheck = z.infer<typeof SourceReleaseCheckSchema>;
+
 export const SourceRepositoryOperationResultSchema = z.object({
   operation: z.string(),
   output: z.string(),

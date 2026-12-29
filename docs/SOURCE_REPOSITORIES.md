@@ -34,13 +34,11 @@ default origins, managed directory names, checkout validation, and whether a
 source has drift checks. Adding another inference source does not require
 adding another build implementation.
 
-`vllm` and `sglang` are registered alongside `llama-cpp`. arriero never builds
-them: their checkouts exist so the argument-declaration extractors can read the
-upstream sources (`docs/ARGUMENT_SOURCE_EXTRACTION.md`), so both declare
-`driftSupported: false` and validate on their argument-declaration file
-(`vllm/engine/arg_utils.py`, `python/sglang/srt/server_args.py`). KTransformers
-has no source registration: nothing reads its sources — the engine installs from
-released wheels and shares the SGLang argument surface.
+Arriero manages vLLM and SGLang source repositories for [help development](ARGUMENT_HELP_WORKFLOW.md).
+Both use stable release tags and have `driftSupported: false`. A presence check for
+`vllm/engine/arg_utils.py` or `python/sglang/srt/server_args.py` identifies the checkout.
+The help publisher owns [declaration extraction](ARGUMENT_SOURCE_EXTRACTION.md).
+KTransformers uses its own package pair and has no source registration.
 
 ## Tracking policy
 
@@ -52,18 +50,32 @@ Each source definition declares how pull chooses the commit to check out:
 - `stable-tag` (vLLM, SGLang) — pull fetches origin history and
   tags, resolves the newest stable release tag (PEP 440 ordering via
   `sources/stable-tag.ts`; pre-release and dev tags are ignored, `.postN` counts
-  as stable) and checks it out detached. These engines are installed from
-  released wheels, so the checkout — and everything derived from it, such as
-  argument-declaration extracts — stays at the latest version an operator can
-  actually install rather than an unreleased head. Clone performs the same
-  checkout when no explicit branch is requested; a repository without any stable
+  as stable) and checks it out detached. Package indexes can lag behind source tags.
+  Clone performs the same checkout when no explicit branch is requested. A repository without any stable
   tag stays on its default branch after clone, and pull fails with a clear error
   instead of guessing. The policy follows the source definition, so it applies
   to managed and external locations alike.
 
 The status payload carries `tracking`, and the Source Sync page marks
 `stable-tag` repositories with a "Stable releases" badge; a detached checkout
-shows no branch badge, and the tag badge identifies the release.
+shows no branch badge. For stable sources the tag badge requires a stable tag pointing
+directly at the checked-out commit.
+
+## Check stable releases
+
+Choose **Check releases** in the vLLM or SGLang panel to read tags from the configured
+origin, including a local mirror. This explicit operation uses `git ls-remote` without
+fetching objects, moving local tags or checking out code. It also works before cloning.
+Refreshing local status and opening the dashboard do not initiate a remote release check.
+
+The result compares the exact local stable tag with the latest stable tag on that origin.
+It includes the check time and both commits, resolving annotated tags to their targets.
+A newer release, a matching checkout, a local version ahead of the origin, conflicting
+commits, an untagged or missing checkout and an origin with no stable release are distinct
+outcomes. A failed request leaves the release status unknown. Resolve an origin mismatch
+before checking. **Pull** updates sources separately. An engine release says nothing
+about which help edition an installed engine needs. After a refresh use the publisher's
+`inventory` command to find gaps, including patches released on older lines.
 
 ## Clone and origin behavior
 
@@ -163,6 +175,7 @@ with no checks is not implicitly considered current.
 - `GET /api/source-repositories/:id/status`
 - `GET /api/source-repositories/:id/operation`
 - `GET /api/source-repositories/:id/drift`
+- `POST /api/source-repositories/:id/check-release` (stable sources only, no body)
 - `PUT /api/source-repositories/:id/settings`
 - `POST /api/source-repositories/:id/clone`
 - `POST /api/source-repositories/:id/pull`

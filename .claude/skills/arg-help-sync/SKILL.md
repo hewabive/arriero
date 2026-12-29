@@ -1,6 +1,6 @@
 ---
 name: arg-help-sync
-description: Inspect Arriero argument snapshot drift or route llama.cpp, vLLM and SGLang article updates to the selected versioned help publisher.
+description: Inspect llama.cpp argument snapshot drift or route llama.cpp, vLLM and SGLang article updates to the selected versioned help publisher.
 ---
 
 # Argument help in Arriero
@@ -17,3 +17,9 @@ instructions and skill on main before editing. For the Russian publishers, run t
 and pass the selected worktree's `content/` with `--content-dir`. Use the latest editorial
 tag of the requested version for historical corrections. Keep runtime registry changes separate.
 For installation or rollback, follow the [operator guide](../../../docs/ENGINE_HELP_EDITIONS.md).
+
+For vLLM and SGLang, **Check releases** reads the stable tags on the configured origin.
+After a source refresh, run the publisher's `inventory` over the maintained interval and
+preview `prepare` against a verified base. Compare the two upstream commits with Git.
+Trace changed behavior, defaults and related examples even when declarations match.
+Keep versioned extractors and editorial review in the publisher.

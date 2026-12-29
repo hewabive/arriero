@@ -23,7 +23,6 @@ import {
   getResources,
   getSelfVersion,
   getSourceRepositoryDrift,
-  listEngineHelpSources,
   listSourceRepositories,
 } from "../../api/client";
 import { selfQueryOptions } from "../NodeContext.js";
@@ -87,12 +86,6 @@ export function AttentionSignalsCard() {
     ),
     staleTime: 240_000,
     refetchInterval: 300_000,
-  });
-  const helpSourcesQuery = useQuery({
-    queryKey: ["engine-help-sources"],
-    queryFn: listEngineHelpSources,
-    staleTime: 600_000,
-    refetchInterval: 600_000,
   });
   const resourcesQuery = useQuery({
     queryKey: ["resources"],
@@ -224,30 +217,6 @@ export function AttentionSignalsCard() {
       detail: null,
       hash: "/source-sync",
     });
-  }
-
-  for (const sync of helpSourcesQuery.data?.data ?? []) {
-    if (sync.inSync === false) {
-      items.push({
-        key: `help-source-${sync.engineId}`,
-        severity: "warning",
-        message: `${sync.displayName} argument help snapshot is out of sync`,
-        detail: null,
-        hash: "/source-sync",
-      });
-    } else if (
-      sync.inSync === null &&
-      sync.pendingCommits &&
-      sync.pendingCommits.length > 0
-    ) {
-      items.push({
-        key: `help-source-${sync.engineId}`,
-        severity: "warning",
-        message: `${sync.displayName}: ${countLabel(sync.pendingCommits.length, "upstream commit")} touch argument sources`,
-        detail: null,
-        hash: "/source-sync",
-      });
-    }
   }
 
   const resources = resourcesQuery.data?.data;

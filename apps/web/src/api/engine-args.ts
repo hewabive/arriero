@@ -1,7 +1,6 @@
 import type {
   ArgumentCatalog,
   HelpContext,
-  EngineHelpSourceSync,
   LlamaArgumentEngineeringDoc,
 } from "@arriero/core";
 
@@ -48,17 +47,5 @@ export async function getEngineArgumentDoc(
 ) {
   return request<{ data: LlamaArgumentEngineeringDoc }>(
     helpPath(engineId, `docs/${encodeURIComponent(primaryName)}`, help),
-  );
-}
-
-export async function listEngineHelpSources() {
-  return request<{ data: EngineHelpSourceSync[] }>(
-    "/api/engine-args/help-sources",
-  );
-}
-
-export async function getEngineHelpSourceDiff(engineId: string) {
-  return request<{ data: { diff: string } }>(
-    `/api/engine-args/help-sources/${encodeURIComponent(engineId)}/diff`,
   );
 }

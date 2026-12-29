@@ -1,26 +1,10 @@
+import { LLAMA_CPP_SOURCE_ID } from "@arriero/core";
 import { flagValue, hasFlag } from "./cli-flags.js";
 import {
   generatedHelpDiff,
+  getLlamaHelpSourceReport,
   getLlamaArgumentHelpSourceSync,
 } from "./docs-source.js";
-import { getEngineHelpSourceAdapter } from "./help-source-adapters.js";
-
-async function runEngine(engineId: string) {
-  const adapter = getEngineHelpSourceAdapter(engineId);
-  if (hasFlag("--diff")) {
-    console.log(await adapter.diff());
-    return;
-  }
-  console.log(JSON.stringify(await adapter.sync(), null, 2));
-}
-
-async function runLlamaHelpBlock() {
-  if (hasFlag("--diff")) {
-    console.log(generatedHelpDiff());
-    return;
-  }
-  console.log(JSON.stringify(getLlamaArgumentHelpSourceSync(), null, 2));
-}
 
 try {
   if (hasFlag("--write")) {
@@ -29,11 +13,23 @@ try {
     );
   }
   const engineId = flagValue("--engine");
-  if (engineId) {
-    await runEngine(engineId);
-  } else {
-    await runLlamaHelpBlock();
-  }
+  if (engineId === "vllm" || engineId === "sglang")
+    throw new Error(
+      "Use publisher.py inventory and prepare in the help repository to compare Python engine releases.",
+    );
+  if (engineId && engineId !== LLAMA_CPP_SOURCE_ID)
+    throw new Error(`Unknown source repository: ${engineId}`);
+  if (hasFlag("--diff")) console.log(generatedHelpDiff());
+  else
+    console.log(
+      JSON.stringify(
+        engineId
+          ? await getLlamaHelpSourceReport()
+          : getLlamaArgumentHelpSourceSync(),
+        null,
+        2,
+      ),
+    );
 } catch (error) {
   console.error((error as Error).message);
   process.exitCode = 1;

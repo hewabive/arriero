@@ -38,17 +38,6 @@ export const EngineArgumentExtractSchema = z.object({
   options: z.array(EngineArgumentDeclarationSchema),
 });
 
-export const EngineHelpSourceKindSchema = z.enum([
-  "help-block",
-  "declaration-extract",
-]);
-
-export const EngineHelpSourceSignalSchema = z.enum([
-  "content-hash",
-  "commit-range",
-  "none",
-]);
-
 export const EngineHelpSourceSnapshotSchema = z.object({
   path: z.string(),
   exists: z.boolean(),
@@ -61,7 +50,7 @@ export const EngineHelpSourceSnapshotSchema = z.object({
 export const EngineHelpSourceSyncSchema = z.object({
   engineId: z.string(),
   displayName: z.string(),
-  kind: EngineHelpSourceKindSchema,
+  kind: z.literal("help-block"),
   sourceId: z.string(),
   sourcePaths: z.array(z.string()),
   snapshotPath: z.string(),
@@ -69,7 +58,7 @@ export const EngineHelpSourceSyncSchema = z.object({
   stored: EngineHelpSourceSnapshotSchema,
   current: EngineHelpSourceSnapshotSchema,
   inSync: z.boolean().nullable(),
-  signal: EngineHelpSourceSignalSchema,
+  signal: z.enum(["content-hash", "commit-range", "none"]),
   pendingCommits: z.array(z.string()).nullable(),
 });
 
@@ -81,10 +70,6 @@ export type EngineArgumentDeclaration = z.infer<
   typeof EngineArgumentDeclarationSchema
 >;
 export type EngineArgumentExtract = z.infer<typeof EngineArgumentExtractSchema>;
-export type EngineHelpSourceKind = z.infer<typeof EngineHelpSourceKindSchema>;
-export type EngineHelpSourceSignal = z.infer<
-  typeof EngineHelpSourceSignalSchema
->;
 export type EngineHelpSourceSnapshot = z.infer<
   typeof EngineHelpSourceSnapshotSchema
 >;

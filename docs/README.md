@@ -28,7 +28,7 @@ not before.
 | [ENGINE_ADAPTERS](ENGINE_ADAPTERS.md) | The per-kind engine descriptor contract and the new-engine checklist |
 | [ENGINE_HELP_EDITIONS](ENGINE_HELP_EDITIONS.md) | Components, version matching, Git delivery and offline rollback of engineering help |
 | [ARGUMENT_HELP_WORKFLOW](ARGUMENT_HELP_WORKFLOW.md) | [New developer machine](ARGUMENT_HELP_WORKFLOW.md#developer-setup), shared engine sources, publishing help and checking bundled snapshots |
-| [ARGUMENT_SOURCE_EXTRACTION](ARGUMENT_SOURCE_EXTRACTION.md) | Git-only declaration extraction for the Python engines; the `defaultValue` channel |
+| [ARGUMENT_SOURCE_EXTRACTION](ARGUMENT_SOURCE_EXTRACTION.md) | Python declaration snapshots, publisher checks and runtime defaults |
 | [CASE_PHANTOM_HELP_ARGS](CASE_PHANTOM_HELP_ARGS.md) | Worked example of the help-block verification step |
 | [BUILD](BUILD.md) | llama.cpp CMake builds and binary publication |
 | [ENVIRONMENTS](ENVIRONMENTS.md) | Immutable application environments (uv Python venvs, node-source builds) |

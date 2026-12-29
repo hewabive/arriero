@@ -1,5 +1,5 @@
 import type {
-  EngineHelpSourceSync,
+  SourceReleaseCheck,
   SourceRepositoryOperationJob,
   SourceRepositoryStatus,
   SourceSyncReport,
@@ -40,7 +40,7 @@ import {
   getLlamaArgumentHelpDiff,
   getLlamaArgumentDocsSyncReport,
   getSourceRepositoryDrift,
-  listEngineHelpSources,
+  checkSourceRelease,
   listSourceRepositories,
   pullSourceRepository,
   updateSourceRepositorySettings,
@@ -49,7 +49,6 @@ import { LazyDiff } from "../components/LazyDiff";
 import { formatLocalDateTime } from "../utils/time";
 import { countLabel } from "../utils/plural";
 import { SourceSyncPanel } from "./ArgumentSourceSyncPanel";
-import { EngineHelpSourcePanel } from "./EngineHelpSourcePanel";
 import { SourceOperationPanel } from "./SourceOperationPanel";
 import {
   invalidateSourceQueries,
@@ -341,12 +340,86 @@ function OriginRow({
   );
 }
 
+const releaseLabels = {
+  newer: ["blue", "New release available"],
+  current: ["teal", "Latest release checked out"],
+  "local-ahead": ["yellow", "Local version is newer"],
+  conflict: ["red", "Release tag points to a different commit"],
+  unversioned: ["gray", "No local stable tag"],
+  "no-release": ["gray", "No stable tags at origin"],
+} as const satisfies Record<
+  SourceReleaseCheck["status"],
+  readonly [string, string]
+>;
+
+function StableRelease({ repository }: { repository: SourceRepositoryStatus }) {
+  const { spec, currentCommit, latestTag } = repository;
+  const check = useQuery({
+    queryKey: [
+      "source-release",
+      spec.id,
+      spec.originUrl,
+      currentCommit,
+      latestTag,
+    ],
+    queryFn: () => checkSourceRelease(spec.id),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+  });
+  const result = check.data?.data;
+  const stale =
+    result &&
+    (result.originUrl !== spec.originUrl ||
+      result.localCommit !== currentCommit ||
+      result.localTag !== latestTag);
+
+  return (
+    <Group gap="sm">
+      <Button
+        size="xs"
+        variant="light"
+        leftSection={<RefreshCw size={14} />}
+        aria-label={`Check ${repository.displayName} releases`}
+        loading={check.isFetching}
+        onClick={() => void check.refetch()}
+      >
+        Check releases
+      </Button>
+      {check.isError ? (
+        <Text size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+          {check.error.message}
+        </Text>
+      ) : stale ? (
+        <Text size="sm" c="dimmed">
+          Source changed. Refresh to check again.
+        </Text>
+      ) : (
+        result &&
+        !check.isFetching && (
+          <>
+            {result.latestTag && (
+              <Text size="sm">
+                Latest stable release <Code>{result.latestTag}</Code>
+              </Text>
+            )}
+            <Text size="sm" fw={500} c={releaseLabels[result.status][0]}>
+              {releaseLabels[result.status][1]}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {formatLocalDateTime(result.checkedAt)}
+            </Text>
+          </>
+        )
+      )}
+    </Group>
+  );
+}
+
 function SourceRepositoryPanel({
   repository,
-  helpSources,
 }: {
   repository: SourceRepositoryStatus;
-  helpSources: EngineHelpSourceSync[];
 }) {
   const queryClient = useQueryClient();
   const sourceOperation = useSourceRepositoryOperation(repository.spec.id);
@@ -494,11 +567,19 @@ function SourceRepositoryPanel({
             )}
             {repository.latestTag && (
               <Badge color="grape" variant="light">
+                {repository.tracking === "stable-tag" && "Local "}
                 {repository.latestTag}
               </Badge>
             )}
           </Group>
         )}
+
+        {repository.tracking === "stable-tag" &&
+          !busy &&
+          repository.originMatches !== false &&
+          (repository.valid || repository.state === "missing") && (
+            <StableRelease repository={repository} />
+          )}
 
         <OriginRow
           repository={repository}
@@ -553,7 +634,9 @@ function SourceRepositoryPanel({
             {repository.spec.location.type === "managed"
               ? "the managed source directory"
               : "the configured external path"}{" "}
-            before running integration drift checks.
+            {repository.driftSupported
+              ? "before running integration drift checks."
+              : "to work with the engine sources."}
           </Alert>
         )}
 
@@ -569,12 +652,6 @@ function SourceRepositoryPanel({
             error={docsSyncQuery.error}
           />
         )}
-        {repository.valid &&
-          repository.state !== "busy" &&
-          helpSources.map((row) => (
-            <EngineHelpSourcePanel key={row.engineId} sync={row} />
-          ))}
-
         {repository.driftSupported &&
           repository.valid &&
           repository.state !== "busy" && (
@@ -608,13 +685,6 @@ export function SourceSyncView() {
     queryKey: ["source-repositories"],
     queryFn: listSourceRepositories,
     refetchInterval: 30_000,
-  });
-
-  const helpSourcesQuery = useQuery({
-    queryKey: ["engine-help-sources"],
-    queryFn: listEngineHelpSources,
-    retry: false,
-    refetchInterval: 120_000,
   });
 
   const repositories = repositoriesQuery.data?.data ?? [];
@@ -673,13 +743,10 @@ export function SourceSyncView() {
   const refresh = async () => {
     await Promise.all([
       repositoriesQuery.refetch(),
-      helpSourcesQuery.refetch(),
       queryClient.invalidateQueries({
         queryKey: ["source-repository-drift"],
       }),
-      queryClient.invalidateQueries({
-        queryKey: ["engine-help-source-diff"],
-      }),
+      queryClient.resetQueries({ queryKey: ["source-release"] }),
     ]);
   };
 
@@ -699,7 +766,7 @@ export function SourceSyncView() {
           size="xs"
           variant="light"
           leftSection={<RefreshCw size={14} />}
-          loading={repositoriesQuery.isFetching || helpSourcesQuery.isFetching}
+          loading={repositoriesQuery.isFetching}
           onClick={() => void refresh()}
         >
           Refresh
@@ -721,20 +788,10 @@ export function SourceSyncView() {
         </Alert>
       )}
 
-      {helpSourcesQuery.isError && (
-        <Alert color="red" variant="light" icon={<XCircle size={16} />}>
-          Could not read the argument help sources:{" "}
-          {(helpSourcesQuery.error as Error).message}
-        </Alert>
-      )}
-
       {repositories.map((repository) => (
         <SourceRepositoryPanel
           key={repository.spec.id}
           repository={repository}
-          helpSources={(helpSourcesQuery.data?.data ?? []).filter(
-            (row) => row.sourceId === repository.spec.id,
-          )}
         />
       ))}
     </Stack>

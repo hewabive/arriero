@@ -338,8 +338,8 @@ const navSections: NavSection[] = [
         label: "Sources",
         title: "Source sync",
         description:
-          "Clone inference sources, manage origins, and inspect integration drift",
-        keywords: ["git", "checkout", "drift", "upstream"],
+          "Manage engine sources, check releases, and inspect llama.cpp integration drift",
+        keywords: ["git", "checkout", "drift", "upstream", "release"],
       },
     ],
   },

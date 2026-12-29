@@ -2,8 +2,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import type { LlamaArgumentHelpSourceSync } from "@arriero/core";
+import {
+  LLAMA_CPP_SOURCE_ID,
+  type EngineHelpSourceSync,
+  type LlamaArgumentHelpSourceSnapshot,
+  type LlamaArgumentHelpSourceSync,
+} from "@arriero/core";
 
+import { tryGit } from "../git/process.js";
 import { config } from "../config.js";
 import {
   getLlamaSourceCurrentCommit,
@@ -272,6 +278,55 @@ export function getLlamaArgumentHelpSourceSync(): LlamaArgumentHelpSourceSync {
     current,
     inSync,
     phantomRows: read.block === null ? null : currentPhantomRows(read.block),
+  };
+}
+
+function asSnapshot({
+  llamaCppCommit,
+  ...rest
+}: LlamaArgumentHelpSourceSnapshot) {
+  return { ...rest, commit: llamaCppCommit };
+}
+
+export async function getLlamaHelpSourceReport(): Promise<EngineHelpSourceSync> {
+  const help = getLlamaArgumentHelpSourceSync();
+  const stored = asSnapshot(help.stored);
+  const current = asSnapshot(help.current);
+  let pendingCommits: string[] | null = null;
+  if (stored.commit && current.commit) {
+    if (stored.commit === current.commit) pendingCommits = [];
+    else {
+      const output = await tryGit(getLlamaSourceSettings().repoPath, [
+        "log",
+        "--oneline",
+        "--no-decorate",
+        "-n",
+        "50",
+        `${stored.commit}..${current.commit}`,
+        "--",
+        help.sourcePath,
+      ]);
+      if (output) pendingCommits = output.split("\n");
+    }
+  }
+  return {
+    engineId: LLAMA_CPP_SOURCE_ID,
+    displayName: "llama-server",
+    kind: "help-block",
+    sourceId: LLAMA_CPP_SOURCE_ID,
+    sourcePaths: [help.sourcePath],
+    snapshotPath: help.snapshotPath,
+    metadataPath: help.metadataPath,
+    stored,
+    current,
+    inSync: help.inSync,
+    signal:
+      help.inSync !== null
+        ? "content-hash"
+        : pendingCommits
+          ? "commit-range"
+          : "none",
+    pendingCommits,
   };
 }
 

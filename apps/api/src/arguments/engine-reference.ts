@@ -1,4 +1,5 @@
 import {
+  environmentDescriptor,
   type ArgumentOption,
   type ArgumentValueType,
   type EngineArgumentDeclaration,
@@ -11,17 +12,14 @@ import {
   readEngineExtractMetadata,
   readStoredEngineExtract,
 } from "./engine-content.js";
-import { listEngineHelpSourceAdapters } from "./help-source-adapters.js";
 import { defaultArgumentControl } from "./registry.js";
 import { valueTypeFromChoices } from "./value-type.js";
 
 export function listEngineArgumentReferences() {
-  return listEngineHelpSourceAdapters()
-    .filter((adapter) => adapter.kind === "declaration-extract")
-    .map((adapter) => ({
-      engineId: adapter.id,
-      displayName: adapter.displayName,
-    }));
+  return (["vllm", "sglang"] as const).map((engineId) => ({
+    engineId,
+    displayName: environmentDescriptor(engineId).displayName,
+  }));
 }
 
 function allowedValuesOf(option: EngineArgumentDeclaration) {

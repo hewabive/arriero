@@ -6,6 +6,7 @@ import {
 import type { Context, Hono } from "hono";
 
 import { getSourceRepositoryDriftReport } from "../sources/drift.js";
+import { checkSourceRelease } from "../sources/release-check.js";
 import { updateSourceRepositorySettings } from "../sources/operations.js";
 import {
   cancelSourceRepositoryOperationJob,
@@ -49,6 +50,14 @@ export function registerSourceRepositoryRoutes(app: Hono) {
   app.get("/api/source-repositories/:id/status", async (c) => {
     try {
       return c.json({ data: await getSourceRepositoryStatus(sourceId(c)) });
+    } catch (error) {
+      return sourceRepositoryFailure(c, error);
+    }
+  });
+
+  app.post("/api/source-repositories/:id/check-release", async (c) => {
+    try {
+      return c.json({ data: await checkSourceRelease(sourceId(c)) });
     } catch (error) {
       return sourceRepositoryFailure(c, error);
     }

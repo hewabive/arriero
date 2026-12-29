@@ -30,6 +30,7 @@ import {
   resetSourceRepositoryOperationJobsForTests,
   startSourceRepositoryClone,
 } from "./jobs.js";
+import { checkSourceRelease } from "./release-check.js";
 import { LLAMA_CPP_SOURCE_ID } from "./registry.js";
 import {
   getSourceRepositorySpec,
@@ -334,6 +335,56 @@ test("clone of a stable-tag source checks out the latest stable release", async 
   assert.equal(cloned.status.currentCommit, stableCommit);
   assert.ok(!cloned.status.branch);
   assert.match(cloned.output, /Checked out v0\.2\.0/);
+});
+
+test("release checks compare exact tags without fetching refs or switching the checkout", async () => {
+  const origin = createVllmOriginRepository("release-origin");
+  const cloned = await cloneSourceRepository("vllm", {
+    originUrl: pathToFileURL(origin).href,
+    branch: null,
+  });
+  const repo = cloned.status.repoPath;
+  const before = runFixtureGit(repo, ["show-ref"]);
+  const commit = commitOriginRevision(origin, "post release");
+  runFixtureGit(origin, ["tag", "-a", "v0.1.0.post1", "-m", "stable"]);
+  commitOriginRevision(origin, "preview", "v0.2.0rc1");
+  const check = await checkSourceRelease("vllm");
+  assert.equal(check.status, "newer");
+  assert.equal(check.localTag, "v0.1.0");
+  assert.equal(check.latestTag, "v0.1.0.post1");
+  assert.equal(check.latestCommit, commit);
+  assert.equal(runFixtureGit(repo, ["show-ref"]), before);
+  assert.equal(
+    runFixtureGit(repo, ["rev-parse", "HEAD"]),
+    cloned.status.currentCommit,
+  );
+  await pullSourceRepository("vllm");
+  assert.equal((await checkSourceRelease("vllm")).status, "current");
+  runFixtureGit(origin, ["tag", "-f", "v0.1.0.post1"]);
+  assert.equal((await checkSourceRelease("vllm")).status, "conflict");
+  assert.equal(runFixtureGit(repo, ["rev-parse", "HEAD"]), commit);
+});
+
+test("untagged and locally newer sources never claim to be the current release", async () => {
+  const origin = createVllmOriginRepository("untagged-origin");
+  const cloned = await cloneSourceRepository("vllm", {
+    originUrl: pathToFileURL(origin).href,
+    branch: null,
+  });
+  const path = cloned.status.repoPath;
+  commitOriginRevision(path, "local", "v0.4.0rc1");
+  const untagged = await checkSourceRelease("vllm");
+  assert.equal(untagged.localTag, null);
+  assert.equal(untagged.status, "unversioned");
+  runFixtureGit(path, ["tag", "v0.3.0"]);
+  assert.equal((await checkSourceRelease("vllm")).status, "local-ahead");
+  runFixtureGit(path, [
+    "remote",
+    "set-url",
+    "origin",
+    pathToFileURL(path).href,
+  ]);
+  await assert.rejects(checkSourceRelease("vllm"), /origin differs/);
 });
 
 test("pull moves a stable-tag source onto the newest stable release", async () => {

@@ -6,7 +6,10 @@ import { Hono } from "hono";
 
 import { config } from "../config.js";
 import { resetSettingsCache } from "../settings/store.js";
-import { createLlamaOriginRepository } from "../test/llama-origin.js";
+import {
+  createLlamaOriginRepository,
+  runFixtureGit,
+} from "../test/llama-origin.js";
 import { resetSourceRepositoryOperationJobsForTests } from "../sources/jobs.js";
 import { registerLlamaSourceRoutes } from "./llama-source.routes.js";
 import { registerSourceRepositoryRoutes } from "./source-repositories.routes.js";
@@ -169,4 +172,41 @@ test("unknown source repository ids are rejected", async () => {
   assert.equal(response.status, 400);
   const payload = (await response.json()) as { error: string };
   assert.match(payload.error, /unknown source repository/);
+});
+
+test("release check uses the configured stable source even before clone", async () => {
+  const app = appWithRoutes();
+  const origin = createLlamaOriginRepository("release-route-origin");
+  const base = "/api/source-repositories/sglang";
+  const settings = await app.request(base + "/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ originUrl: pathToFileURL(origin).href }),
+  });
+  assert.equal(settings.status, 200);
+  const check = () => app.request(base + "/check-release", { method: "POST" });
+  runFixtureGit(origin, ["tag", "v0.3.0rc1"]);
+  const empty = await check();
+  assert.equal(empty.status, 200);
+  assert.equal((await empty.json()).data.status, "no-release");
+  runFixtureGit(origin, ["tag", "v0.2.0"]);
+  const result = await check();
+  const { data } = await result.json();
+  assert.equal(data.status, "unversioned");
+  assert.equal(data.latestTag, "v0.2.0");
+  assert.equal(data.localCommit, null);
+  assert.equal(
+    (await (await app.request(base + "/status")).json()).data.state,
+    "missing",
+  );
+  rmSync(origin, { recursive: true });
+  const offline = await check();
+  assert.equal(offline.status, 400);
+  assert.ok((await offline.json()).error);
+  const branch = await app.request(
+    "/api/source-repositories/llama-cpp/check-release",
+    { method: "POST" },
+  );
+  assert.equal(branch.status, 400);
+  assert.match((await branch.json()).error, /branch/);
 });
