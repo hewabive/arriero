@@ -139,6 +139,7 @@ const PROBE_GRAMMAR_BY_LOG_PARSER: Record<
   EngineLogParserId,
   ProbeRequestLogGrammar
 > = {
+  generic: "uvicorn",
   llama: "llama",
   vllm: "uvicorn",
   sglang: "uvicorn",

@@ -21,6 +21,7 @@ export type JsonDirectoryStoreOptions<T> = {
   schema: z.ZodType<T>;
   key: (value: T) => string;
   portablePaths: boolean;
+  requireMatchingFilename?: boolean;
 };
 
 export type JsonDirectoryStore<T> = {
@@ -62,7 +63,15 @@ export function createJsonDirectoryStore<T>(
   function parseFile(path: string): T {
     const raw = parseConfigJson(path, readFileSync(path, "utf8"));
     const input = portablePaths ? fromPortableConfig(raw) : raw;
-    return parseConfigValue(path, schema, input);
+    const value = parseConfigValue(path, schema, input);
+    if (options.requireMatchingFilename && filePath(key(value)) !== path) {
+      throw new ConfigFileError(
+        path,
+        "schema",
+        "File name must match the record id",
+      );
+    }
+    return value;
   }
 
   function load(): LoadedState {

@@ -219,6 +219,7 @@ function flushVerification(
 
 function endpointProbe(run: ReplayRun) {
   return {
+    launch: run.target.launch,
     baseUrl: run.target.baseUrl,
     fetchImpl: run.context.fetchImpl,
     signal: run.context.signal,
@@ -347,6 +348,7 @@ async function restartReplayTarget(run: ReplayRun): Promise<void> {
   target.runtimeArgs = endpoint.runtimeArgs;
   target.launch = endpoint.launch;
   await waitForBenchmarkEndpointReady({
+    health: target.launch?.configured?.health,
     baseUrl: target.baseUrl,
     fetchImpl,
     signal,

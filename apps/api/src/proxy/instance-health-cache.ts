@@ -8,7 +8,17 @@ import { getInstanceHealthSummary } from "../process/health-summary.js";
 type Entry = { at: number; value: InstanceHealthSummary };
 
 const cache = new Map<string, Entry>();
-const pending = new Map<string, Promise<InstanceHealthSummary>>();
+type Pending = Pick<Instance, "pid" | "status"> & {
+  task: Promise<InstanceHealthSummary>;
+};
+const pending = new Map<string, Pending>();
+
+function sameProcess(
+  a: Pick<Instance, "pid" | "status">,
+  b: Pick<Instance, "pid" | "status">,
+) {
+  return a.pid === b.pid && a.status === b.status;
+}
 
 function computeAndStore(
   instance: Instance,
@@ -16,14 +26,18 @@ function computeAndStore(
 ): Promise<InstanceHealthSummary> {
   const key = instance.name;
   const existing = pending.get(key);
-  if (existing) {
-    return existing;
+  if (existing && sameProcess(instance, existing)) {
+    return existing.task;
   }
-  const task = getInstanceHealthSummary(instance, {
-    peers,
-    checkStartAvailability: false,
-  })
+  const task: Promise<InstanceHealthSummary> = getInstanceHealthSummary(
+    instance,
+    {
+      peers,
+      checkStartAvailability: false,
+    },
+  )
     .then((value) => {
+      if (pending.get(key)?.task !== task) return value;
       const previous = cache.get(key);
       if (previous && previous.value.status !== value.status) {
         logger.info(
@@ -40,9 +54,9 @@ function computeAndStore(
       return value;
     })
     .finally(() => {
-      pending.delete(key);
+      if (pending.get(key)?.task === task) pending.delete(key);
     });
-  pending.set(key, task);
+  pending.set(key, { task, pid: instance.pid, status: instance.status });
   return task;
 }
 
@@ -53,7 +67,7 @@ export function getResidencyHealth(
 ): Promise<InstanceHealthSummary> {
   if (!options?.fresh) {
     const cached = cache.get(instance.name);
-    if (cached) {
+    if (cached && sameProcess(instance, cached.value.runtime)) {
       return Promise.resolve(cached.value);
     }
   }

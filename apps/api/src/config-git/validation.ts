@@ -10,6 +10,8 @@ import {
   EnvironmentSpecSchema,
   FleetNodeSchema,
   InstanceConfigRecordSchema,
+  genericOpenAiEngine,
+  type EngineDefinition,
   MemoryPoolDeclarationSchema,
   ModelLibraryEntrySchema,
   WebappConfigRecordSchema,
@@ -31,6 +33,10 @@ import { z } from "zod";
 
 import { parseModelPresetIni } from "../presets/ini.js";
 import { presetFileHasErrors } from "../presets/validate.js";
+import {
+  definitionProblem,
+  StoredEngineDefinitionSchema,
+} from "../instances/engine-definitions.js";
 import { validateInstanceRpcWorkers } from "../instances/validation.js";
 import {
   StoredEndpointSchema,
@@ -175,6 +181,10 @@ export function validateConfigBlob(
     return presetContentIssues(path, content);
   }
   const issues: ConfigGitValidationIssue[] = [];
+  if (kind === "engine") {
+    parseDefinition(path, content, issues);
+    return issues;
+  }
   if (kind === "instance") {
     const record = jsonContentIssues(
       path,
@@ -226,6 +236,44 @@ function rejectSymlinks(
     }
     if (stat.isDirectory()) rejectSymlinks(root, path, issues);
   }
+}
+
+function parseDefinition(
+  path: string,
+  content: string,
+  issues: ConfigGitValidationIssue[],
+) {
+  const record = jsonContentIssues(
+    path,
+    content,
+    StoredEngineDefinitionSchema,
+    issues,
+  ) as EngineDefinition | null;
+  if (record && path !== `engines/${record.id}.json`) {
+    issues.push({
+      path,
+      message: "File name must match the engine definition id",
+    });
+    return null;
+  }
+  return record;
+}
+
+function validateDefinitions(root: string, issues: ConfigGitValidationIssue[]) {
+  const definitions = new Map([[genericOpenAiEngine.id, genericOpenAiEngine]]);
+  const directory = resolve(root, "engines");
+  if (existsSync(directory)) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const record = parseDefinition(
+        "engines/" + entry.name,
+        readFileSync(resolve(directory, entry.name), "utf8"),
+        issues,
+      );
+      if (record) definitions.set(record.id, record);
+    }
+  }
+  return definitions;
 }
 
 function validateInstances(
@@ -321,6 +369,7 @@ export function validateConfigRoot(root: string): ConfigGitValidation {
       .map(([kind]) => configGitPortableFilePath(kind))
       .filter((path) => !path.startsWith("proxy/")),
     ...Object.keys(MACHINE_STATE_FILE_SCHEMAS),
+    "engines",
     "instances",
     "presets",
     "proxy",
@@ -344,6 +393,7 @@ export function validateConfigRoot(root: string): ConfigGitValidation {
   for (const [name, schema] of Object.entries(MACHINE_STATE_FILE_SCHEMAS)) {
     readJson(root, resolve(root, name), schema, issues);
   }
+  const definitions = validateDefinitions(root, issues);
   const instances = validateInstances(root, issues);
   const webapps = validateWebapps(root, issues);
   validatePresets(root, issues);
@@ -363,6 +413,16 @@ export function validateConfigRoot(root: string): ConfigGitValidation {
 
   const resourceIds = new Set(resources.map((item) => item.id));
   for (const instance of instances) {
+    const problem = definitionProblem(instance, (engine) =>
+      engine.type === "openai-server"
+        ? (definitions.get(engine.definitionId) ?? null)
+        : null,
+    );
+    if (problem)
+      issues.push({
+        path: `instances/${instance.name}.json`,
+        message: problem,
+      });
     for (const draw of instance.memory) {
       if (!resourceIds.has(draw.poolId)) {
         issues.push({

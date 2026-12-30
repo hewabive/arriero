@@ -8,6 +8,8 @@ import {
   type MemoryEstimateArgs,
 } from "@arriero/core";
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { definitionFor } from "../instances/engine-definitions.js";
 
 import { defaultBinaryPath } from "../arguments/binary-discovery.js";
 import {
@@ -92,6 +94,12 @@ export function telemetryToleranceBytes(expectedBytes: number): number {
 function configDigestFor(context: MemoryEstimateContext): string {
   return digest({
     kind: context.kind,
+    ...(context.kind === "openai-server"
+      ? {
+          definition: definitionFor(context.engineConfig),
+          cwd: context.cwd ?? dirname(context.binaryPath),
+        }
+      : {}),
     args: context.args,
     positionalArgs: context.positionalArgs,
     env: context.env,
@@ -338,7 +346,32 @@ function pythonEnvFingerprint(
   );
 }
 
-function pythonDriftReasons(
+function configuredFingerprint(
+  context: MemoryEstimateContext,
+): MemoryAssessmentFingerprint {
+  const configDigest = configDigestFor(context);
+  const cwd = context.cwd ?? dirname(context.binaryPath);
+  const model =
+    context.engineConfig?.type === "openai-server"
+      ? context.engineConfig.model
+      : undefined;
+  const prefix = definitionFor(context.engineConfig)?.launch.prefix ?? [];
+  return cachedFingerprint(
+    `${context.kind}|${configDigest}|${context.binaryPath}`,
+    () => ({
+      configDigest,
+      hardwareDigest: hardwareDigestFor(context.args, context.env),
+      binary: fileIdentity(context.binaryPath),
+      runtimeFiles: [...prefix, ...context.positionalArgs]
+        .map((token) => fileIdentity(resolve(cwd, token)))
+        .filter((file) => file !== null),
+      artifacts: model ? artifactIdentities(resolve(cwd, model)) : [],
+      currentBinaryPath: "",
+    }),
+  );
+}
+
+function serverDriftReasons(
   stored: MemoryAssessmentFingerprint,
   current: MemoryAssessmentFingerprint,
 ): string[] {
@@ -358,7 +391,7 @@ function pythonDriftReasons(
   if (
     JSON.stringify(stored.runtimeFiles) !== JSON.stringify(current.runtimeFiles)
   ) {
-    reasons.push("The Python environment changed since the assessment.");
+    reasons.push("The engine runtime files changed since the assessment.");
   }
   if (JSON.stringify(stored.artifacts) !== JSON.stringify(current.artifacts)) {
     reasons.push("The model files changed since the assessment.");
@@ -377,9 +410,13 @@ const FINGERPRINT_ADAPTERS: Record<
     buildFingerprint: llamaFingerprint,
     driftReasons: llamaDriftReasons,
   },
+  generic: {
+    buildFingerprint: configuredFingerprint,
+    driftReasons: serverDriftReasons,
+  },
   "python-env": {
     buildFingerprint: pythonEnvFingerprint,
-    driftReasons: pythonDriftReasons,
+    driftReasons: serverDriftReasons,
   },
 };
 
@@ -433,6 +470,13 @@ const ASSESSMENT_ENGINES: Record<InstanceKind, AssessmentEngine | null> = {
     notAssessedRecommendation:
       "Run Estimate footprint with an explicit --gpu-memory-utilization and save the assessment, or capture a measured baseline while the instance is running; host RAM draws stay manual.",
     updateRecommendation: PYTHON_UPDATE_RECOMMENDATION,
+  }),
+  "openai-server": composedEngine("openai-server", {
+    analytical: null,
+    notAssessedRecommendation:
+      "Capture a measured baseline while the server is ready and apply it as declared draws.",
+    updateRecommendation:
+      "Capture a fresh measured baseline after changing the engine, model or configuration.",
   }),
   sglang: composedEngine("sglang", {
     analytical: null,

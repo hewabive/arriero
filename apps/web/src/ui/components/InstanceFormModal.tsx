@@ -6,7 +6,6 @@ import {
   Group,
   Modal,
   ScrollArea,
-  SegmentedControl,
   Stack,
   Switch,
   Text,
@@ -16,6 +15,7 @@ import { Triangle } from "lucide-react";
 
 import { InstanceFormArgumentsSection } from "./InstanceFormArgumentsSection";
 import { InstanceFormCudaSection } from "./InstanceFormCudaSection";
+import { InstanceFormDefinitionSection } from "./InstanceFormDefinitionSection";
 import { InstanceFormEnvSection } from "./InstanceFormEnvSection";
 import { InstanceFormHostPort } from "./InstanceFormHostPort";
 import { InstanceFormKTransformersSection } from "./InstanceFormKTransformersSection";
@@ -64,15 +64,19 @@ export function InstanceFormModal(props: InstanceFormModalProps) {
     >
       <form onSubmit={fm.form.onSubmit(fm.submit)}>
         <Stack gap="sm">
-          <SegmentedControl
-            fullWidth
+          <TouchSelect
+            label="Engine"
+            allowDeselect={false}
             value={fm.kind}
-            onChange={(value) => fm.applyKind(value as typeof fm.kind)}
+            onChange={(value) => value && fm.applyKind(value as typeof fm.kind)}
             disabled={fm.isEdit}
             data={INSTANCE_KINDS.filter(
               (kind) => engineDescriptor(kind).form.creatable,
             ).map((kind) => ({
-              label: kind,
+              label:
+                kind === "openai-server"
+                  ? engineDescriptor(kind).displayName
+                  : kind,
               value: kind,
             }))}
           />
@@ -116,6 +120,12 @@ export function InstanceFormModal(props: InstanceFormModalProps) {
               fm.setCwd(value);
             }}
           />
+          {fm.modelSource === "definition" && (
+            <>
+              <InstanceFormDefinitionSection fm={fm} />
+              <InstanceFormHostPort fm={fm} />
+            </>
+          )}
           {fm.modelSource === "free-text" && fm.kind !== "ktransformers" && (
             <>
               <Autocomplete
@@ -147,7 +157,9 @@ export function InstanceFormModal(props: InstanceFormModalProps) {
           {fm.modelSource === "none" && (
             <InstanceFormWorkerEndpointSection fm={fm} />
           )}
-          {!fm.isWorker && <InstanceFormArgumentsSection fm={fm} />}
+          {!fm.isWorker && fm.modelSource !== "definition" && (
+            <InstanceFormArgumentsSection fm={fm} />
+          )}
           <InstanceFormPreflightSection fm={fm} />
           <InstanceFormCudaSection fm={fm} />
           <InstanceFormNumaSection fm={fm} />

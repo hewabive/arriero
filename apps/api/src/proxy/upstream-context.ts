@@ -12,6 +12,7 @@ import {
 } from "@arriero/core";
 
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
+import { activeLaunchSnapshot } from "../process/runtime-endpoint.js";
 import { openProcessRunForInstance } from "../process/runs-repository.js";
 import { listInstances } from "../instances/repository.js";
 import { apiEndpointAuthHeaders, getApiEndpointById } from "./endpoints.js";
@@ -28,6 +29,14 @@ import {
 import { getApiProxySettings } from "./settings.js";
 import { resolveApiProxyTarget } from "./targets.js";
 import { shouldTranslateAnthropicMessages } from "./translation.js";
+
+function runtimeModelId(instance: Instance) {
+  const configured =
+    instance.kind === "openai-server"
+      ? activeLaunchSnapshot(instance.name)?.configured
+      : null;
+  return configured ? configured.model : impliedInstanceModelId(instance);
+}
 
 export type ApiProxyUpstreamContext = {
   baseUrl: string;
@@ -172,7 +181,7 @@ export function resolveApiProxyUpstreamContext(input: {
       modelOverride:
         input.target.model ??
         (targetResolution.instance
-          ? impliedInstanceModelId(targetResolution.instance)
+          ? runtimeModelId(targetResolution.instance)
           : null),
       instanceId: targetResolution.instanceId,
       endpointId: targetResolution.endpointId,

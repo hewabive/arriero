@@ -12,6 +12,11 @@ import {
 import { dirname, resolve } from "node:path";
 
 import { config } from "../config.js";
+import {
+  configuredLaunch,
+  ConfiguredRunSchema,
+  type ConfiguredRun,
+} from "./configured-launch.js";
 import { engineArgvBuilder } from "./argv.js";
 
 function argIsSet(args: InstanceArgs, key: string): boolean {
@@ -74,6 +79,7 @@ function effectiveLaunchArgs(instance: Instance): InstanceArgs {
 
 export type LaunchSnapshot = {
   installation?: EngineInstallationIdentity;
+  configured?: ConfiguredRun;
   binaryPath: string;
   cliArgs: string[];
   env: Record<string, string>;
@@ -83,6 +89,25 @@ export type LaunchSnapshot = {
 };
 
 export function buildLaunchSnapshot(instance: Instance): LaunchSnapshot {
+  const snapshot = resolveLaunchSnapshot(instance);
+  if (!snapshot)
+    throw new Error(
+      "Invalid OpenAI server configuration. Check the engine definition and arguments.",
+    );
+  return snapshot;
+}
+
+function resolveLaunchSnapshot(instance: Instance): LaunchSnapshot | null {
+  if (instance.kind === "openai-server") {
+    const launch = configuredLaunch(instance);
+    if (!launch) return null;
+    return {
+      ...launch,
+      env: { ...instance.env },
+      numa: instance.numa ?? null,
+      rpcWorkers: [],
+    };
+  }
   const launchDescriptor = engineDescriptor(instance.kind).launch;
   const buildArgv = engineArgvBuilder(launchDescriptor.argv);
   const pythonModule = launchDescriptor.pythonModule;
@@ -119,10 +144,15 @@ export function parseLaunchSnapshot(
     if (typeof value.binaryPath !== "string" || !Array.isArray(value.cliArgs)) {
       return null;
     }
+    const configured =
+      value.configured === undefined
+        ? undefined
+        : ConfiguredRunSchema.parse(value.configured);
     const installation = EngineInstallationIdentitySchema.safeParse(
       value.installation,
     );
     return {
+      ...(configured ? { configured } : {}),
       ...(installation.success ? { installation: installation.data } : {}),
       binaryPath: value.binaryPath,
       cliArgs: value.cliArgs.map(String),
@@ -176,8 +206,11 @@ export function hasLaunchSnapshotDrift(
   instance: Instance,
   snapshot: LaunchSnapshot,
 ): boolean {
-  const current = buildLaunchSnapshot(instance);
+  const current = resolveLaunchSnapshot(instance);
+  if (!current) return true;
   return (
+    current.configured?.fingerprint !== snapshot.configured?.fingerprint ||
+    current.configured?.model !== snapshot.configured?.model ||
     current.binaryPath !== snapshot.binaryPath ||
     current.cwd !== snapshot.cwd ||
     !sameNuma(current.numa, snapshot.numa) ||

@@ -11,7 +11,6 @@ import type {
 
 import { getInstance } from "../instances/repository.js";
 import { logger } from "../logger.js";
-import { runtimeInstanceBaseUrl } from "../process/runtime-endpoint.js";
 import {
   recordedRequestOperation,
   recordedRequestPreparer,
@@ -36,7 +35,7 @@ import {
   probeInstanceContextTokens,
 } from "./context-check.js";
 import { BenchmarkNotFoundError } from "./errors.js";
-import { resolveEndpointModel } from "./run-support.js";
+import { benchmarkEndpoint, resolveEndpointModel } from "./run-support.js";
 
 export type DatasetBlobs = Map<string, string>;
 
@@ -274,14 +273,19 @@ export async function checkReplayDatasetFit(input: {
       `instance ${input.instanceName} not found`,
     );
   }
-  const baseUrl = runtimeInstanceBaseUrl(instance);
+  const { baseUrl, launch } = benchmarkEndpoint(instance);
   if (!baseUrl) {
     throw new Error(`instance ${instance.name} has no HTTP endpoint`);
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const signal = input.signal ?? new AbortController().signal;
   const blobs = await loadDatasetBlobs(manifest);
-  const model = await resolveEndpointModel({ baseUrl, fetchImpl, signal });
+  const model = await resolveEndpointModel({
+    baseUrl,
+    launch,
+    fetchImpl,
+    signal,
+  });
   return datasetContextFit({
     manifest,
     blobs,

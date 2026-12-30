@@ -2,6 +2,7 @@ import {
   ArgumentDefaultsSchema,
   LLAMA_CPP_SOURCE_ID,
   engineDescriptor,
+  hasEngineeringHelp,
   InstanceKindSchema,
   HelpSelectionChangeSchema,
   HelpComponentSchema,
@@ -72,7 +73,7 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
     }
     const parserId = engineDescriptor(kindParsed.data).preflight
       .argumentCatalogParser;
-    if (parserId === "none" || kindParsed.data === "rpc-worker") {
+    if (parserId === "none") {
       return c.json(
         { error: `no argument catalog for instance kind ${kindParsed.data}` },
         400,
@@ -85,11 +86,13 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
         docs: false,
       });
       return c.json({
-        data: await help.forInstallation(
-          catalog,
-          kindParsed.data,
-          c.req.query("refId"),
-        ),
+        data: hasEngineeringHelp(kindParsed.data)
+          ? await help.forInstallation(
+              catalog,
+              kindParsed.data,
+              c.req.query("refId"),
+            )
+          : catalog,
       });
     } catch (error) {
       return helpError(c, error);

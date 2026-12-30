@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "polystrata-mock",
+  "name": "PolyStrata mock",
+  "adapter": "openai-server",
+  "launch": {
+    "prefix": ["-m", "serve.server", "--engine", "mock"]
+  },
+  "concurrencyLimit": 1,
+  "http": { "defaultPort": 8095 },
+  "health": { "path": "/health", "readyField": "loaded" },
+  "options": [
+    {
+      "type": "text",
+      "key": "--script",
+      "label": "Reply",
+      "default": "Arriero OK"
+    }
+  ]
+}

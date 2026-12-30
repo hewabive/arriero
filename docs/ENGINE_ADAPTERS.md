@@ -1,14 +1,15 @@
 # Engine adapters
 
-arriero uses a **static per-kind engine descriptor** in
-`packages/core/src/engine-descriptor.ts`. llama-server, rpc-worker, vLLM,
-SGLang, and KTransformers are creatable. KTransformers uses a narrow Linux
-x86-64/NVIDIA release profile and a mandatory real-host qualification gate;
-SGLang is the upstream engine sharing most of that runtime plumbing without the
-kt-kernel specifics.
-This document is the contract: what a descriptor declares, which api-side
-registries implement its ids, what is llama-only by design, and the checklist
-for plugging in a new engine.
+Start with a [managed server definition](OPENAI_SERVER.md) when a foreground process can
+serve the OpenAI protocol on loopback. An operator can add a new definition with a JSON file
+and a configuration reload. All such definitions share the `openai-server` descriptor.
+Instance creation, process supervision, scheduling, proxy routing and benchmarks work without
+an argument catalog or engineering help.
+
+The static descriptors in `packages/core/src/engine-descriptor.ts` cover this adapter and the
+specialized built-ins below. Extend the code when a server needs another lifecycle protocol,
+launch convention or specialized resource accounting. KTransformers has a separate Linux
+x86-64/NVIDIA qualification gate.
 
 ## Two-layer model
 
@@ -98,7 +99,23 @@ Not everything generalizes; these stay llama-specific implementations behind opt
 - `filterRoutineProbeLogChunk` (probe-noise log filtering) applies to every kind; it recognizes the llama `done request:` format and the uvicorn access-line format (`INFO:     addr:port - "GET /health HTTP/1.1" 200 OK`, optionally behind a vLLM `(APIServer pid=N)` prefix) for local GET/HEAD probes of the routine endpoints.
 - Cross-node delegation injects `return_progress` before the sending node knows the remote engine (harmless today).
 
-## New-engine checklist
+## Configured servers
+
+The definition store and reference checks live in `instances/engine-definitions.ts`.
+`process/configured-launch.ts` builds the argument vector, resolved endpoint, health policy,
+served model and fingerprint together. Probes, routing and benchmarks use the active snapshot.
+`proxy/engine-lifecycle.ts` implements the optional native model and slot actions shared by
+request scheduling and idle maintenance. The configured server supports process start and stop.
+The generic parser leaves log readiness unknown and the configured HTTP probe decides readiness.
+The declared resource profile accepts explicit draws and the generic assessment adapter
+tracks measured baselines. Contract coverage lives in `process/configured-launch.test.ts`.
+
+Argument defaults are selected independently of catalog parsers in `core/src/arguments.ts`.
+`hasEngineeringHelp` gates edition lookup. A definition supplies typed options and defaults
+directly to the launch builder and the form. The form keeps overrides separate so later
+edits to a definition's defaults reach existing instances.
+
+## New built-in engine checklist
 
 1. Add the kind to `INSTANCE_KINDS` and write its `EngineDescriptor`; the `Record` exhaustiveness and this doc's registries are the to-do list.
 2. Implement and register: a probe (`engine-probe.ts`), a log parser (`log-parsers/`), a preflight module (or `none`), a `--help` parser (or `none` — the instance form then has no catalog; catalog resolution is kind-threaded end to end: `GET /api/llama-args?kind=` picks the parser and the web form sends its selected kind), an argv builder (or reuse `flag-map`; `instance.positionalArgs` covers `serve <model>`-style subcommand launches), a resource-profile strategy, an estimator (or `none` — draws are then declared manually, which the ledger already supports), a benchmark server-metrics source (or `none` — benchmark prefill/queue attribution then needs stream timings), a benchmark cache-flush method (or `restart` — correct for any engine, only slower), and an assessment fingerprint (or `none` — the instance then has no `memoryAssessment` surface; `python-env` is reusable for venv-launched engines, and `measuredBaseline: true` enables runtime baseline capture with no engine-specific code).

@@ -25,6 +25,7 @@ not before.
 | Document | Subject |
 | --- | --- |
 | [INSTANCES](INSTANCES.md) | The instance definition domain: runtime projection, write semantics, endpoint derivation, cross-ref validation |
+| [OPENAI_SERVER](OPENAI_SERVER.md) | Add a managed OpenAI-compatible server using a JSON definition, with PolyStrata examples |
 | [ENGINE_ADAPTERS](ENGINE_ADAPTERS.md) | The per-kind engine descriptor contract and the new-engine checklist |
 | [ENGINE_HELP_EDITIONS](ENGINE_HELP_EDITIONS.md) | Components, version matching, Git delivery and offline rollback of engineering help |
 | [ARGUMENT_HELP_WORKFLOW](ARGUMENT_HELP_WORKFLOW.md) | [New developer machine](ARGUMENT_HELP_WORKFLOW.md#developer-setup), shared engine sources, publishing help and checking bundled snapshots |

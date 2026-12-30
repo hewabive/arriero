@@ -2,11 +2,7 @@ import { z } from "zod";
 
 import { HelpContextSchema } from "./engine-help.js";
 import { EngineHelpSourceSnapshotSchema } from "./engine-args.js";
-import {
-  engineDescriptor,
-  type EngineArgumentCatalogParserId,
-  type InstanceKind,
-} from "./engine-descriptor.js";
+import type { InstanceKind } from "./engine-descriptor.js";
 import { LlamaSourceStatusSchema } from "./llama.js";
 
 export const ArgumentValueTypeSchema = z.enum([
@@ -148,14 +144,16 @@ export const ArgumentDefaultsSchema = z.object({
   updatedAt: z.string().nullable().default(null),
 });
 
-const DEFAULTS_SECTION_BY_CATALOG_PARSER: Record<
-  EngineArgumentCatalogParserId,
+const DEFAULTS_SECTION_BY_KIND: Record<
+  InstanceKind,
   "instance" | { engine: string } | null
 > = {
-  "llama-help": "instance",
-  "vllm-help": { engine: "vllm" },
-  "sglang-help": { engine: "sglang" },
-  none: null,
+  "llama-server": "instance",
+  "rpc-worker": null,
+  "openai-server": null,
+  vllm: { engine: "vllm" },
+  sglang: { engine: "sglang" },
+  ktransformers: { engine: "sglang" },
 };
 
 export function argumentDefaultsSection(
@@ -193,10 +191,7 @@ export function argumentDefaultsForKind(
   defaults: Pick<ArgumentDefaults, "instance" | "engines">,
   kind: InstanceKind,
 ): ArgumentDefault[] {
-  const section =
-    DEFAULTS_SECTION_BY_CATALOG_PARSER[
-      engineDescriptor(kind).preflight.argumentCatalogParser
-    ];
+  const section = DEFAULTS_SECTION_BY_KIND[kind];
   if (section === null) {
     return [];
   }

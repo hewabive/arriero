@@ -12,6 +12,11 @@ import {
 } from "@arriero/core";
 import type { Hono } from "hono";
 
+import {
+  definitionProblem,
+  listEngineDefinitions,
+  withEnginePort,
+} from "../instances/engine-definitions.js";
 import { admitInstanceDraw } from "../resources/ledger.js";
 import { getMemoryPool } from "../resources/repository.js";
 import { captureMeasuredBaseline } from "../memory-assessment/measured.js";
@@ -100,6 +105,9 @@ function validateInstanceRefs(input: {
 }
 
 export function registerInstanceRoutes(app: Hono) {
+  app.get("/api/engine-definitions", (c) =>
+    c.json({ data: listEngineDefinitions() }),
+  );
   app.get("/api/instances", (c) => {
     return c.json({ data: listInstances() });
   });
@@ -121,7 +129,7 @@ export function registerInstanceRoutes(app: Hono) {
 
   app.post("/api/instances", async (c) => {
     const body = await parseJsonBody(c, InstanceCreateSchema);
-    const refError = validateInstanceRefs(body);
+    const refError = validateInstanceRefs(body) ?? definitionProblem(body);
     if (refError) {
       return c.json({ error: refError }, 400);
     }
@@ -145,7 +153,7 @@ export function registerInstanceRoutes(app: Hono) {
       return c.json({ error: refError }, 400);
     }
 
-    const preview = body;
+    const preview = withEnginePort(body);
     const instance = resolveInstancePathRefs({
       ...preview,
       name: preview.name ?? "preview",
@@ -343,10 +351,11 @@ export function registerInstanceRoutes(app: Hono) {
   app.patch("/api/instances/:id", async (c) => {
     const body = await parseJsonBody(c, InstanceUpdateSchema);
     const current = getInstance(c.req.param("id"));
-    const refError = validateInstanceRefs({
-      ...body,
-      kind: current?.kind,
-    });
+    const refError =
+      validateInstanceRefs({
+        ...body,
+        kind: current?.kind,
+      }) ?? (current ? definitionProblem({ ...current, ...body }) : null);
     if (refError) {
       return c.json({ error: refError }, 400);
     }

@@ -58,6 +58,13 @@ function instanceWithLaunchEndpoint<T extends RuntimeEndpointInstance>(
   instance: T,
   snapshot: LaunchSnapshot,
 ): T {
+  if (snapshot.configured) {
+    const { host, port } = snapshot.configured;
+    return {
+      ...instance,
+      args: { ...instance.args, "--host": host, "--port": port },
+    };
+  }
   const http = engineDescriptor(instance.kind).http;
   const args = { ...instance.args };
   replaceArgGroup(args, snapshot.cliArgs, http.hostArgKeys);

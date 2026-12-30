@@ -5,6 +5,7 @@ import type {
   InstanceUpdate,
 } from "@arriero/core";
 import { engineDescriptor, InstanceConfigRecordSchema } from "@arriero/core";
+import { withEnginePort } from "./engine-definitions.js";
 import { getPathCatalogEntry } from "../path-catalog/repository.js";
 import { deleteMemoryAssessmentState } from "../memory-assessment/instance-cascade.js";
 import {
@@ -95,7 +96,7 @@ function toInstance(
         : latestProcessRun(record.name),
     ));
 
-  return {
+  return withEnginePort({
     name: record.name,
     kind: record.kind,
     binaryPath: resolveBinaryPath(record),
@@ -118,7 +119,7 @@ function toInstance(
     },
     status: processState?.status ?? durableState().status,
     pid: processState?.pid ?? durableState().pid,
-  };
+  });
 }
 
 export function listInstances(): Instance[] {

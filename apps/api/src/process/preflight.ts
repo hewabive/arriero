@@ -11,9 +11,13 @@ import {
 } from "@arriero/core";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { formatGib } from "../utils/format.js";
+import {
+  definitionFor,
+  definitionProblem,
+} from "../instances/engine-definitions.js";
 import { validateLlamaServerPreflight } from "./preflight-llama.js";
 import { validateKTransformersPreflight } from "./preflight-ktransformers.js";
 import { validateSglangPreflight } from "./preflight-sglang.js";
@@ -43,6 +47,38 @@ const ENGINE_PREFLIGHT_CHECKS: Record<
   EnginePreflightId,
   EnginePreflightCheck | null
 > = {
+  "openai-server": (instance, issues) => {
+    const problem = definitionProblem(instance);
+    if (problem) {
+      issues.push({ level: "error", field: "engineConfig", message: problem });
+      return;
+    }
+    const engine = instance.engineConfig;
+    if (
+      engine?.type === "openai-server" &&
+      engine.model &&
+      definitionFor(engine)?.model.source === "config-file"
+    ) {
+      const path = resolve(
+        instance.cwd ?? dirname(instance.binaryPath),
+        engine.model,
+      );
+      try {
+        if (!statSync(path).isFile()) throw new Error("Not a regular file");
+        accessSync(path, constants.R_OK);
+      } catch (error) {
+        issues.push({
+          level: "error",
+          field: "engineConfig.model",
+          message:
+            "Cannot read engine configuration " +
+            path +
+            ": " +
+            (error as Error).message,
+        });
+      }
+    }
+  },
   "llama-server": validateLlamaServerPreflight,
   vllm: validateVllmPreflight,
   sglang: validateSglangPreflight,

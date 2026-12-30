@@ -13,6 +13,16 @@ function instanceRole(instance: Instance): RoleBadge {
       tooltip: "RPC backend worker",
     };
   }
+  if (instance.engineConfig?.type === "openai-server") {
+    const { definitionId, servedModelName } = instance.engineConfig;
+    return {
+      label: definitionId,
+      color: "cyan",
+      tooltip: ["OpenAI-compatible server", definitionId, servedModelName]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  }
   const mode = launchModeFromArgs(instance.args);
   if (mode === "router") {
     return {

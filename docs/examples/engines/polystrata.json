@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "polystrata",
+  "name": "PolyStrata",
+  "adapter": "openai-server",
+  "launch": {
+    "prefix": ["-m", "serve.server", "--engine", "strata"]
+  },
+  "model": { "source": "config-file", "argument": "--config" },
+  "concurrencyLimit": 1,
+  "http": { "defaultPort": 8095 },
+  "health": {
+    "path": "/health",
+    "readyField": "loaded",
+    "startupTimeoutSeconds": 900
+  }
+}

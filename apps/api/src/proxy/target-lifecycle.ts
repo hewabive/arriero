@@ -1,12 +1,9 @@
 import type { ApiProxyTargetRecord } from "@arriero/core";
 
 import { getInstance } from "../instances/repository.js";
+import { configuredHealth } from "../process/engine-probe.js";
 import { getInstanceHealthSummary } from "../process/health-summary.js";
-import {
-  llamaEndpointErrorMessage,
-  requestLlamaModelAction,
-  requestLlamaSlotAction,
-} from "../llama/probe.js";
+import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import {
   ProcessActionHttpError,
   actionErrorProxyMessage,
@@ -19,11 +16,7 @@ import {
   executeApiProxyPublicMvpPlan,
   type ApiProxyPublicExecutorResult,
 } from "./public-executor.js";
-import {
-  addApiProxySavedSlotId,
-  apiProxySlotFilename,
-  removeApiProxySavedSlotId,
-} from "./repository.js";
+import { removeApiProxySavedSlotId } from "./repository.js";
 
 function requiresSwap(
   preview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
@@ -69,6 +62,11 @@ function runReadinessExecutor(
     initialPreview,
     ...(signal !== undefined ? { signal } : {}),
     getInstance,
+    startupTimeoutMs: (instance) => {
+      if (instance.kind !== "openai-server") return undefined;
+      const health = configuredHealth(instance);
+      return health && health.startupTimeoutSeconds * 1000;
+    },
     startInstance: async (instance) => {
       try {
         return await startOrRecoverManagedInstance(instance);
@@ -78,18 +76,8 @@ function runReadinessExecutor(
     },
     describeStartFailure: async (instance) =>
       (await getInstanceHealthSummary(instance)).reason,
-    loadModel: async (instance, model) => {
-      const result = await requestLlamaModelAction(instance, "load", model);
-      if (!result.response.ok) {
-        throw new Error(llamaEndpointErrorMessage(result.response));
-      }
-    },
-    unloadModel: async (instance, model) => {
-      const result = await requestLlamaModelAction(instance, "unload", model);
-      if (!result.response.ok) {
-        throw new Error(llamaEndpointErrorMessage(result.response));
-      }
-    },
+    loadModel: (instance, model) => changeModel(instance, "load", model),
+    unloadModel: (instance, model) => changeModel(instance, "unload", model),
     stopInstance: async (instance) => {
       try {
         await stopManagedInstance(instance.name, { reason: "eviction" });
@@ -100,24 +88,10 @@ function runReadinessExecutor(
         throw new Error(actionErrorProxyMessage(error));
       }
     },
-    saveSlot: async (instance, slotId, targetId) => {
-      const result = await requestLlamaSlotAction(instance, "save", slotId, {
-        filename: apiProxySlotFilename(targetId, slotId),
-      });
-      if (!result.response.ok) {
-        throw new Error(llamaEndpointErrorMessage(result.response));
-      }
-      addApiProxySavedSlotId(targetId, slotId);
-    },
-    restoreSlot: async (instance, slotId, targetId) => {
-      const result = await requestLlamaSlotAction(instance, "restore", slotId, {
-        filename: apiProxySlotFilename(targetId, slotId),
-      });
-      if (!result.response.ok) {
-        throw new Error(llamaEndpointErrorMessage(result.response));
-      }
-      removeApiProxySavedSlotId(targetId, slotId);
-    },
+    saveSlot: (instance, slotId, targetId) =>
+      changeSlot(instance, "save", slotId, targetId),
+    restoreSlot: (instance, slotId, targetId) =>
+      changeSlot(instance, "restore", slotId, targetId),
     onRestoreSlotFailed: (targetId, slotId) => {
       removeApiProxySavedSlotId(targetId, slotId);
     },

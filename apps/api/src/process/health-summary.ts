@@ -97,21 +97,6 @@ const driftCheckStatuses = new Set<Instance["status"]>([
   "stale",
 ]);
 
-function detectConfigDrift(
-  instance: Instance,
-  runtime: RuntimeState,
-  latestRun: ProcessRun | null,
-): boolean {
-  if (!driftCheckStatuses.has(runtime.status)) {
-    return false;
-  }
-  const snapshot = parseLaunchSnapshot(latestRun?.launchSnapshot);
-  if (!snapshot) {
-    return false;
-  }
-  return hasLaunchSnapshotDrift(instance, snapshot);
-}
-
 function actionsFor(
   runtime: RuntimeState,
   preflightOk: boolean,
@@ -382,9 +367,15 @@ export async function getInstanceHealthSummary(
     swapBytes,
     numaPlacement,
   });
-  const configDrift = detectConfigDrift(instance, runtime, latestRun);
+  const launch = driftCheckStatuses.has(runtime.status)
+    ? parseLaunchSnapshot(latestRun?.launchSnapshot)
+    : null;
+  const configDrift =
+    launch !== null && hasLaunchSnapshotDrift(instance, launch);
   const memoryAssessment = evaluateInstanceMemoryAssessment(instance, {
-    ...(runtime.status === "running" && logSummary.ready && !configDrift
+    ...(runtime.status === "running" &&
+    (instance.kind === "openai-server" ? probe.health.ok : logSummary.ready) &&
+    !configDrift
       ? { layout: logSummary.memoryLayout }
       : {}),
     runId: latestRun?.id ?? null,
@@ -402,7 +393,9 @@ export async function getInstanceHealthSummary(
     configuredLimit:
       configDrift || isRouterInstance(instance)
         ? null
-        : (parseInstanceConcurrencyLimit(instance) ?? null),
+        : (launch?.configured?.concurrencyLimit ??
+          parseInstanceConcurrencyLimit(instance) ??
+          null),
     promptCache: promptCacheTracker.get(instance.name),
     configDrift,
     reasoningTemplateIssue: instanceReasoningTemplateIssue(instance.name),

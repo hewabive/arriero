@@ -1,6 +1,7 @@
 import {
   HelpEditionIdSchema,
   helpComponent,
+  hasEngineeringHelp,
   helpRepositoryKey,
   pathCatalogBinaryEngineKind,
   proposeHelpEdition,
@@ -172,7 +173,7 @@ export class HelpRepository {
     return listPathCatalogEntries("binary").flatMap(
       ({ id: refId, name, path, engineKind }) => {
         const kind = pathCatalogBinaryEngineKind({ path, engineKind });
-        if (kind === "rpc-worker" || helpComponent(kind) !== component)
+        if (!hasEngineeringHelp(kind) || helpComponent(kind) !== component)
           return [];
         return [{ refId, name, path, kind }];
       },

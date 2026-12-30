@@ -148,6 +148,7 @@ export const config = {
   settingsSeedFile: resolve(releaseRoot, "config/settings.json"),
   presetsDir,
   instancesDir,
+  enginesDir: resolve(configDir, "engines"),
   proxyConfigDir,
   secretsFile: resolve(configDir, ".secrets.json"),
   configGitignoreFile: resolve(configDir, ".gitignore"),
@@ -208,6 +209,7 @@ guardDataDirectory(config.dataDir);
 mkdirSync(config.configDir, { recursive: true });
 mkdirSync(config.presetsDir, { recursive: true });
 mkdirSync(config.instancesDir, { recursive: true });
+mkdirSync(config.enginesDir, { recursive: true });
 mkdirSync(config.proxyConfigDir, { recursive: true });
 mkdirSync(config.webappsConfigDir, { recursive: true });
 if (!maintenanceLaunch) {

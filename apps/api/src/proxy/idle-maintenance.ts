@@ -10,10 +10,7 @@ import { getInstance } from "../instances/repository.js";
 import { logger } from "../logger.js";
 import { listMemoryPools } from "../resources/repository.js";
 import { schedulerPoolInputs } from "../resources/ledger.js";
-import {
-  requestLlamaModelAction,
-  requestLlamaSlotAction,
-} from "../llama/probe.js";
+import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
@@ -24,7 +21,6 @@ import {
 import { apiProxyPendingResume } from "./pending-resume.js";
 import { reservedApiProxyInstanceNames } from "./run-reservation.js";
 import { computeDomains } from "./resource-domains.js";
-import { addApiProxySavedSlotId, apiProxySlotFilename } from "./repository.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
 import {
   planApiProxyIdleMaintenance,
@@ -209,13 +205,10 @@ async function runApiProxyIdleMaintenancePass() {
     try {
       for (const action of actions) {
         if (action.type === "save-slot" && action.slotId !== null) {
-          await requestLlamaSlotAction(instance, "save", action.slotId, {
-            filename: apiProxySlotFilename(action.targetId, action.slotId),
-          });
-          addApiProxySavedSlotId(action.targetId, action.slotId);
+          await changeSlot(instance, "save", action.slotId, action.targetId);
           logExecutedIdleAction(action);
         } else if (action.type === "unload-model" && action.model) {
-          await requestLlamaModelAction(instance, "unload", action.model);
+          await changeModel(instance, "unload", action.model);
           logExecutedIdleAction(action);
         } else if (action.type === "stop-instance") {
           supervisor.stop(instance.name, "idle");

@@ -185,7 +185,7 @@ schema via `validateConfigBlob` (a pre-migration blob shape is rejected, e.g.
 `numaNode` from before migration 0008), and only then written atomically. The
 allowlist is `classifyConfigGitPath` in `@arriero/core`: `settings.json`,
 `argument-defaults.json`, `engine-help.json`, `resources.json`, `nodes.json`, `envs.json`,
-`benchmark/prompts.json`, `instances/*.json`, `presets/*.ini`,
+`benchmark/prompts.json`, `engines/*.json`, `instances/*.json`, `presets/*.ini`,
 `webapps/*.json` and `proxy/*.json`; machine-local files, `.gitignore` and
 sensitive paths are not restorable. After all files are written the whole root
 is re-validated (`validateConfigRoot`: pool references, pipeline graph, webapp

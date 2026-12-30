@@ -13,6 +13,13 @@ defaults fill absent sections. Tracked config files carry **no timestamps** — 
 config-git commit history; `path-catalog.json` and `envs-state.json` are gitignored machine state and the
 only files that keep `createdAt`/`updatedAt`.
 
+## `engines/<id>.json` — managed server definitions
+
+Each file describes one [OpenAI-compatible server](OPENAI_SERVER.md). The filename stem must
+equal the definition id. The built-in `generic` id is reserved. Instances reference a definition via
+`engineConfig.definitionId`. The executable stays in the node's path catalog. Reload validates
+definitions and instance references together before replacing the applied configuration.
+
 ## `instances/<name>.json` — instance definitions
 
 Store: `instances/config-files.ts` (file-per-instance + in-memory cache), CRUD in

@@ -65,6 +65,8 @@ export function instanceModelPaths(source: InstanceModelSource): string[] {
   } else if (source.kind === "sglang") {
     values.push(sglangModelArg(source));
   }
+  if (source.engineConfig?.type === "openai-server")
+    values.push(source.engineConfig.model);
   if (source.engineConfig?.type === "ktransformers") {
     values.push(source.engineConfig.model, source.engineConfig.cpuWeights);
   }
@@ -86,6 +88,7 @@ export function sglangModelArg(source: InstanceModelSource): string | null {
 
 export function isRouterInstance(source: InstanceModelSource): boolean {
   return (
+    source.kind === "llama-server" &&
     Boolean(stringArg(source, "--models-preset")) &&
     !stringArg(source, "--model")
   );
@@ -94,6 +97,8 @@ export function isRouterInstance(source: InstanceModelSource): boolean {
 export function impliedInstanceModelId(
   source: InstanceModelSource,
 ): string | null {
+  if (source.engineConfig?.type === "openai-server")
+    return source.engineConfig.servedModelName ?? null;
   if (source.engineConfig?.type === "ktransformers") {
     const model = source.engineConfig.model;
     const localPath =

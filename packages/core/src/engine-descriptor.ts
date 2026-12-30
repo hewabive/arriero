@@ -3,6 +3,7 @@ import type { Instance } from "./instance.js";
 export const INSTANCE_KINDS = [
   "llama-server",
   "rpc-worker",
+  "openai-server",
   "vllm",
   "sglang",
   "ktransformers",
@@ -10,10 +11,14 @@ export const INSTANCE_KINDS = [
 
 export type InstanceKind = (typeof INSTANCE_KINDS)[number];
 
-export type EngineProbeId = "llama-http" | "tcp-accept" | "openai-http";
+export type EngineProbeId =
+  | "llama-http"
+  | "tcp-accept"
+  | "openai-http"
+  | "configured-http";
 export type EngineNativeApiId = "llama" | "none";
 export type EngineArgvBuilderId = "flag-map" | "argparse-flags";
-export type EngineLogParserId = "llama" | "vllm" | "sglang";
+export type EngineLogParserId = "generic" | "llama" | "vllm" | "sglang";
 export type EngineArgumentCatalogParserId =
   | "llama-help"
   | "vllm-help"
@@ -27,12 +32,14 @@ export type EngineBenchmarkCacheFlushId =
   | "sglang-flush-cache"
   | "restart";
 export type EngineResourceProfileId =
+  | "declared"
   | "llama-args"
   | "rpc-device-args"
   | "vllm-args"
   | "sglang-args"
   | "ktransformers-hybrid";
 export type EnginePreflightId =
+  | "openai-server"
   | "llama-server"
   | "vllm"
   | "sglang"
@@ -40,6 +47,7 @@ export type EnginePreflightId =
   | "none";
 export type EngineAssessmentFingerprintId =
   | "llama-binary-gguf"
+  | "generic"
   | "python-env"
   | "none";
 export type EngineProcessTree =
@@ -115,7 +123,7 @@ export type EngineDescriptor = {
   defaultEvictionPolicy: EngineEvictionPolicy;
   form: {
     creatable: boolean;
-    modelSource: "gguf" | "none" | "free-text";
+    modelSource: "gguf" | "none" | "free-text" | "definition";
   };
 };
 
@@ -209,6 +217,50 @@ const ENGINE_DESCRIPTORS: Record<InstanceKind, EngineDescriptor> = {
     admission: "confirmable",
     defaultEvictionPolicy: "never",
     form: { creatable: true, modelSource: "none" },
+  },
+  "openai-server": {
+    id: "openai-server",
+    displayName: "OpenAI-compatible server",
+    http: {
+      defaultHost: "127.0.0.1",
+      defaultPort: 8000,
+      loopbackOnly: true,
+      hostArgKeys: ["--host"],
+      portArgKeys: ["--port"],
+      apiPrefixArgKeys: [],
+    },
+    proxy: {
+      serveEndpoint: true,
+      requestLease: true,
+      modelLoadUnload: false,
+      slotSave: false,
+      streamResume: false,
+      sseTimings: false,
+      estimateStreamRate: true,
+      reasoningControl: false,
+      translationDialect: "openai-compatible",
+      tokenCount: "none",
+      cacheReportArg: null,
+    },
+    probe: { id: "configured-http", httpHealth: true },
+    nativeApi: "none",
+    launch: {
+      injectSlotSavePath: false,
+      argv: "argparse-flags",
+      argvPrefix: [],
+    },
+    preflight: { engineChecks: "openai-server", argumentCatalogParser: "none" },
+    logs: { parser: "generic" },
+    estimator: "none",
+    benchmarkServerMetrics: "none",
+    benchmarkCacheFlush: "restart",
+    assessment: { fingerprint: "generic", measuredBaseline: true },
+    resourceProfile: "declared",
+    processTree: { policy: "all-descendants" },
+    concurrency: "none",
+    admission: "confirmable",
+    defaultEvictionPolicy: "idle-only",
+    form: { creatable: true, modelSource: "definition" },
   },
   vllm: {
     id: "vllm",

@@ -8,6 +8,7 @@ import type {
   Instance,
 } from "@arriero/core";
 
+import { probeConfiguredHealth } from "../process/engine-probe.js";
 import { instanceBaseUrl } from "../instances/endpoint.js";
 import { logger } from "../logger.js";
 import type { LaunchSnapshot } from "../process/launch-snapshot.js";
@@ -55,6 +56,7 @@ export function nowIso(): string {
 }
 
 export type BenchmarkEndpointProbe = {
+  launch?: LaunchSnapshot | null;
   baseUrl: string;
   fetchImpl: typeof fetch;
   signal: AbortSignal;
@@ -63,6 +65,24 @@ export type BenchmarkEndpointProbe = {
 export async function resolveEndpointModel(
   probe: BenchmarkEndpointProbe,
 ): Promise<string | null> {
+  const configured = probe.launch?.configured;
+  if (configured) {
+    const health = await probeConfiguredHealth(
+      probe.baseUrl,
+      configured.health,
+      probe.fetchImpl,
+      probe.signal,
+    );
+    if (!health.ok)
+      throw new Error(
+        "Engine is not ready at " +
+          health.url +
+          " (" +
+          (health.error ?? health.status) +
+          ")",
+      );
+    if (configured.model) return configured.model;
+  }
   let response: Response;
   try {
     response = await probe.fetchImpl(`${probe.baseUrl}/v1/models`, {

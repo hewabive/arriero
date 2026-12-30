@@ -671,6 +671,15 @@ const RESOURCE_PROFILE_DERIVERS: Record<
   EngineResourceProfileId,
   (context: ResourceProfileContext) => InstanceResourceProfile
 > = {
+  declared: withDeclaredDraws(({ baseSignals }) =>
+    resourceProfile({
+      placement: "unknown",
+      gpuPools: [],
+      cpuReason: null,
+      confidence: "none",
+      signals: { ...baseSignals, source: "none" },
+    }),
+  ),
   "llama-args": withDeclaredDraws(deriveLlamaArgsProfile),
   "rpc-device-args": withDeclaredDraws(deriveRpcDeviceArgsProfile),
   "vllm-args": withDeclaredDraws(deriveVllmArgsProfile),

@@ -108,6 +108,7 @@ export function poolsForEstimate(
 }
 
 export type MemoryEstimateContext = {
+  cwd?: string;
   kind: InstanceKind;
   binaryPath: string;
   binaryPathRefId: string;
@@ -159,6 +160,7 @@ export function contextFromInstance(instance: Instance): MemoryEstimateContext {
   return {
     kind: instance.kind,
     binaryPath: instance.binaryPath,
+    ...(instance.cwd ? { cwd: instance.cwd } : {}),
     binaryPathRefId: instance.binaryPathRefId,
     args: { ...(instance.args as InstanceArgs) },
     env: instance.env,

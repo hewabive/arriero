@@ -1,4 +1,5 @@
 export * from "./engine-descriptor.js";
+export * from "./engine-definition.js";
 export * from "./engine-installation.js";
 export * from "./engine-help.js";
 export * from "./file-verification.js";

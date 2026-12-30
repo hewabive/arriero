@@ -195,6 +195,23 @@ function baseState(input: {
   if (!input.health) {
     return { state: "unknown", activeRequests: 0, detail: null };
   }
+  if (input.instance.kind === "openai-server") {
+    const state = processRuntimeState(input.health);
+    if (
+      input.health.status === "stopping" ||
+      (state === "ready" && !input.health.probe.health.ok)
+    )
+      return {
+        state: "loading",
+        activeRequests: 0,
+        detail: input.health.probe.health.error ?? input.health.reason,
+      };
+    return {
+      state,
+      activeRequests: 0,
+      detail: state === "error" ? processErrorDetail(input.health) : null,
+    };
+  }
   return stateFromHealth(input.target, input.health);
 }
 

@@ -32,13 +32,17 @@ export function rpcWorkerEndpoint(
 export async function requestJsonProbe(
   url: string,
   init: RequestInit & { timeoutMs?: number } = {},
+  fetchImpl: typeof fetch = fetch,
 ): Promise<EndpointProbe> {
   const { timeoutMs = PROBE_TIMEOUT_MS, ...requestInit } = init;
   const started = performance.now();
   try {
-    const response = await fetch(url, {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const response = await fetchImpl(url, {
       ...requestInit,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: requestInit.signal
+        ? AbortSignal.any([requestInit.signal, timeout])
+        : timeout,
     });
     const text = await response.text();
     let body: unknown = text;

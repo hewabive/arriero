@@ -73,8 +73,15 @@ export const HelpReleaseIndexSchema = z.strictObject({
 });
 export type HelpReleaseIndex = z.infer<typeof HelpReleaseIndexSchema>;
 
+const helpKind = z.enum(["llama-server", "sglang", "vllm", "ktransformers"]);
+export function hasEngineeringHelp(
+  kind: string,
+): kind is z.infer<typeof helpKind> {
+  return helpKind.safeParse(kind).success;
+}
+
 export const HelpTargetSchema = z.strictObject({
-  kind: z.enum(["llama-server", "sglang", "vllm", "ktransformers"]),
+  kind: helpKind,
   refId: z.string().min(1),
   fingerprint: HelpEditionIdSchema,
 });

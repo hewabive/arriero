@@ -15,6 +15,7 @@ import {
   stripGgufSuffix,
   pathCatalogBinaryEngineKind,
   type ApiProxyReasoningOverride,
+  type EngineDefinition,
   type Instance,
   type InstanceCreate,
   type InstanceKind,
@@ -124,6 +125,7 @@ import {
   memoryRowsFromDraws,
 } from "./instance-form-memory";
 import { useActiveNode } from "../NodeContext";
+import { useEngineDefinitionForm } from "./use-engine-definition-form";
 import {
   setDefaultActiveRows,
   setDefaultValueRows,
@@ -318,6 +320,10 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     return entry?.path ?? "";
   }, [pathCatalogQuery.data?.data, selectedBinaryPathRefId]);
   const { activeNodeId } = useActiveNode();
+  const engineForm = useEngineDefinitionForm(
+    props.opened && kind === "openai-server",
+    activeNodeId,
+  );
   const argsCatalogKey = [
     "llama-args",
     activeNodeId,
@@ -708,7 +714,11 @@ export function useInstanceForm(props: InstanceFormModalProps) {
       : selectedCudaDevices;
 
   function seedArgRows(seed: Instance) {
-    const rows = argsToRows(seed.args, knownArgByName);
+    const allRows = argsToRows(seed.args, knownArgByName);
+    const rows =
+      seed.kind === "openai-server"
+        ? allRows.filter((r) => r.key === "--host" || r.key === "--port")
+        : allRows;
     const portRaw = rowValue(rows, "--port");
     if (!isDuplicate || portRaw === "") {
       return rows;
@@ -770,6 +780,7 @@ export function useInstanceForm(props: InstanceFormModalProps) {
       setCustomEnvRows(buildEnvRows(seedInstance.env));
       setShowEnvRawJson(false);
       setKind(seedInstance.kind);
+      if (seedInstance.kind === "openai-server") engineForm.reset(seedInstance);
       setModelReference(
         seedInstance.engineConfig?.type === "ktransformers"
           ? seedInstance.engineConfig.model
@@ -963,6 +974,8 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     const args = InstanceArgsSchema.parse(
       rowsToArgsWithCatalog(argRows, knownArgByName),
     );
+    if (kind === "openai-server")
+      return { ...common, ...engineForm.serialize(args) };
     if (kind === "vllm" || kind === "sglang") {
       const model = modelReference.trim();
       if (!model) {
@@ -1049,6 +1062,10 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     }
   }, [
     argRows,
+    engineForm.draft,
+    engineForm.definition,
+    cwd,
+    reasoning,
     form.values.envJson,
     form.values.name,
     kind,
@@ -1260,6 +1277,16 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     setSelectedBinaryPathRefId(refId);
   }
 
+  function selectDefinition(definition: EngineDefinition) {
+    engineForm.select(definition);
+    const port = nextAvailablePort(
+      props.instances,
+      props.instance?.name,
+      definition.http.defaultPort,
+    );
+    setArgRows((rows) => upsertArgRow(rows, "--port", String(port), "number"));
+  }
+
   function applyKind(next: InstanceKind) {
     setKind(next);
     setEvictionPolicy(engineDescriptor(next).defaultEvictionPolicy);
@@ -1294,7 +1321,8 @@ export function useInstanceForm(props: InstanceFormModalProps) {
       });
       return;
     }
-    if (next === "vllm" || next === "sglang") {
+    if (next === "vllm" || next === "sglang" || next === "openai-server") {
+      if (next === "openai-server") engineForm.reset();
       setSelectedModelPath(null);
       setSelectedPresetName(null);
       setRpcWorkers([]);
@@ -1842,6 +1870,8 @@ export function useInstanceForm(props: InstanceFormModalProps) {
     kind,
     setKind,
     applyKind,
+    engineForm,
+    selectDefinition,
     isWorker: kind === "rpc-worker",
     modelSource: engineDescriptor(kind).form.modelSource,
     modelReference,

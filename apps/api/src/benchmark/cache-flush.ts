@@ -3,9 +3,11 @@ import {
   engineDescriptor,
   isRouterInstance,
   type BenchmarkCacheFlushMethod,
+  type EngineDefinition,
   type Instance,
 } from "@arriero/core";
 
+import { probeConfiguredHealth } from "../process/engine-probe.js";
 import { asObject } from "../proxy/json.js";
 
 export type BenchmarkCacheFlushResult = {
@@ -277,22 +279,35 @@ export function flushBenchmarkInstanceCache(
 }
 
 export async function waitForBenchmarkEndpointReady(input: {
+  health?: EngineDefinition["health"] | undefined;
   baseUrl: string;
   fetchImpl: typeof fetch;
   signal: AbortSignal;
   timeoutMs?: number | undefined;
 }): Promise<void> {
-  const deadline = Date.now() + (input.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
+  const defaultTimeout = input.health
+    ? input.health.startupTimeoutSeconds * 1000
+    : DEFAULT_READY_TIMEOUT_MS;
+  const deadline = Date.now() + (input.timeoutMs ?? defaultTimeout);
   for (;;) {
-    const ready = await input
-      .fetchImpl(`${input.baseUrl}/v1/models`, { signal: input.signal })
-      .then(
-        async (response) => {
-          await response.body?.cancel();
-          return response.ok;
-        },
-        () => false,
-      );
+    const ready = input.health
+      ? (
+          await probeConfiguredHealth(
+            input.baseUrl,
+            input.health,
+            input.fetchImpl,
+            input.signal,
+          )
+        ).ok
+      : await input
+          .fetchImpl(`${input.baseUrl}/v1/models`, { signal: input.signal })
+          .then(
+            async (response) => {
+              await response.body?.cancel();
+              return response.ok;
+            },
+            () => false,
+          );
     if (ready) {
       return;
     }

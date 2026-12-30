@@ -1,5 +1,6 @@
 import type {
   ApiProxyUpstreamReasoningProfile,
+  EngineDefinition,
   Instance,
   InstanceBulkActionRequest,
   InstanceBulkActionResult,
@@ -14,6 +15,10 @@ import type {
 } from "@arriero/core";
 
 import { request } from "./http.js";
+
+export async function listEngineDefinitions() {
+  return request<{ data: EngineDefinition[] }>("/api/engine-definitions");
+}
 
 export async function listRpcWorkerCandidates() {
   return request<{ data: RpcWorkerCandidate[] }>("/api/fleet/rpc-workers");

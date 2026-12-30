@@ -50,6 +50,7 @@ export type ApiProxyPublicExecutorInput = {
   target: ApiProxyTargetRecord;
   initialPreview: ApiProxyPlanPreview;
   getInstance: (instanceId: string) => Instance | null;
+  startupTimeoutMs?: (instance: Instance) => number | undefined;
   startInstance: (instance: Instance) => unknown | Promise<unknown>;
   describeStartFailure?:
     | ((instance: Instance) => Promise<string | null> | string | null)
@@ -288,7 +289,9 @@ export async function executeApiProxyPublicMvpPlan(
             target: input.target,
             action,
             blockedActionTypes: instanceWaitActionTypes,
-            timeoutMs: options.instanceReadyTimeoutMs,
+            timeoutMs:
+              input.startupTimeoutMs?.(instance) ??
+              options.instanceReadyTimeoutMs,
             pollIntervalMs: options.pollIntervalMs,
             sleep,
             getPlanPreview: input.getPlanPreview,
@@ -347,7 +350,8 @@ export async function executeApiProxyPublicMvpPlan(
             target: input.target,
             action,
             blockedActionTypes: modelWaitActionTypes,
-            timeoutMs: options.modelReadyTimeoutMs,
+            timeoutMs:
+              input.startupTimeoutMs?.(instance) ?? options.modelReadyTimeoutMs,
             pollIntervalMs: options.pollIntervalMs,
             sleep,
             getPlanPreview: input.getPlanPreview,

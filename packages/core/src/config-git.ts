@@ -172,6 +172,7 @@ export type ConfigGitPortableFileKind =
   | "models"
   | "benchmark-prompts"
   | "instance"
+  | "engine"
   | "preset"
   | "webapp"
   | `proxy-${ConfigGitProxyCollection}`;
@@ -208,7 +209,7 @@ export function storedConfigSchema<Shape extends z.ZodRawShape>(
 
 export type ConfigGitPortableJsonKind = Exclude<
   ConfigGitPortableFileKind,
-  "instance" | "preset" | "webapp"
+  "instance" | "engine" | "preset" | "webapp"
 >;
 
 const CONFIG_GIT_SINGLE_FILE_PATHS: Record<
@@ -259,6 +260,7 @@ export function classifyConfigGitPath(
   if (singleFileKind) {
     return singleFileKind;
   }
+  if (/^engines\/[a-z][a-z0-9_-]{0,63}\.json$/.test(path)) return "engine";
   if (configGitInstancePathPattern.test(path)) {
     return "instance";
   }

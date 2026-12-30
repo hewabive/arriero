@@ -1,5 +1,6 @@
 import type {
   Instance,
+  KTransformersInstanceConfig,
   MemoryPool,
   NumaNode,
   SystemAccelerator,
@@ -91,7 +92,9 @@ function fixture() {
     '#!/bin/sh\nprintf \'ARRIERO_KT_RUNTIME=["3.12","0.6.3.post1","0.6.3.post1"]\\n\'\n',
     { mode: 0o755 },
   );
-  const instance: Instance = {
+  const instance: Instance & {
+    engineConfig: KTransformersInstanceConfig;
+  } = {
     name: "kt-preflight",
     kind: "ktransformers",
     binaryPath: join(bin, "sglang"),

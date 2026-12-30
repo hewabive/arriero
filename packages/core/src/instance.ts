@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OpenAiEngineConfigSchema } from "./engine-definition.js";
 
 import { INSTANCE_KINDS, type InstanceKind } from "./engine-descriptor.js";
 import { InstanceMemoryDrawSchema } from "./memory-assessment.js";
@@ -59,6 +60,7 @@ export const KTransformersInstanceConfigSchema = z.object({
 
 export const InstanceEngineConfigSchema = z.discriminatedUnion("type", [
   KTransformersInstanceConfigSchema,
+  OpenAiEngineConfigSchema,
 ]);
 
 export const InstanceEvictionPolicySchema = z.enum([
@@ -83,10 +85,28 @@ function validateInstanceEngineFields(
   input: {
     kind: InstanceKind;
     args?: Record<string, unknown> | undefined;
+    rpcWorkers?: unknown[] | undefined;
     engineConfig?: z.infer<typeof InstanceEngineConfigSchema> | undefined;
   },
   ctx: z.RefinementCtx,
 ) {
+  if (
+    (input.kind === "openai-server") !==
+    (input.engineConfig?.type === "openai-server")
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["engineConfig"],
+      message: "OpenAI server configuration must match the instance kind",
+    });
+  }
+  if (input.kind === "openai-server" && input.rpcWorkers?.length) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["rpcWorkers"],
+      message: "OpenAI servers do not support RPC workers",
+    });
+  }
   if (input.kind === "ktransformers") {
     if (input.engineConfig?.type !== "ktransformers") {
       ctx.addIssue({
