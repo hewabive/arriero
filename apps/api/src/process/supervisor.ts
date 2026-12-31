@@ -351,8 +351,8 @@ export class ProcessSupervisor extends EventEmitter {
     if (child && !child.isTerminal()) {
       child.requestStop(stopReason, 5_000);
       if (!(await this.waitForExit(instance.name)))
-        throw new Error(
-          "Timed out stopping " + instance.name + " before restart",
+        throw new InstanceLifecycleConflictError(
+          `Timed out stopping ${instance.name} before restart`,
         );
     }
     return this.start(instance, rpcArgs);

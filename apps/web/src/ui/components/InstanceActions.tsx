@@ -28,13 +28,13 @@ import {
 import { useMemo, useState } from "react";
 
 import {
-  ApiError,
   deleteApiProxyModel,
   deleteApiProxyPipeline,
   deleteApiProxyTarget,
   deleteInstance,
   getApiProxyConfig,
   instanceAction,
+  instanceActionConflict,
   startInstance,
 } from "../../api/client";
 import {
@@ -154,27 +154,17 @@ export function InstanceActions(props: {
       await invalidateInstanceQueries(queryClient, props.instance.name);
     },
     onError: (error, variables) => {
-      if (
-        variables.action === "start" &&
-        error instanceof ApiError &&
-        error.status === 409
-      ) {
-        const admission =
-          (error.body as { admission?: ResourceAdmission } | null)?.admission ??
-          null;
-        setStartConfirm(admission);
+      const conflict = instanceActionConflict(error);
+      if (variables.action === "start" && conflict?.admission) {
+        setStartConfirm(conflict.admission);
         return;
       }
       if (
-        (variables.action === "stop" || variables.action === "restart") &&
+        variables.action !== "start" &&
         !variables.force &&
-        error instanceof ApiError &&
-        error.status === 409
+        conflict?.rpcHolders
       ) {
-        setStopConfirm({
-          action: variables.action,
-          message: (error as Error).message,
-        });
+        setStopConfirm({ action: variables.action, message: conflict.error });
         return;
       }
       notifications.show({

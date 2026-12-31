@@ -1,20 +1,22 @@
-import type {
-  ApiProxyUpstreamReasoningProfile,
-  EngineDefinition,
-  Instance,
-  InstanceBulkActionRequest,
-  InstanceBulkActionResult,
-  InstanceCreate,
-  InstanceHealthSummary,
-  InstancePreflightPreview,
-  InstanceResourceProfile,
-  InstanceUpdate,
-  ProcessPreflightResult,
-  RpcWorkerCandidate,
-  RuntimeState,
+import {
+  InstanceActionErrorSchema,
+  type InstanceActionError,
+  type ApiProxyUpstreamReasoningProfile,
+  type EngineDefinition,
+  type Instance,
+  type InstanceBulkActionRequest,
+  type InstanceBulkActionResult,
+  type InstanceCreate,
+  type InstanceHealthSummary,
+  type InstancePreflightPreview,
+  type InstanceResourceProfile,
+  type InstanceUpdate,
+  type ProcessPreflightResult,
+  type RpcWorkerCandidate,
+  type RuntimeState,
 } from "@arriero/core";
 
-import { request } from "./http.js";
+import { ApiError, request } from "./http.js";
 
 export async function listEngineDefinitions() {
   return request<{ data: EngineDefinition[] }>("/api/engine-definitions");
@@ -61,6 +63,13 @@ export async function updateInstance(id: string, input: InstanceUpdate) {
     method: "PATCH",
     body: JSON.stringify(input),
   });
+}
+
+export function instanceActionConflict(
+  error: unknown,
+): InstanceActionError | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return InstanceActionErrorSchema.safeParse(error.body).data ?? null;
 }
 
 export async function instanceAction(

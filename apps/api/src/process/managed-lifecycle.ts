@@ -1,5 +1,6 @@
 import type {
   Instance,
+  InstanceActionError,
   InstanceBulkActionName,
   ProcessPreflightIssue,
   RuntimeState,
@@ -33,11 +34,7 @@ function assertWorkerNotReferenced(instance: Instance, force: boolean): void {
   if (holders.length === 0) {
     return;
   }
-  const list = holders.map((name) => `"${name}"`).join(", ");
-  throw new ProcessActionHttpError(
-    `rpc worker "${instance.name}" is in use by running orchestrator${holders.length > 1 ? "s" : ""} ${list}; stop ${holders.length > 1 ? "them" : "it"} first or force-stop to break the RPC link`,
-    409,
-  );
+  throw new RpcWorkerInUseError(instance.name, holders);
 }
 
 async function resolveRpcArgsOrThrow(instance: Instance): Promise<string[]> {
@@ -64,6 +61,19 @@ export class ProcessActionHttpError extends Error {
   ) {
     super(message);
     this.name = "ProcessActionHttpError";
+  }
+}
+
+class RpcWorkerInUseError extends ProcessActionHttpError {
+  constructor(
+    worker: string,
+    readonly holders: string[],
+  ) {
+    const list = holders.map((name) => `"${name}"`).join(", ");
+    super(
+      `rpc worker "${worker}" is in use by running orchestrator${holders.length > 1 ? "s" : ""} ${list}; stop ${holders.length > 1 ? "them" : "it"} first or force-stop to break the RPC link`,
+      409,
+    );
   }
 }
 
@@ -94,8 +104,7 @@ export function skippedActionMessage(
   return "instance is not restartable";
 }
 
-export function actionErrorPayload(error: unknown): {
-  error: string;
+export function actionErrorPayload(error: unknown): InstanceActionError & {
   issues: ProcessPreflightIssue[];
   status: 400 | 404 | 409;
 } {
@@ -113,6 +122,9 @@ export function actionErrorPayload(error: unknown): {
     return {
       error: error.message,
       issues: error.issues,
+      ...(error instanceof RpcWorkerInUseError
+        ? { rpcHolders: error.holders }
+        : {}),
       status: error.status,
     };
   }

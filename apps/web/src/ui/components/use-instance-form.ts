@@ -40,7 +40,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  ApiError,
   bindInstanceMemoryAssessment,
   createInstance,
   estimateInstanceMemory,
@@ -50,6 +49,7 @@ import {
   getLlamaArguments,
   getResources,
   getSystemResources,
+  instanceActionConflict,
   listPathCatalog,
   listPresets,
   listRpcWorkerCandidates,
@@ -1661,7 +1661,7 @@ export function useInstanceForm(props: InstanceFormModalProps) {
               message: created.name,
             };
           } catch (error) {
-            if (error instanceof ApiError && error.status === 409) {
+            if (instanceActionConflict(error)?.admission) {
               notification = {
                 title: "Instance created",
                 message:

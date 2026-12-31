@@ -43,6 +43,10 @@ which extends it with runtime `status`/`pid` derived on every read
   Concurrent launches, restarts and deletions of the same instance conflict with deletion, including
   proxy autostart. A timeout, surviving process or configuration change during the wait also returns
   409 and leaves the records available for inspection and retry.
+- A start, stop or restart 409 can be retried with `force` only when its body
+  (`InstanceActionErrorSchema`) names what force overrides: `admission` for a start over the memory
+  budget, `rpcHolders` for a worker its orchestrators still use. Any other 409, including a stop
+  timeout, is a plain conflict, and the UI shows it as an error rather than a confirmation.
 
 ## Cross-reference checks
 

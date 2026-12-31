@@ -145,11 +145,8 @@ export function registerInstanceActionRoutes(app: Hono) {
     try {
       return c.json({ data: await startManagedInstance(instance) });
     } catch (error) {
-      const payload = actionErrorPayload(error);
-      return c.json(
-        { error: payload.error, issues: payload.issues },
-        payload.status,
-      );
+      const { status, ...body } = actionErrorPayload(error);
+      return c.json(body, status);
     }
   });
 
@@ -166,11 +163,8 @@ export function registerInstanceActionRoutes(app: Hono) {
         }),
       });
     } catch (error) {
-      const payload = actionErrorPayload(error);
-      return c.json(
-        { error: payload.error, issues: payload.issues },
-        payload.status,
-      );
+      const { status, ...body } = actionErrorPayload(error);
+      return c.json(body, status);
     }
   });
 
@@ -187,11 +181,8 @@ export function registerInstanceActionRoutes(app: Hono) {
         data: await restartManagedInstance(instance, { force }),
       });
     } catch (error) {
-      const payload = actionErrorPayload(error);
-      return c.json(
-        { error: payload.error, issues: payload.issues },
-        payload.status,
-      );
+      const { status, ...body } = actionErrorPayload(error);
+      return c.json(body, status);
     }
   });
 

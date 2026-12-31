@@ -1,4 +1,8 @@
-import { InstanceCreateSchema, instanceEndpointId } from "@arriero/core";
+import {
+  InstanceActionErrorSchema,
+  InstanceCreateSchema,
+  instanceEndpointId,
+} from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -229,17 +233,21 @@ test("DELETE preserves a stopping server's assets and logs until exit", async (t
   );
 });
 
-test("a DELETE timeout keeps the live run protected and permits retry", async (t) => {
-  const name = "timeout";
-  const server = await serving(t, name);
+function expireExitWaits(t: TestContext) {
   const wait = SupervisedChild.prototype.waitForExit;
-  const deadline = t.mock.method(
+  return t.mock.method(
     SupervisedChild.prototype,
     "waitForExit",
     function (this: SupervisedChild<string>) {
       return wait.call(this, 20);
     },
   );
+}
+
+test("a DELETE timeout keeps the live run protected and permits retry", async (t) => {
+  const name = "timeout";
+  const server = await serving(t, name);
+  const deadline = expireExitWaits(t);
   const response = await server.remove();
   assert.equal(response.status, 409);
   assert.match(await response.text(), /Timed out stopping/);
@@ -333,6 +341,71 @@ test("DELETE cannot interrupt the stop phase of a restart", async (t) => {
   assert.equal(getInstance(server.instance.name)?.pid, state.pid);
   assert.equal((await server.remove()).status, 200);
   assert.equal(isPidAlive(state.pid), false);
+});
+
+test("a restart timeout is a conflict that force cannot resolve", async (t) => {
+  const server = await serving(t, "restart-timeout");
+  const deadline = expireExitWaits(t);
+  const response = await app.request(server.url + "/restart", {
+    method: "POST",
+  });
+  assert.equal(response.status, 409);
+  const body = InstanceActionErrorSchema.parse(await response.json());
+  assert.match(body.error, /Timed out stopping .* before restart/);
+  assert.equal(body.rpcHolders, undefined);
+  deadline.mock.restore();
+  await server.stopping();
+  server.assertProtected(server.pid, "operator");
+  server.release();
+  assert.equal((await server.remove()).status, 200);
+});
+
+test("stopping a referenced RPC worker names the orchestrators that force would break", async (t) => {
+  const llama = createPathCatalogEntry({
+    name: "fixture-llama",
+    kind: "binary",
+    engineKind: "llama-server",
+    path: process.execPath,
+  });
+  const rpc = createPathCatalogEntry({
+    name: "fixture-rpc",
+    kind: "binary",
+    engineKind: "rpc-worker",
+    path: process.execPath,
+  });
+  createInstance(
+    InstanceCreateSchema.parse({
+      name: "rpc-holder",
+      kind: "llama-server",
+      binaryPathRefId: llama.id,
+      rpcWorkers: [{ nodeId: null, instanceName: "rpc-held" }],
+    }),
+  );
+  createInstance(
+    InstanceCreateSchema.parse({
+      name: "rpc-held",
+      kind: "rpc-worker",
+      binaryPathRefId: rpc.id,
+    }),
+  );
+  const run = createProcessRun({
+    instanceId: "rpc-holder",
+    pid: process.pid,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    logPath: join(config.logsDir, "rpc-holder.log"),
+    rawLogPath: null,
+  });
+  t.after(() => updateProcessRun(run, { pid: null, status: "exited" }));
+  for (const action of ["stop", "restart"]) {
+    const response = await app.request("/api/instances/rpc-held/" + action, {
+      method: "POST",
+    });
+    assert.equal(response.status, 409);
+    const body = InstanceActionErrorSchema.parse(await response.json());
+    assert.deepEqual(body.rpcHolders, ["rpc-holder"]);
+    assert.match(body.error, /in use by running orchestrator "rpc-holder"/);
+  }
 });
 
 test("DELETE retains a live unmanaged run while stopping and still handles stale PIDs", async (t) => {

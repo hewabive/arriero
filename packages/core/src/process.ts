@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { InstanceSchema } from "./instance.js";
+import { ResourceAdmissionSchema } from "./resources.js";
 
 export const ProcessEventSchema = z.object({
   type: z.enum(["log", "status", "exit", "error"]),
@@ -57,6 +58,13 @@ export const ProcessPreflightResultSchema = z.object({
   checkedAt: z.string(),
 });
 
+export const InstanceActionErrorSchema = z.object({
+  error: z.string(),
+  issues: z.array(ProcessPreflightIssueSchema).optional(),
+  admission: ResourceAdmissionSchema.optional(),
+  rpcHolders: z.array(z.string()).optional(),
+});
+
 export const LogTailSchema = z.object({
   instanceId: z.string(),
   logPath: z.string().nullable(),
@@ -98,6 +106,7 @@ export type ProcessPreflightIssue = z.infer<typeof ProcessPreflightIssueSchema>;
 export type ProcessPreflightResult = z.infer<
   typeof ProcessPreflightResultSchema
 >;
+export type InstanceActionError = z.infer<typeof InstanceActionErrorSchema>;
 export type LogTail = z.infer<typeof LogTailSchema>;
 export type ExternalLlamaProcess = z.infer<typeof ExternalLlamaProcessSchema>;
 export type ExternalLlamaProcessesResult = z.infer<
