@@ -29,14 +29,11 @@ import {
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
 import { isPidAlive } from "../process/pid.js";
-import {
-  linuxProcess,
-  sameLiveProcess,
-} from "../process/linux-shutdown-tree.js";
 import { getRuntimeMemoryObservation } from "../process/runtime-memory.js";
 import { supervisor } from "../process/supervisor.js";
 import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
+import { linuxProcess, sameLiveProcess } from "../system/linux-process.js";
 import { unusedPort } from "../test/unused-port.js";
 import { createChatClient, qualifyChat } from "./chat.js";
 
@@ -242,11 +239,9 @@ export async function qualify(file: string, signal: AbortSignal) {
       startupMs,
       restartAndChatMs,
       stops: { beforeRestart, afterRestart },
-      shutdownVerified:
-        beforeRestart.cleanedUp &&
-        beforeRestart.graceful &&
-        afterRestart?.cleanedUp === true &&
-        afterRestart.graceful,
+      shutdownVerified: [beforeRestart, afterRestart].every(
+        (stop) => stop !== null && stop.cleanedUp && stop.graceful,
+      ),
       checks,
       memory: memory && {
         anonBytes: memory.anonBytes,

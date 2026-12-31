@@ -36,6 +36,7 @@ import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
 import { registerConfigRoutes } from "../routes/config.routes.js";
 import { registerInstanceRoutes } from "../routes/instances.routes.js";
+import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { getInstanceHealthSummary } from "./health-summary.js";
 import {
@@ -495,11 +496,6 @@ test(
               messages: [{ role: "user", content }],
             }),
           });
-        async function until(condition: () => boolean) {
-          const deadline = performance.now() + 4000;
-          while (!condition() && performance.now() < deadline) await pause(10);
-          assert.ok(condition());
-        }
         const first = request("public", "queue-first");
         const queued = () =>
           computeDomainCoordinator.wantedTargetIds().has(alias.target.id);

@@ -137,8 +137,10 @@ export function actionErrorProxyMessage(error: unknown) {
   return `${payload.error}: ${issues.map(issueMessage).join("; ")}`;
 }
 
+type InstanceRef = Pick<Instance, "name">;
+
 async function withManagedLaunch(
-  id: string,
+  { name: id }: InstanceRef,
   launch: (instance: Instance) => Promise<RuntimeState>,
 ): Promise<RuntimeState> {
   const instance = getInstance(id);
@@ -148,8 +150,8 @@ async function withManagedLaunch(
   return supervisor.withLaunch(id, () => launch(instance));
 }
 
-export function startManagedInstance(instance: Instance) {
-  return withManagedLaunch(instance.name, startAfterPreflight);
+export function startManagedInstance(instance: InstanceRef) {
+  return withManagedLaunch(instance, startAfterPreflight);
 }
 
 async function startAfterPreflight(instance: Instance): Promise<RuntimeState> {
@@ -171,7 +173,7 @@ async function startAfterPreflight(instance: Instance): Promise<RuntimeState> {
 }
 
 export async function startOrRecoverManagedInstance(
-  instance: Instance,
+  instance: InstanceRef,
 ): Promise<RuntimeState> {
   if (liveStaleProcessRun(instance.name)) {
     return restartManagedInstance(instance);
@@ -232,10 +234,10 @@ export async function deleteManagedInstance(id: string): Promise<boolean> {
 }
 
 export function restartManagedInstance(
-  instance: Instance,
+  instance: InstanceRef,
   options: { force?: boolean } = {},
 ): Promise<RuntimeState> {
-  return withManagedLaunch(instance.name, (current) =>
+  return withManagedLaunch(instance, (current) =>
     restartAfterPreflight(current, options),
   );
 }
@@ -278,7 +280,7 @@ async function restartAfterPreflight(
 }
 
 export async function runInstanceAction(
-  instance: Instance,
+  instance: InstanceRef,
   action: InstanceBulkActionName,
 ) {
   if (action === "start") return startManagedInstance(instance);

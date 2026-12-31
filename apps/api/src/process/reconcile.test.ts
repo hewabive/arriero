@@ -9,11 +9,8 @@ import { join } from "node:path";
 
 import { serializeLaunchSnapshot } from "./launch-snapshot.js";
 import { reconcileProcessRuns } from "./reconcile.js";
-import {
-  LinuxShutdownTree,
-  linuxProcess,
-  sameLiveProcess,
-} from "./linux-shutdown-tree.js";
+import { linuxProcess, sameLiveProcess } from "../system/linux-process.js";
+import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import {
   createProcessRun,
   latestProcessRun,
@@ -250,7 +247,7 @@ test("reconcile adopts a KTransformers bin/sglang root process", async () => {
     assert.equal(summary.adopted, 1);
     assert.equal(supervisor.getState(name)?.adopted, true);
 
-    supervisor.stop(name, "operator", 1_000);
+    supervisor.stop(name, "operator");
     assert.ok(
       await waitFor(() => latestProcessRun(name)?.status === "exited"),
       "adopted KTransformers process should stop",

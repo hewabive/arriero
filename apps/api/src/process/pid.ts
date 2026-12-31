@@ -11,8 +11,8 @@ export function isPidAlive(pid: number) {
 }
 
 export function parsePidText(pid: string | null): number | null {
-  const parsed = pid ? Number(pid) : null;
-  return parsed && Number.isFinite(parsed) ? parsed : null;
+  const parsed = Number(pid);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 export function processCommandMatchesBinary(pid: number, binaryPath: string) {

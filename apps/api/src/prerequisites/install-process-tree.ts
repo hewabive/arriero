@@ -4,62 +4,34 @@ import { readdir, readFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import {
+  isLiveProcess,
+  isProcessGone,
+  parseProcessStat,
+  processGroupExists,
+  type LinuxProcess,
+} from "../system/linux-process.js";
+
 const execFileAsync = promisify(execFile);
 
-type ProcessIdentity = {
-  pid: number;
-  parent: number;
-  group: number;
-  started: string;
-  state: string;
-};
-
-function isLive(entry: ProcessIdentity): boolean {
-  return entry.state !== "Z" && entry.state !== "X";
-}
-
-function groupExists(group: number): boolean {
+async function readProcess(pid: number): Promise<LinuxProcess | null> {
   try {
-    process.kill(-group, 0);
-    return true;
+    return parseProcessStat(pid, await readFile(`/proc/${pid}/stat`, "utf8"));
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ESRCH") return false;
-    if (code === "EPERM") return true;
-    throw error;
-  }
-}
-
-async function readProcess(pid: number): Promise<ProcessIdentity | null> {
-  try {
-    const stat = await readFile(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    const state = fields[0];
-    const started = fields[19];
-    if (!state || !started) throw new Error(`Invalid process stat for ${pid}`);
-    return {
-      pid,
-      parent: Number(fields[1]),
-      group: Number(fields[2]),
-      started,
-      state,
-    };
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ESRCH") return null;
+    if (isProcessGone(error)) return null;
     throw error;
   }
 }
 
 export class InstallProcessTree {
-  private known: ProcessIdentity[] | null = null;
+  private known: LinuxProcess[] | null = null;
 
   constructor(
     private readonly pid: number,
     private readonly method: PrerequisiteInstallCapability["method"],
   ) {}
 
-  private async remaining(): Promise<ProcessIdentity[]> {
+  private async remaining(): Promise<LinuxProcess[]> {
     const entries = await readdir("/proc");
     const table = (
       await Promise.all(
@@ -67,17 +39,17 @@ export class InstallProcessTree {
           .filter((entry) => /^\d+$/.test(entry))
           .map((entry) => readProcess(Number(entry))),
       )
-    ).filter((entry): entry is ProcessIdentity => entry !== null);
+    ).filter((entry): entry is LinuxProcess => entry !== null);
     const knownStarts =
       this.known === null
         ? null
-        : new Map(this.known.map((known) => [known.pid, known.started]));
+        : new Map(this.known.map((known) => [known.pid, known.start]));
     const selected = new Set(
       table
         .filter((entry) =>
           knownStarts === null
             ? entry.pid === this.pid || entry.group === this.pid
-            : knownStarts.get(entry.pid) === entry.started,
+            : knownStarts.get(entry.pid) === entry.start,
         )
         .map((entry) => entry.pid),
     );
@@ -99,10 +71,10 @@ export class InstallProcessTree {
       }
     }
     this.known = table.filter((entry) => selected.has(entry.pid));
-    return this.known.filter(isLive);
+    return this.known.filter(isLiveProcess);
   }
 
-  private async anyAlive(processes: ProcessIdentity[]): Promise<boolean> {
+  private async anyAlive(processes: LinuxProcess[]): Promise<boolean> {
     const current = await Promise.all(
       processes.map((entry) => readProcess(entry.pid)),
     );
@@ -110,20 +82,20 @@ export class InstallProcessTree {
       current.some(
         (entry, index) =>
           entry !== null &&
-          entry.started === processes[index]?.started &&
-          isLive(entry),
+          entry.start === processes[index]?.start &&
+          isLiveProcess(entry),
       )
     )
       return true;
     return [...new Set(processes.map((entry) => entry.group))].some(
-      groupExists,
+      processGroupExists,
     );
   }
 
   private async waitForExit(
-    processes: ProcessIdentity[],
+    processes: LinuxProcess[],
     ms: number,
-  ): Promise<ProcessIdentity[]> {
+  ): Promise<LinuxProcess[]> {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline && (await this.anyAlive(processes))) {
       await setTimeout(50);
@@ -132,7 +104,7 @@ export class InstallProcessTree {
   }
 
   private async signal(
-    processes: ProcessIdentity[],
+    processes: LinuxProcess[],
     signal: NodeJS.Signals,
   ): Promise<void> {
     const groups = [

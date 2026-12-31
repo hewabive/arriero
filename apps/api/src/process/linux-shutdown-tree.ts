@@ -1,8 +1,16 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { z } from "zod";
 
-import { traceBlockingSection } from "../system/event-loop.js";
 import { logger } from "../logger.js";
+import { traceBlockingSection } from "../system/event-loop.js";
+import {
+  isLiveProcess,
+  linuxProcess,
+  processGroupExists,
+  readBootId,
+  sameLiveProcess,
+  type LinuxProcess,
+} from "../system/linux-process.js";
 
 const identity = z.object({
   pid: z.number().int().min(2),
@@ -16,72 +24,15 @@ const shutdown = z.object({
   deadline: z.number().int().positive(),
 });
 
-type Identity = z.infer<typeof identity>;
-type ProcessInfo = Identity & {
-  parent: number;
-  group: number;
-  session: number;
-  state: string;
-};
-
-export function linuxProcess(pid: number): ProcessInfo | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    const state = fields[0];
-    const start = fields[19];
-    if (!state || !start) throw new Error(`Invalid process stat for ${pid}`);
-    return {
-      pid,
-      start,
-      state,
-      parent: Number(fields[1]),
-      group: Number(fields[2]),
-      session: Number(fields[3]),
-    };
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ESRCH") return null;
-    throw error;
-  }
-}
-
-export function sameLiveProcess(member: Identity) {
-  const current = linuxProcess(member.pid);
-  return current?.start === member.start && live(current);
-}
-
-function live(info: ProcessInfo) {
-  return info.state !== "Z" && info.state !== "X";
-}
-
 function bootId() {
-  try {
-    return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  } catch (error) {
-    logger.warn(
-      { err: error },
-      "Cannot identify the current boot for process recovery",
-    );
-    return null;
-  }
-}
-
-function groupExists(pid: number) {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ESRCH") return false;
-    if (code === "EPERM") return true;
-    throw error;
-  }
+  const id = readBootId();
+  if (!id) logger.warn("Cannot identify the current boot for process recovery");
+  return id;
 }
 
 function processTable() {
   return traceBlockingSection("process:shutdown-tree", () => {
-    const table: ProcessInfo[] = [];
+    const table: LinuxProcess[] = [];
     for (const entry of readdirSync("/proc")) {
       if (!/^\d+$/.test(entry)) continue;
       const info = linuxProcess(Number(entry));
@@ -159,7 +110,7 @@ export class LinuxShutdownTree {
     );
   }
 
-  private inGroup(info: ProcessInfo) {
+  private inGroup(info: LinuxProcess) {
     return (
       info.group === this.data.root.pid && info.session === this.data.root.pid
     );
@@ -191,16 +142,17 @@ export class LinuxShutdownTree {
     this.data.members = table
       .filter((p) => owned.has(p.pid) && p.pid !== root.pid)
       .map(({ pid, start }) => ({ pid, start }));
-    if (table.some((p) => owned.has(p.pid) && live(p))) return true;
-    if (reused || (group.length && group.every((p) => !live(p)))) return false;
-    return groupExists(root.pid);
+    if (table.some((p) => owned.has(p.pid) && isLiveProcess(p))) return true;
+    if (reused || (group.length && group.every((p) => !isLiveProcess(p))))
+      return false;
+    return processGroupExists(root.pid);
   }
 
   remaining() {
     if (this.rootAlive()) return true;
     return this.inspect(() => {
       if (this.data.members.some(sameLiveProcess)) return true;
-      if (!groupExists(this.data.root.pid)) return false;
+      if (!processGroupExists(this.data.root.pid)) return false;
       if (performance.now() < this.nextScanAt) return true;
       this.nextScanAt = performance.now() + 1000;
       return this.discover(false);
@@ -217,7 +169,7 @@ export class LinuxShutdownTree {
     for (const member of [this.data.root, ...this.data.members]) {
       if (member.pid < 2) continue;
       const current = linuxProcess(member.pid);
-      if (current?.start !== member.start || !live(current)) continue;
+      if (current?.start !== member.start || !isLiveProcess(current)) continue;
       const group = this.inGroup(current);
       if (group && groupSignalled) continue;
       const target = group ? -this.data.root.pid : member.pid;

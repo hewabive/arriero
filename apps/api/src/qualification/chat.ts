@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isEventStream } from "../proxy/http.js";
 import { consumeSseEvents } from "../proxy/sse.js";
 
 const text = z.string().nullish();
@@ -56,7 +57,6 @@ export function createChatClient(
     content: string,
     options: Record<string, unknown>,
     extraMs = 0,
-    abort?: AbortSignal,
   ) {
     const response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",
@@ -70,11 +70,7 @@ export function createChatClient(
         reasoning_effort: reasoningEffort,
         ...options,
       }),
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(120_000 + extraMs),
-        ...(abort ? [abort] : []),
-      ]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(120_000 + extraMs)]),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -98,18 +94,9 @@ export function createChatClient(
     verify(answer.message.content, expected);
   }
 
-  async function stream(cancel: boolean) {
-    const controller = new AbortController();
-    const response = await post(
-      cancel ? "Count from one to a hundred in words." : prompt + "Arriero OK",
-      { stream: true },
-      0,
-      controller.signal,
-    );
-    if (
-      !response.body ||
-      !response.headers.get("content-type")?.includes("text/event-stream")
-    ) {
+  async function readStream(question: string, stopAtContent = false) {
+    const response = await post(question, { stream: true });
+    if (!response.body || !isEventStream(response.headers)) {
       await response.body?.cancel();
       throw new Error("Missing SSE body");
     }
@@ -127,20 +114,25 @@ export function createChatClient(
         terminal = true;
       }
       content += first?.delta?.content ?? "";
-      if (cancel && content && !terminal) {
-        controller.abort();
-        return true;
-      }
-      return false;
+      return stopAtContent && content !== "" && !terminal;
     });
-    if (cancel) {
-      if (!controller.signal.aborted)
-        throw new Error("No content received before stream finished");
-      await plain();
-    } else {
-      if (!terminal) throw new Error("Unterminated stream");
-      verify(content, "Arriero OK");
-    }
+    return { content, terminal };
+  }
+
+  async function stream() {
+    const { content, terminal } = await readStream(prompt + "Arriero OK");
+    if (!terminal) throw new Error("Unterminated stream");
+    verify(content, "Arriero OK");
+  }
+
+  async function cancelAndRecover() {
+    const { content, terminal } = await readStream(
+      "Count from one to a hundred in words.",
+      true,
+    );
+    if (!content || terminal)
+      throw new Error("No content received before stream finished");
+    await plain();
   }
 
   async function reasoning() {
@@ -203,9 +195,9 @@ export function createChatClient(
     plain,
     checks: {
       chat: plain,
-      stream: () => stream(false),
+      stream,
       parallelClients,
-      cancelAndRecover: () => stream(true),
+      cancelAndRecover,
       reasoning,
       tools,
     },

@@ -238,20 +238,18 @@ export class SupervisedChild<TReason extends string> {
     child.on("exit", (code, signal) => {
       this.exitSignal = signal;
       const requested = this.status === "stopping";
+      const outcome = code ?? signal ?? "unknown";
       this.rootExited({
         status: requested ? "exited" : "error",
         exitCode: code,
         marker: requested
-          ? `EXIT code=${code ?? signal ?? "unknown"}`
-          : `ERROR process exited unexpectedly code=${code ?? signal ?? "unknown"}`,
+          ? `EXIT code=${outcome}`
+          : `ERROR process exited unexpectedly code=${outcome}`,
         event: requested
-          ? {
-              type: "exit",
-              message: `exit code=${code ?? signal ?? "unknown"}`,
-            }
+          ? { type: "exit", message: `exit code=${outcome}` }
           : {
               type: "error",
-              message: `process exited unexpectedly code=${code ?? signal ?? "unknown"}`,
+              message: `process exited unexpectedly code=${outcome}`,
             },
       });
     });
@@ -272,7 +270,8 @@ export class SupervisedChild<TReason extends string> {
     this.runId = run.runId;
     this.adopted = true;
     this.pid = run.pid;
-    if (!stopping && this.options.trackTree)
+    if (stopping) this.shutdownTree = stopping.tree;
+    else if (this.options.trackTree)
       this.shutdownTree = LinuxShutdownTree.track(run.pid);
     this.status = "running";
     this.startedAt = run.startedAt;
@@ -311,8 +310,7 @@ export class SupervisedChild<TReason extends string> {
     this.adoptedExitPoll.unref();
 
     if (stopping) {
-      this.shutdownTree = stopping.tree;
-      this.beginStop(
+      this.enterStopping(
         stopping.reason,
         Math.max(1, stopping.tree.deadline - Date.now()),
       );
@@ -331,6 +329,7 @@ export class SupervisedChild<TReason extends string> {
 
   stopGraceMs(fallback = DEFAULT_STOP_TIMEOUT_MS): number {
     return (
+      this.pendingStopGraceMs ??
       this.options.stopGraceMs ??
       (Number.isFinite(fallback) && fallback > 0
         ? fallback
@@ -339,18 +338,21 @@ export class SupervisedChild<TReason extends string> {
   }
 
   requestStop(reason: TReason, timeoutMs?: number): number {
-    const effectiveTimeoutMs =
-      this.pendingStopGraceMs ?? this.stopGraceMs(timeoutMs);
-    if (this.isTerminal()) return effectiveTimeoutMs;
+    const graceMs = this.stopGraceMs(timeoutMs);
+    if (this.isTerminal()) return graceMs;
 
-    if (this.status !== "stopping") this.beginStop(reason, effectiveTimeoutMs);
-    else if (this.shutdownTree && !this.forceKillTimer) this.forceKill();
-    return effectiveTimeoutMs;
+    if (this.status !== "stopping") this.beginStop(reason, graceMs);
+    else if (!this.forceKillTimer) this.forceKill();
+    return graceMs;
   }
 
   private beginStop(reason: TReason | "crash", graceMs: number) {
-    const resuming = !!this.shutdownTree?.deadline;
-    if (!resuming) this.shutdownTree?.begin(graceMs);
+    this.shutdownTree?.begin(graceMs);
+    this.enterStopping(reason, graceMs);
+    this.kill("SIGTERM");
+  }
+
+  private enterStopping(reason: TReason | "crash", graceMs: number) {
     this.status = "stopping";
     this.pendingStopReason = reason;
     this.pendingStopGraceMs = graceMs;
@@ -362,10 +364,6 @@ export class SupervisedChild<TReason extends string> {
         : {}),
     });
     this.emit("status", "stopping");
-    if (!resuming) {
-      if (this.shutdownTree) this.shutdownTree.signal("SIGTERM");
-      else this.kill("SIGTERM");
-    }
     this.forceKillTimer = setTimeout(() => {
       this.forceKillTimer = null;
       if (this.status === "stopping") this.forceKill();
@@ -375,12 +373,8 @@ export class SupervisedChild<TReason extends string> {
 
   forceKill(): void {
     if (this.isTerminal()) return;
-    if (this.shutdownTree) {
-      if (!this.shutdownTree.signal("SIGKILL")) return;
-    } else {
-      if (this.escalated) return;
-      this.kill("SIGKILL");
-    }
+    if (this.escalated && !this.shutdownTree) return;
+    if (!this.kill("SIGKILL")) return;
     this.escalated = true;
     this.emit("status", "force killing");
   }
@@ -436,9 +430,10 @@ export class SupervisedChild<TReason extends string> {
     return tail;
   }
 
-  private kill(signal: NodeJS.Signals) {
+  private kill(signal: NodeJS.Signals): boolean {
+    if (this.shutdownTree) return this.shutdownTree.signal(signal);
     try {
-      if (!this.pid) return;
+      if (!this.pid) return true;
       process.kill(
         (this.options.signalPid ?? defaultSignalPid)(this.pid),
         signal,
@@ -448,6 +443,7 @@ export class SupervisedChild<TReason extends string> {
         this.child?.kill(signal);
       } catch {}
     }
+    return true;
   }
 
   private rootExited(input: ExitResult) {

@@ -9,11 +9,36 @@ import {
   parsePidText,
   processCommandMatchesBinary,
 } from "./pid.js";
-import { listOpenProcessRuns, updateProcessRun } from "./runs-repository.js";
+import {
+  listOpenProcessRuns,
+  type ProcessRun,
+  updateProcessRun,
+} from "./runs-repository.js";
 import { supervisor } from "./supervisor.js";
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function resumeShutdown(
+  run: ProcessRun,
+  pid: number,
+  shutdownTree: string,
+  instance: Instance | undefined,
+): "adopted" | "deferred" | null {
+  try {
+    const tree = LinuxShutdownTree.restore(shutdownTree, pid);
+    if (!tree?.remaining()) return null;
+    if (!instance) return "deferred";
+    supervisor.adopt(instance, run, pid, tree);
+    return "adopted";
+  } catch (error) {
+    logger.warn(
+      { err: error, runId: run.id },
+      "Could not verify stopping process tree",
+    );
+    return "deferred";
+  }
 }
 
 export function reconcileProcessRuns(
@@ -32,24 +57,13 @@ export function reconcileProcessRuns(
   for (const run of runs) {
     const pid = parsePidText(run.pid);
     const instance = instances.find((entry) => entry.name === run.instanceId);
-    if (pid && run.shutdownTree) {
-      try {
-        const tree = LinuxShutdownTree.restore(run.shutdownTree, pid);
-        if (tree?.remaining()) {
-          if (instance) {
-            supervisor.adopt(instance, run, pid, tree);
-            summary.adopted += 1;
-          } else summary.deferred += 1;
-          continue;
-        }
-      } catch (error) {
-        logger.warn(
-          { err: error, runId: run.id },
-          "Could not verify stopping process tree",
-        );
-        summary.deferred += 1;
-        continue;
-      }
+    const resumed =
+      pid && run.shutdownTree
+        ? resumeShutdown(run, pid, run.shutdownTree, instance)
+        : null;
+    if (resumed) {
+      summary[resumed] += 1;
+      continue;
     }
     if (run.shutdownTree || !pid || !isPidAlive(pid)) {
       updateProcessRun(run.id, {

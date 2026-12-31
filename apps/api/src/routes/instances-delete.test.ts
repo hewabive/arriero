@@ -5,7 +5,6 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, test, type TestContext } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
 
 import { config } from "../config.js";
 import { applyConfigFromDisk } from "../config-git/apply.js";
@@ -21,19 +20,18 @@ import {
   startManagedInstance,
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
-import {
-  linuxProcess,
-  sameLiveProcess,
-} from "../process/linux-shutdown-tree.js";
 import { isPidAlive } from "../process/pid.js";
 import {
   createProcessRun,
   latestProcessRun,
   updateProcessRun,
 } from "../process/runs-repository.js";
+import { SupervisedChild } from "../process/supervised-child.js";
 import { supervisor } from "../process/supervisor.js";
 import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
+import { linuxProcess, sameLiveProcess } from "../system/linux-process.js";
+import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { registerInstanceActionRoutes } from "./instance-actions.routes.js";
 import { registerInstanceRoutes } from "./instances.routes.js";
@@ -154,11 +152,11 @@ async function fixture(t: TestContext, name: string, workerGrace?: 1 | 6) {
       { dir: config.dataDir, paths: [name + ".gguf"] },
       listLiveProcessArgs(),
     );
-  const stopping = async () => {
-    const file = marker + ".stopping";
-    for (let i = 0; i < 200 && !existsSync(file); i++) await pause(10);
-    assert.ok(existsSync(file), "server did not receive SIGTERM");
-  };
+  const stopping = () =>
+    until(
+      () => existsSync(marker + ".stopping"),
+      "server did not receive SIGTERM",
+    );
   return { instance, url, weight, remove, release, stopping, blockers, marker };
 }
 
@@ -234,14 +232,18 @@ test("DELETE preserves a stopping server's assets and logs until exit", async (t
 test("a DELETE timeout keeps the live run protected and permits retry", async (t) => {
   const name = "timeout";
   const server = await serving(t, name);
-  const wait = supervisor.waitForExit.bind(supervisor);
-  const deadline = t.mock.method(supervisor, "waitForExit", (id: string) =>
-    wait(id, 20),
+  const wait = SupervisedChild.prototype.waitForExit;
+  const deadline = t.mock.method(
+    SupervisedChild.prototype,
+    "waitForExit",
+    function (this: SupervisedChild<string>) {
+      return wait.call(this, 20);
+    },
   );
   const response = await server.remove();
   assert.equal(response.status, 409);
   assert.match(await response.text(), /Timed out stopping/);
-  assert.deepEqual(deadline.mock.calls[0]?.arguments, [name, 8500]);
+  assert.deepEqual(deadline.mock.calls[0]?.arguments, [8500]);
   deadline.mock.restore();
   await server.stopping();
   server.assertProtected();
@@ -359,12 +361,6 @@ test("DELETE retains a live unmanaged run while stopping and still handles stale
 });
 
 const linux = { skip: process.platform !== "linux" };
-
-async function until(predicate: () => boolean) {
-  const deadline = Date.now() + 4000;
-  while (!predicate() && Date.now() < deadline) await pause(10);
-  assert.ok(predicate());
-}
 
 async function withWorker(t: TestContext, name: string, grace: 1 | 6) {
   const server = await serving(t, name, grace);

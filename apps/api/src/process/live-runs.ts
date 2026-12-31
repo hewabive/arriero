@@ -1,11 +1,11 @@
-import { isPidAlive } from "./pid.js";
+import { isPidAlive, parsePidText } from "./pid.js";
 import { listOpenProcessRuns, type ProcessRun } from "./runs-repository.js";
 
 export type LiveOpenProcessRun = { run: ProcessRun; pid: number };
 
 function livePid(run: ProcessRun) {
-  const pid = Number(run.pid);
-  return pid > 0 && Number.isSafeInteger(pid) && isPidAlive(pid) ? pid : null;
+  const pid = parsePidText(run.pid);
+  return pid && isPidAlive(pid) ? pid : null;
 }
 
 export function listProtectedProcessRuns(): ProcessRun[] {

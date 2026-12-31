@@ -3,11 +3,9 @@ import { resolve } from "node:path";
 import { z } from "zod";
 
 import { config } from "../config.js";
-import { readSysString } from "../system/sysfs.js";
+import { readBootId } from "../system/linux-process.js";
 import { atomicWriteFile } from "../utils/atomic-write.js";
 import { readValidatedJsonFile } from "../utils/json-file.js";
-
-const BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id";
 
 const RebootMarkerSchema = z.object({
   checkId: z.string(),
@@ -23,8 +21,7 @@ export class PrerequisiteRebootState {
       config.dataDir,
       "prerequisite-reboot-state.json",
     ),
-    private readonly readBootId: () => string | null = () =>
-      readSysString(BOOT_ID_PATH),
+    private readonly currentBootId: () => string | null = readBootId,
   ) {}
 
   isPending(checkId: string): boolean {
@@ -33,7 +30,7 @@ export class PrerequisiteRebootState {
     if (!marker) {
       return false;
     }
-    const bootId = this.readBootId();
+    const bootId = this.currentBootId();
     if (!bootId || marker.bootId === bootId) {
       return true;
     }
@@ -43,7 +40,7 @@ export class PrerequisiteRebootState {
   }
 
   markPending(checkId: string): void {
-    const bootId = this.readBootId();
+    const bootId = this.currentBootId();
     if (!bootId) {
       throw new Error("the current Linux boot ID is unavailable");
     }

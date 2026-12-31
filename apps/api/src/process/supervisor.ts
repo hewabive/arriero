@@ -48,6 +48,8 @@ import {
 
 type ProcessState = RuntimeState;
 
+const EXIT_SETTLE_MS = 2_500;
+
 export class InstanceLifecycleConflictError extends Error {}
 
 export function managedSignalPid(
@@ -149,8 +151,8 @@ export class ProcessSupervisor extends EventEmitter {
     try {
       const child = this.processes.get(id);
       if (child) {
-        const graceMs = child.requestStop("delete", 2_000);
-        if (!(await this.waitForExit(id, graceMs + 2_500))) {
+        child.requestStop("delete", 2_000);
+        if (!(await this.waitForExit(id))) {
           throw new InstanceLifecycleConflictError(
             `Timed out stopping ${id} before deletion`,
           );
@@ -315,23 +317,20 @@ export class ProcessSupervisor extends EventEmitter {
     return this.getState(instance.name)!;
   }
 
-  stop(
-    instanceId: string,
-    reason: ProcessStopReason,
-    timeoutMs?: number,
-  ): ProcessState | null {
+  stop(instanceId: string, reason: ProcessStopReason): ProcessState | null {
     const child = this.processes.get(instanceId);
     if (!child) {
       return null;
     }
-    child.requestStop(reason, timeoutMs);
+    child.requestStop(reason);
     return this.getState(instanceId)!;
   }
 
   async waitForExit(instanceId: string, timeoutMs?: number) {
     const child = this.processes.get(instanceId);
     return (
-      !child || child.waitForExit(timeoutMs ?? child.stopGraceMs() + 2_500)
+      !child ||
+      child.waitForExit(timeoutMs ?? child.stopGraceMs() + EXIT_SETTLE_MS)
     );
   }
 
@@ -348,17 +347,15 @@ export class ProcessSupervisor extends EventEmitter {
     rpcArgs: string[],
     stopReason: ProcessStopReason,
   ): Promise<ProcessState> {
-    return this.withLaunch(instance.name, async () => {
-      const child = this.processes.get(instance.name);
-      if (child && !child.isTerminal()) {
-        const graceMs = child.requestStop(stopReason, 5_000);
-        if (!(await child.waitForExit(graceMs + 2_000)))
-          throw new Error(
-            "Timed out stopping " + instance.name + " before restart",
-          );
-      }
-      return this.start(instance, rpcArgs);
-    });
+    const child = this.processes.get(instance.name);
+    if (child && !child.isTerminal()) {
+      child.requestStop(stopReason, 5_000);
+      if (!(await this.waitForExit(instance.name)))
+        throw new Error(
+          "Timed out stopping " + instance.name + " before restart",
+        );
+    }
+    return this.start(instance, rpcArgs);
   }
 
   private emitEvent(
