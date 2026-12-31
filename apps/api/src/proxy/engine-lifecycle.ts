@@ -9,6 +9,7 @@ import {
   requestLlamaModelAction,
   requestLlamaSlotAction,
 } from "../llama/probe.js";
+import { forgetResidencyHealth } from "./instance-health-cache.js";
 import {
   addApiProxySavedSlotId,
   apiProxySlotFilename,
@@ -57,6 +58,7 @@ export async function changeModel(
   if (!descriptor.proxy.modelLoadUnload || !driver.model)
     throw new Error(descriptor.displayName + " does not support model actions");
   await driver.model(instance, action, model);
+  forgetResidencyHealth(instance.name);
 }
 
 export async function changeSlot(

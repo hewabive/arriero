@@ -375,6 +375,7 @@ export async function getInstanceHealthSummary(
 
   return {
     instanceId: instance.name,
+    kind: instance.kind,
     status: derived.status,
     reason: derived.reason,
     actions: actionsFor(runtime, preflight.ok),

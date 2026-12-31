@@ -122,6 +122,7 @@ function health(
   healthEndpoint.status = input.healthStatus ?? healthEndpoint.status;
   return {
     instanceId: "instance-a",
+    kind: "llama-server",
     status: input.status ?? "ready",
     reason: "test",
     actions: {
@@ -994,8 +995,14 @@ test("remote Python engine slots use the serialized health limit across aliases 
   );
 });
 
-test("remote configured capacity stays unknown for old peers, unset limits, drift, and routers", () => {
-  for (const mode of ["old-peer", "unset", "drift", "router"] as const) {
+test("remote configured capacity follows the owner and stays unknown for old peers, unset limits and routers", () => {
+  for (const mode of [
+    "old-peer",
+    "unset",
+    "drift",
+    "pinned-drift",
+    "router",
+  ] as const) {
     const summary = health();
     summary.configuredLimit = 4;
     if (mode === "router") {
@@ -1009,8 +1016,12 @@ test("remote configured capacity stays unknown for old peers, unset limits, drif
         JSON.stringify({
           ...summary,
           configuredLimit:
-            mode === "old-peer" ? undefined : mode === "unset" ? null : 4,
-          configDrift: mode === "drift",
+            mode === "old-peer"
+              ? undefined
+              : mode === "unset" || mode === "drift"
+                ? null
+                : 4,
+          configDrift: mode === "drift" || mode === "pinned-drift",
         }),
       ),
     );
@@ -1023,8 +1034,46 @@ test("remote configured capacity stays unknown for old peers, unset limits, drif
       remoteManagedTargetIds: new Set(["target-a"]),
       remoteHealthByTargetId: new Map([["target-a", remoteHealth]]),
     });
-    assert.equal(snapshot.targets[0]?.availableSlots, null, mode);
+    assert.equal(
+      snapshot.targets[0]?.availableSlots,
+      mode === "pinned-drift" ? 4 : null,
+      mode,
+    );
   }
+});
+
+test("a remote configured server reports process readiness like a local one", () => {
+  const state = (
+    change: Partial<InstanceHealthSummary>,
+    model: string | null = "unlisted",
+  ) => {
+    const summary = { ...health(), ...change };
+    summary.probe.llama = null;
+    summary.probe.models = endpoint({ data: [{ id: "listed" }] });
+    const remoteHealth = InstanceHealthSummarySchema.parse(
+      JSON.parse(JSON.stringify(summary)),
+    );
+    return availabilitySnapshot({
+      targets: [target({ endpointId: "remote:ny:remote-a", model })],
+      endpoints: [remoteEndpoint()],
+      instances: [],
+      healthByInstanceId: new Map(),
+      remoteManagedTargetIds: new Set(["target-a"]),
+      remoteHealthByTargetId: new Map([["target-a", remoteHealth]]),
+    }).targets[0]?.state;
+  };
+  assert.equal(state({ kind: "openai-server" }), "ready");
+  assert.equal(
+    state({ kind: "openai-server", status: "stopping" }, null),
+    "loading",
+  );
+  assert.equal(state({ kind: "vllm" }), "unknown");
+  assert.equal(state({ kind: null }), "unknown");
+  assert.equal(
+    InstanceHealthSummarySchema.parse({ ...health(), kind: "future-engine" })
+      .kind,
+    null,
+  );
 });
 
 test("remote llama capacity probes and logs take precedence over the configured health limit", () => {

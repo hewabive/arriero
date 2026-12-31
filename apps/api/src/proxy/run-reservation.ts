@@ -4,6 +4,7 @@ import {
 } from "@arriero/core";
 
 import { listInstances } from "../instances/repository.js";
+import { residentMemory } from "../process/runtime-endpoint.js";
 import { listMemoryPools } from "../resources/repository.js";
 import {
   computeDomainCoordinator,
@@ -54,7 +55,7 @@ export function apiProxyReservationScope(
   const names = new Set([instanceName]);
   if (domains.length > 0) {
     for (const instance of instances) {
-      const drawn = computeDomains(instance.memory, pools);
+      const drawn = computeDomains(residentMemory(instance), pools);
       if (drawn.some((domain) => domains.includes(domain))) {
         names.add(instance.name);
       }
@@ -130,7 +131,7 @@ export function apiProxyReservationDiagnostic(
   };
 }
 
-function activeReservedRequests(instanceNames: Set<string>): string[] {
+export function activeInstanceRequests(instanceNames: Set<string>): string[] {
   return [...apiProxyInflight.activeTargetIds()].filter((targetId) => {
     const name = apiProxyTargetInstanceName(
       targetId,
@@ -193,12 +194,12 @@ export async function reserveApiProxyInstances(input: {
   };
   const names = new Set(scope.instanceNames);
   const drained = await waitFor(
-    () => (activeReservedRequests(names).length === 0 ? true : null),
+    () => (activeInstanceRequests(names).length === 0 ? true : null),
     input.drainTimeoutMs,
     input.signal,
   );
   if (drained === null) {
-    const active = activeReservedRequests(names);
+    const active = activeInstanceRequests(names);
     release();
     throw new ApiProxyReservationError(
       input.signal?.aborted

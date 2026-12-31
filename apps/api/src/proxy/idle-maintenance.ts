@@ -11,6 +11,7 @@ import { logger } from "../logger.js";
 import { listMemoryPools } from "../resources/repository.js";
 import { schedulerPoolInputs } from "../resources/ledger.js";
 import { changeModel, changeSlot } from "./engine-lifecycle.js";
+import { STOP_EXIT_TIMEOUT_MS } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { residentMemory } from "../process/runtime-endpoint.js";
@@ -23,7 +24,10 @@ import {
   schedulerTargetPreemptible,
 } from "./engine-capabilities.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
-import { reservedApiProxyInstanceNames } from "./run-reservation.js";
+import {
+  activeInstanceRequests,
+  reservedApiProxyInstanceNames,
+} from "./run-reservation.js";
 import { computeDomains } from "./resource-domains.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
 import {
@@ -59,6 +63,9 @@ export async function buildApiProxyPlanRequest(input: {
       ? { extraTarget: input.extraTarget }
       : {}),
     ...(input.residency !== undefined ? { residency: input.residency } : {}),
+    ...(input.mode === "request" && input.requestedTargetId !== undefined
+      ? { requestedTargetId: input.requestedTargetId }
+      : {}),
   });
   const runtimeByTargetId = new Map(
     runtime.snapshot.targets.map((target) => [target.targetId, target]),
@@ -165,6 +172,16 @@ function logExecutedIdleAction(action: ApiProxySchedulerAction) {
   );
 }
 
+function interruptsActiveRequest(
+  action: ApiProxySchedulerAction,
+  instanceName: string,
+): boolean {
+  const active = activeInstanceRequests(new Set([instanceName]));
+  return action.type === "stop-instance"
+    ? active.length > 0
+    : active.includes(action.targetId);
+}
+
 async function runApiProxyIdleMaintenancePass() {
   apiProxyPendingResume.sweep();
   const preview = await getApiProxyPlanPreview({ mode: "idle" });
@@ -207,6 +224,9 @@ async function runApiProxyIdleMaintenancePass() {
     }
     try {
       for (const action of actions) {
+        if (interruptsActiveRequest(action, instance.name)) {
+          break;
+        }
         if (action.type === "save-slot" && action.slotId !== null) {
           await changeSlot(instance, "save", action.slotId, action.targetId);
           logExecutedIdleAction(action);
@@ -216,6 +236,14 @@ async function runApiProxyIdleMaintenancePass() {
         } else if (action.type === "stop-instance") {
           supervisor.stop(instance.name, "idle");
           logExecutedIdleAction(action);
+          if (
+            !(await supervisor.waitForExit(instance.name, STOP_EXIT_TIMEOUT_MS))
+          ) {
+            logger.warn(
+              { instanceId: instance.name },
+              "instance is still running after an idle stop",
+            );
+          }
         }
       }
     } finally {

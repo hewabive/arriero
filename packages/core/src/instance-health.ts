@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { InstanceKindSchema } from "./instance.js";
 import { EndpointProbeSchema, LlamaModelDiagnosticsSchema } from "./llama.js";
 import { MemoryAssessmentSummarySchema } from "./memory-assessment.js";
 import {
@@ -138,6 +139,7 @@ export const ReasoningTemplateIssueSchema = z.enum(["strict", "tolerant"]);
 
 export const InstanceHealthSummarySchema = z.object({
   instanceId: z.string(),
+  kind: InstanceKindSchema.nullable().default(null).catch(null),
   status: InstanceHealthSummaryStatusSchema,
   reason: z.string(),
   actions: InstanceHealthActionsSchema,

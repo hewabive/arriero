@@ -6,6 +6,7 @@ import { configuredPolicy } from "../process/runtime-endpoint.js";
 import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import {
   ProcessActionHttpError,
+  STOP_EXIT_TIMEOUT_MS,
   actionErrorProxyMessage,
   startOrRecoverManagedInstance,
   stopManagedInstance,
@@ -17,8 +18,6 @@ import {
   type ApiProxyPublicExecutorResult,
 } from "./public-executor.js";
 import { removeApiProxySavedSlotId } from "./repository.js";
-
-const EVICTION_EXIT_TIMEOUT_MS = 12_500;
 
 function requiresSwap(
   preview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
@@ -83,7 +82,7 @@ function runReadinessExecutor(
       try {
         await stopManagedInstance(instance.name, {
           reason: "eviction",
-          waitForExitMs: EVICTION_EXIT_TIMEOUT_MS,
+          waitForExitMs: STOP_EXIT_TIMEOUT_MS,
         });
       } catch (error) {
         if (error instanceof ProcessActionHttpError && error.status === 404) {

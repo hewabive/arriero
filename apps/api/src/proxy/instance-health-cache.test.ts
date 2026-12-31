@@ -1,9 +1,12 @@
 import type { Instance } from "@arriero/core";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import {
+  forgetResidencyHealth,
   getResidencyHealth,
   refreshResidencyHealth,
   resetResidencyHealthCache,
@@ -33,7 +36,7 @@ test("residency cache serves the stored value until refreshed", async () => {
   const cached = await getResidencyHealth(inst, []);
   assert.equal(cached, first);
 
-  const refreshed = await getResidencyHealth(inst, [], { fresh: true });
+  const refreshed = await getResidencyHealth(inst, [], "live");
   assert.notEqual(refreshed, first);
 
   const afterRefresh = await getResidencyHealth(inst, []);
@@ -50,4 +53,40 @@ test("refreshResidencyHealth prunes instances that are no longer targets", async
   await refreshResidencyHealth([], []);
   const afterPrune = await getResidencyHealth(inst, []);
   assert.notEqual(afterPrune, warmed);
+});
+
+test("a hanging neighbor contributes its last known health until it is forgotten", async (t) => {
+  resetResidencyHealthCache();
+  let hanging = false;
+  const server = createServer((request, response) => {
+    request.resume();
+    if (!hanging) response.end("{}");
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const inst = instance({
+    name: "residency-cache-slow",
+    kind: "vllm",
+    status: "running",
+    args: {
+      "--host": "127.0.0.1",
+      "--port": (server.address() as AddressInfo).port,
+    },
+  });
+  const known = await getResidencyHealth(inst, [], "live");
+  assert.equal(known.probe.health.ok, true);
+
+  hanging = true;
+  assert.equal(await getResidencyHealth(inst, [], "prompt"), known);
+  await refreshResidencyHealth([inst], [inst]);
+  assert.equal(await getResidencyHealth(inst, []), known);
+
+  forgetResidencyHealth(inst.name);
+  const measured = await getResidencyHealth(inst, [], "prompt");
+  assert.equal(measured.probe.health.ok, false);
 });

@@ -9,6 +9,7 @@ import { getApiEndpointById } from "./endpoints.js";
 import {
   getResidencyHealth,
   refreshResidencyHealth,
+  type ResidencyFreshness,
 } from "./instance-health-cache.js";
 import {
   listApiProxyRuntimeMetadata,
@@ -26,9 +27,9 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   extraTarget?: ApiProxyTargetRecord | undefined;
   purpose?: "diagnostics" | "scheduling" | undefined;
   residency?: "cached" | "live" | undefined;
+  requestedTargetId?: string | undefined;
 }) {
   const diagnostics = (options?.purpose ?? "diagnostics") === "diagnostics";
-  const fresh = options?.residency !== "cached";
   const baseTargets = listApiProxyTargets();
   const candidate = options?.extraTarget ?? null;
   const targets =
@@ -51,6 +52,18 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   const targetInstances = instances.filter((instance) =>
     targetInstanceIds.has(instance.name),
   );
+  const requestedTarget = targets.find(
+    (target) => target.id === options?.requestedTargetId,
+  );
+  const requestedInstanceId = requestedTarget
+    ? resolveApiProxyTarget(requestedTarget, instances, endpoints).instanceId
+    : null;
+  const freshnessOf = (instanceId: string): ResidencyFreshness => {
+    if (options?.residency === "cached") return "cached";
+    return requestedTarget && instanceId !== requestedInstanceId
+      ? "prompt"
+      : "live";
+  };
   const activeTargetIds = apiProxyInflight.activeTargetIds();
   const [healthEntries, remote, delegatedInflight] = await Promise.all([
     Promise.all(
@@ -60,7 +73,11 @@ export async function getApiProxyRuntimeSnapshot(options?: {
             instance.name,
             diagnostics
               ? await getInstanceHealthSummary(instance, { peers })
-              : await getResidencyHealth(instance, peers, { fresh }),
+              : await getResidencyHealth(
+                  instance,
+                  peers,
+                  freshnessOf(instance.name),
+                ),
           ] as const,
       ),
     ),

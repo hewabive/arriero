@@ -31,6 +31,7 @@ import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { computeDomainCoordinator } from "../proxy/domain-coordinator.js";
 import { executeApiProxyModelSubRequest } from "../proxy/fusion.js";
 import { changeModel, changeSlot } from "../proxy/engine-lifecycle.js";
+import { apiProxyInflight } from "../proxy/inflight.js";
 import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
 import { registerConfigRoutes } from "../routes/config.routes.js";
@@ -442,10 +443,15 @@ test(
         [...computeDomainCoordinator.busyTargetIds()],
         [alias.target.id],
       );
+      assert.ok(apiProxyInflight.activeTargetIds().has(alias.target.id));
     } finally {
       release();
     }
     assert.equal((await fusion).ok, true);
+    assert.equal(
+      apiProxyInflight.activeTargetIds().has(alias.target.id),
+      false,
+    );
     const stream = await waiting;
     assert.match(await stream.text(), /echo from-snapshot/);
   },

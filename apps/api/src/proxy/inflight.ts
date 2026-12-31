@@ -210,6 +210,7 @@ function toView(entry: InflightEntry, at: number): ApiProxyInflightRequest {
 
 export class ApiProxyInflightRegistry {
   private readonly entries = new Map<string, InflightEntry>();
+  private readonly branches = new Set<{ targetId: string }>();
   private holds: ContinuationHold[] = [];
   private readonly clock: () => number;
   private readonly endedRetainMs: number;
@@ -456,8 +457,18 @@ export class ApiProxyInflightRegistry {
     return count;
   }
 
+  beginBranch(targetId: string): () => void {
+    const branch = { targetId };
+    this.branches.add(branch);
+    return () => {
+      this.branches.delete(branch);
+    };
+  }
+
   activeTargetIds(): Set<string> {
-    const targetIds = new Set<string>();
+    const targetIds = new Set(
+      [...this.branches].map((branch) => branch.targetId),
+    );
     for (const entry of this.entries.values()) {
       if (entry.endedAt === null && entry.targetId !== null) {
         targetIds.add(entry.targetId);
@@ -584,6 +595,7 @@ export class ApiProxyInflightRegistry {
 
   reset(): void {
     this.entries.clear();
+    this.branches.clear();
     this.holds = [];
   }
 }

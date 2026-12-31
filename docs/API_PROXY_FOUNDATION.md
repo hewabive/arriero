@@ -321,9 +321,9 @@ Lifecycle actions and llama-specific forward-path features are gated on per-engi
 `getApiProxyRuntimeSnapshot` feeds both the planner and the UI, but those need different things, so it takes two orthogonal flags and the request path must stay read-only over background-reconciled state (a slow/unreachable target — remote rpc fabric, hung instance — must never sit on a request's critical path).
 
 - `purpose` — `"scheduling"` skips the network start-preflight (`getInstanceHealthSummary({checkStartAvailability:false})`: no port-availability bind, no rpc-worker RTT) and reads remote-target health cache-only; `"diagnostics"` (default) computes full live health (preflight, logs, swap, numa, live remote) for the admin dashboard / `/api/proxy/runtime`. Both feed the same `buildApiProxyRuntimeSnapshot`, so there is one `state` derivation, not two. The public listing endpoints (`/v1/models`, `/api/public/status`) only need each target's `state`, so they serve `"scheduling"` + `"cached"` too — an infrequent probe must not pay a live multi-instance health fan-out (~1.6 s → ~4 ms).
-- `residency` — `"cached"` reads per-instance scheduling health from `proxy/instance-health-cache.ts`; `"live"` (default) recomputes and writes the cache. The per-request initial plan context (`serveResolvedTarget` → `buildApiProxyPlanContext`) and the public listing endpoints (`getCachedApiProxyRuntimeSnapshot`, a 2 s memo over the scheduling snapshot) use `"cached"`; the executor's re-fetch after a start/load, fusion, idle and route-explain stay `"live"` so the executor observes its own actions.
+- `residency` — `"cached"` reads per-instance scheduling health from `proxy/instance-health-cache.ts`; `"live"` (default) recomputes and writes the cache. The per-request initial plan context (`serveResolvedTarget` → `buildApiProxyPlanContext`) and the public listing endpoints (`getCachedApiProxyRuntimeSnapshot`, a 2 s memo over the scheduling snapshot) use `"cached"`; the executor's re-fetch after a start/load, fusion, idle and route-explain stay `"live"` so the executor observes its own actions. A `"live"` request plan waits in full only for the requested target's instance: any other instance whose health takes longer than 250 ms contributes its last known state for the same process, so one hanging `/health` cannot delay another server's cold start or a Fusion branch. A model load or unload forgets the cached state of its instance.
 
-`startApiProxyRuntimeReconcileLoop` (~1s) keeps the residency cache and the remote-health cache warm; `buildApiProxyPlanContext` builds the snapshot once per request and threads it through gateway → lease → readiness (the resumable path rebuilds a fresh preview only on preemption retries). Server-generation timing enrichment (`applyServerGenerationTiming`, sourced from llama-server log lines) is deferred off the response via `recordTraceWithDeferredTiming` and never blocks the client. Net effect: a ready local target proxies within ~15 ms of hitting the instance directly, flat in the number of targets / remote nodes / rpc workers.
+`startApiProxyRuntimeReconcileLoop` (~1s) keeps the residency cache and the remote-health cache warm and leaves a slow instance probe running instead of waiting for it; `buildApiProxyPlanContext` builds the snapshot once per request and threads it through gateway → lease → readiness (the resumable path rebuilds a fresh preview only on preemption retries). Server-generation timing enrichment (`applyServerGenerationTiming`, sourced from llama-server log lines) is deferred off the response via `recordTraceWithDeferredTiming` and never blocks the client. Net effect: a ready local target proxies within ~15 ms of hitting the instance directly, flat in the number of targets / remote nodes / rpc workers.
 
 See `proxy-latency` commit series and `docs/STATUS_LAYERS.md` (L2/L3) for the state derivation reused here.
 
@@ -335,7 +335,8 @@ self-update drain (`docs/STREAM_RESUME.md` § Self-update drain) and differs in 
 refuses every request, a reservation only those bound for the reserved instances.
 
 - **Scope** — the benchmarked instance plus every instance drawing from one of its pools
-  (`apiProxyReservationScope`); `GET /api/benchmark/reservation-preview` lists them with the proxy
+  (`apiProxyReservationScope`). A running configured server counts with the draws it was launched
+  with, the benchmarked instance with its current ones, because the replay restarts it; `GET /api/benchmark/reservation-preview` lists them with the proxy
   targets that will refuse. External endpoints are never reserved. A target maps to its instance
   through its endpoint id, the ephemeral `serve:` and `endpoint:` targets included
   (`proxy/target-instance.ts:apiProxyTargetInstanceName`, shared with the slot estimate).
@@ -346,10 +347,11 @@ refuses every request, a reservation only those bound for the reserved instances
   The token counter reports a reserved instance as unavailable, so the counting node's
   `onUnavailable` setting decides.
 - **Background actions** — idle maintenance pins reserved targets, so an engine that looks idle
-  between benchmark requests is never unloaded mid-run.
+  between benchmark requests is never unloaded mid-run. Outside a reservation it leaves an instance
+  running while any proxy request or Fusion branch to it is in flight, through whichever target.
 - **Drain and exclusion** — `reserveApiProxyInstances` registers the reservation first, so new
-  requests are refused from that moment, then waits until no proxy request to a reserved target is
-  in flight, then takes the maintenance lease over the reserved compute domains and holds it for the
+  requests are refused from that moment, then waits until no proxy request or Fusion branch to a reserved
+  target is in flight, then takes the maintenance lease over the reserved compute domains and holds it for the
   run (`docs/RESOURCE_MANAGEMENT.md` § How the axes drive the proxy). On a drain timeout the run
   fails, naming the requests still active. The reservation lives in memory: the run releases it on
   every exit path, and a manager crash drops it together with the run.

@@ -9,6 +9,7 @@ import {
   type ApiProxyTargetRuntime,
   type Instance,
   type InstanceHealthSummary,
+  type InstanceKind,
   type EndpointProbe,
 } from "@arriero/core";
 
@@ -195,6 +196,16 @@ function stateFromHealth(
   return processStateFromHealth(health);
 }
 
+function managedStateFromHealth(
+  target: ApiProxyTargetRecord,
+  kind: InstanceKind | null,
+  health: InstanceHealthSummary,
+): DerivedState {
+  return kind === "openai-server"
+    ? configuredStateFromHealth(health)
+    : stateFromHealth(target, health);
+}
+
 function baseState(input: {
   target: ApiProxyTargetRecord;
   instanceId: string | null;
@@ -214,10 +225,11 @@ function baseState(input: {
   if (!input.health) {
     return { state: "unknown", activeRequests: 0, detail: null };
   }
-  if (input.instance.kind === "openai-server") {
-    return configuredStateFromHealth(input.health);
-  }
-  return stateFromHealth(input.target, input.health);
+  return managedStateFromHealth(
+    input.target,
+    input.instance.kind,
+    input.health,
+  );
 }
 
 function remoteDerivedState(
@@ -235,7 +247,7 @@ function remoteDerivedState(
       detail: processErrorDetail(health),
     };
   }
-  const base = stateFromHealth(target, health);
+  const base = managedStateFromHealth(target, health.kind, health);
   if (inFlight && stateIsIdle(base.state)) {
     return {
       state: base.state,
@@ -472,6 +484,12 @@ export function buildApiProxyRuntimeSnapshot(input: {
       }),
     ),
   };
+}
+
+export function markApiProxyTargetUsed(targetId: string) {
+  const tracker = trackerFor(targetId);
+  tracker.idleSince = null;
+  tracker.lastRequestAt = new Date().toISOString();
 }
 
 export function resetApiProxyRuntimeTrackers() {

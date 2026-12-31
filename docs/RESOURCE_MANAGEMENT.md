@@ -150,7 +150,7 @@ the wait is bounded only by the request's own timeout/abort.
 Without memory draws the proxy skips compute arbitration. A configured OpenAI
 server can still enforce its own per-instance concurrency limit across aliases
 and Fusion branches. These slots do not enable preemption or stream reconstruction.
-The proxy waits for a stopped process to exit before starting a replacement.
+The proxy waits for a process it evicted or stopped as idle to exit before starting a replacement.
 A router can unload a model and keep its process running.
 
 What Phase 3 added is **arbitration**: the multi-holder,

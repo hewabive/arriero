@@ -173,8 +173,10 @@ to avoid colliding with a same-named local instance in downstream local lookups
 The summary also carries the nullable, engine-independent `configuredLimit`, computed by the owning
 node from its instance args through `parseInstanceConcurrencyLimit`. It supplies the slot-capacity
 fallback for remote vLLM, SGLang and KTransformers targets, after native llama slot probes and logs.
-The owner returns `null` for an unknown limit, configuration drift or a router instance; older peers
-that omit the field are read as `null`. Without native slot telemetry, available capacity subtracts
+The owner returns `null` for an unknown limit, a router instance, or configuration drift unless the
+limit is pinned at launch, and the entry node trusts the value it receives. Older peers that omit the
+field are read as `null`. The summary's nullable `kind` lets the entry node judge a remote
+`openai-server` by process readiness, as it does a local one, instead of by its `/v1/models` list. Without native slot telemetry, available capacity subtracts
 only the demand observed by the entry node (including queued requests, continuation holds and the
 release cooldown), so traffic entering through another manager is not measured by this estimate.
 

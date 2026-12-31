@@ -155,6 +155,22 @@ test("reserving waits for proxy requests already running on the instance", async
   handle.release();
 });
 
+test("reserving waits for a fusion branch on an instance without draws", async () => {
+  const name = instance([]);
+  const endBranch = apiProxyInflight.beginBranch(target(name).id);
+  const reserve = (drainTimeoutMs: number) =>
+    reserveApiProxyInstances({
+      runId: "run-branch",
+      label: "replay",
+      instanceName: name,
+      expectedEndAt: null,
+      drainTimeoutMs,
+    });
+  await assert.rejects(reserve(300), /still running/);
+  endBranch();
+  (await reserve(1000)).release();
+});
+
 test("the maintenance lease holds the instance's pools while reserved", async () => {
   const name = instance([{ poolId: "host", bytes: 1 }]);
   const handle = await reserveApiProxyInstances({

@@ -19,6 +19,8 @@ import type { ProcessStopReason } from "./runs-repository.js";
 import { liveStaleProcessRun, stopStaleProcess } from "./stale.js";
 import { supervisor } from "./supervisor.js";
 
+export const STOP_EXIT_TIMEOUT_MS = 12_500;
+
 function assertWorkerNotReferenced(instance: Instance, force: boolean): void {
   if (force || instance.kind !== "rpc-worker") {
     return;

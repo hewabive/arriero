@@ -15,6 +15,7 @@ import {
   buildApiProxyPlanRequest,
   getApiProxyPlanPreview,
 } from "./idle-maintenance.js";
+import { apiProxyInflight } from "./inflight.js";
 import { asObject, isRecord } from "./json.js";
 import {
   resolveApiProxyRouteChain,
@@ -57,6 +58,7 @@ import { applyProxyStreamHealth } from "./stream-health.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import { isToolContinuation } from "./tool-continuation.js";
 import { translatedAnthropicResumableCodec } from "./translation.js";
+import { markApiProxyTargetUsed } from "./runtime.js";
 import { resolveApiProxyUpstreamContext } from "./upstream-context.js";
 import { createApiProxyTokenCounter } from "./token-count.js";
 
@@ -74,14 +76,30 @@ export type ApiProxyModelSubRequestResult =
     }
   | { ok: false; diagnostic: ApiProxyProtocolDiagnostic };
 
-export async function executeApiProxyModelSubRequest(input: {
+type ApiProxyModelSubRequest = {
   targetId: string;
   operation: ApiProxyProtocolOperation;
   body: unknown;
   model: ApiProxyModelRecord;
   signal?: AbortSignal | undefined;
   fetchImpl?: typeof fetch | undefined;
-}): Promise<ApiProxyModelSubRequestResult> {
+};
+
+export async function executeApiProxyModelSubRequest(
+  input: ApiProxyModelSubRequest,
+): Promise<ApiProxyModelSubRequestResult> {
+  const endBranch = apiProxyInflight.beginBranch(input.targetId);
+  try {
+    return await runModelSubRequest(input);
+  } finally {
+    endBranch();
+    markApiProxyTargetUsed(input.targetId);
+  }
+}
+
+async function runModelSubRequest(
+  input: ApiProxyModelSubRequest,
+): Promise<ApiProxyModelSubRequestResult> {
   const fail = (
     diagnostic: ApiProxyProtocolDiagnostic,
   ): ApiProxyModelSubRequestResult => ({ ok: false, diagnostic });

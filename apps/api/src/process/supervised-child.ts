@@ -138,9 +138,8 @@ export class SupervisedChild<TReason extends string> {
     }) => string,
   ): void {
     const startedAt = nowIso();
-    const filteredStream = createWriteStream(plan.logPath, { flags: "a" });
-    filteredStream.on("error", () => undefined);
-    filteredStream.write(
+    appendFileSync(
+      plan.logPath,
       [
         `# arriero filtered log for ${this.options.logLabel}`,
         config.logs.filterRoutineProbeRequests
@@ -150,6 +149,8 @@ export class SupervisedChild<TReason extends string> {
         "",
       ].join("\n"),
     );
+    const filteredStream = createWriteStream(plan.logPath, { flags: "a" });
+    filteredStream.on("error", () => undefined);
     appendFileSync(
       plan.rawLogPath,
       [

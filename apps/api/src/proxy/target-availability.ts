@@ -229,11 +229,13 @@ function availableTargetSlots(input: TargetSlotInput): number | null {
   const props = probes?.props.ok ? asObject(probes.props.body) : null;
   if (props?.is_sleeping === true) return 0;
   const measured = measuredSlots(probes?.slots);
-  const configuredLimit =
-    (!health.configDrift || instance?.kind === "openai-server") && !router
-      ? (health.configuredLimit ??
-        (instance ? parseInstanceConcurrencyLimit(instance) : undefined))
+  const declaredLimit =
+    instance && !health.configDrift
+      ? parseInstanceConcurrencyLimit(instance)
       : undefined;
+  const configuredLimit = router
+    ? undefined
+    : (health.configuredLimit ?? declaredLimit);
   const limit =
     measured?.total ??
     positiveInteger(props?.total_slots) ??
