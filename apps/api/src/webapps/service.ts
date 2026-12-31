@@ -17,20 +17,39 @@ import {
 } from "./launch.js";
 import { webappDataDir } from "./paths.js";
 import { checkWebappStartPreflight } from "./preflight.js";
+import { webappRunReconciler } from "./reconcile.js";
 import { latestWebappRun, listOpenWebappRuns } from "./runs-repository.js";
 import { ensureWebappSecretKey } from "./secrets.js";
 import { stopStaleWebapp } from "./stale.js";
 import { webappSupervisor, type WebappRuntimeState } from "./supervisor.js";
 
-export class WebappStartBlockedError extends Error {
-  constructor(readonly issues: WebappPreflightIssue[]) {
+export class WebappLifecycleConflictError extends Error {
+  constructor(
+    message: string,
+    readonly issues: WebappPreflightIssue[] = [],
+  ) {
+    super(message);
+  }
+}
+
+class WebappStartBlockedError extends WebappLifecycleConflictError {
+  constructor(issues: WebappPreflightIssue[]) {
     super(
       issues
         .filter((issue) => issue.level === "error")
         .map((issue) => issue.message)
         .join("; ") || "webapp start blocked",
+      issues,
     );
     this.name = "WebappStartBlockedError";
+  }
+}
+
+function assertWebappReconciled(name: string) {
+  if (webappRunReconciler.isDeferred(name)) {
+    throw new WebappLifecycleConflictError(
+      `Webapp ${name} is awaiting process reconciliation. Retry after recovery.`,
+    );
   }
 }
 
@@ -64,6 +83,7 @@ export async function startWebapp(
   if (!record) {
     return null;
   }
+  assertWebappReconciled(name);
   const current = webappSupervisor.getState(name);
   if (current && isActiveProcessStatus(current.status)) {
     return current;
@@ -109,14 +129,20 @@ export async function stopWebapp(
 }
 
 export async function stopWebappForDelete(name: string): Promise<void> {
+  assertWebappReconciled(name);
   webappSupervisor.stop(name, "delete", 2_000);
-  await webappSupervisor.waitForStopped(name, 2_500);
+  if (!(await webappSupervisor.waitForStopped(name, 2_500))) {
+    throw new WebappLifecycleConflictError(
+      `Timed out stopping webapp ${name} before deletion`,
+    );
+  }
   await stopStaleWebapp(name, "delete", 2_000);
 }
 
 export async function restartWebapp(
   name: string,
 ): Promise<WebappRuntimeState | null> {
+  assertWebappReconciled(name);
   const runtime = webappSupervisor.getState(name);
   if (runtime && isActiveProcessStatus(runtime.status)) {
     webappSupervisor.stop(name, "operator", 5_000);

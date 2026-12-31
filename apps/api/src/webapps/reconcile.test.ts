@@ -1,16 +1,27 @@
+import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 
 import { isPidAlive } from "../process/pid.js";
-import { listWebappRecords, resetWebappsCache } from "./config-files.js";
+import { registerWebappRoutes } from "../routes/webapps.routes.js";
+import {
+  getWebappRecord,
+  listWebappRecords,
+  resetWebappsCache,
+} from "./config-files.js";
 import { serializeWebappLaunchSnapshot } from "./launch.js";
+import { webappDataDir } from "./paths.js";
 import { webappRunReconciler } from "./reconcile.js";
 import { createWebapp } from "./repository.js";
-import { createWebappRun, latestWebappRun } from "./runs-repository.js";
+import {
+  createWebappRun,
+  deleteWebappRuns,
+  latestWebappRun,
+} from "./runs-repository.js";
 import { webappSupervisor } from "./supervisor.js";
 
 beforeEach(() => {
@@ -191,6 +202,71 @@ test("a running webapp is adopted once its quarantined file is fixed", async (t)
   assert.ok(await webappSupervisor.waitForStopped(name, 5000));
   assert.equal(latestWebappRun(name)?.stopReason, "operator");
   assert.equal(isPidAlive(pid), false);
+});
+
+test("a restored webapp keeps its run, logs and data until adoption and exit", async (t) => {
+  const app = new Hono();
+  registerWebappRoutes(app);
+  const name = "restoring-webapp";
+  const url = "/api/webapps/" + name;
+  const pid = await spawnSleep();
+  t.after(() => {
+    if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+  });
+  const run = seedOpenRun({ name, pid, snapshotBinaryPath: "/bin/sleep" });
+  const rawLog = latestWebappRun(name)?.rawLogPath;
+  assert.ok(rawLog);
+  mkdirSync(webappDataDir(name), { recursive: true });
+  const data = join(webappDataDir(name), "data");
+  writeFileSync(data, "preserve");
+  assert.equal(webappRunReconciler.reconcile([], new Set([name])).deferred, 1);
+  makeRecord(name);
+  for (const action of ["start", "restart"]) {
+    const response = await app.request(url + "/" + action, { method: "POST" });
+    assert.equal(response.status, 409);
+    assert.match(await response.text(), /reconciliation/);
+  }
+  const remove = () => app.request(url, { method: "DELETE" });
+  assert.equal((await remove()).status, 409);
+  assert.ok(getWebappRecord(name));
+  assert.equal(latestWebappRun(name)?.id, run);
+  assert.ok(isPidAlive(pid) && existsSync(rawLog) && existsSync(data));
+
+  webappRunReconciler.settleDeferred(listWebappRecords());
+  assert.equal(webappSupervisor.getState(name)?.pid, pid);
+  const timeout = t.mock.method(
+    webappSupervisor,
+    "waitForStopped",
+    async () => false,
+  );
+  const conflict = await remove();
+  timeout.mock.restore();
+  assert.equal(conflict.status, 409);
+  assert.match(await conflict.text(), /Timed out stopping/);
+  assert.ok(getWebappRecord(name));
+  assert.equal(latestWebappRun(name)?.id, run);
+  assert.ok(existsSync(rawLog) && existsSync(data));
+  assert.equal((await remove()).status, 200);
+  assert.equal(isPidAlive(pid), false);
+  assert.equal(latestWebappRun(name), null);
+  assert.ok(!existsSync(rawLog) && !existsSync(data));
+});
+
+test("a replacement webapp cannot adopt a deleted run with the same name", async (t) => {
+  const name = "recreated-webapp";
+  const pid = await spawnSleep();
+  t.after(() => {
+    if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+  });
+  seedOpenRun({ name, pid, snapshotBinaryPath: "/bin/sleep" });
+  assert.equal(webappRunReconciler.reconcile([], new Set([name])).deferred, 1);
+  deleteWebappRuns(name);
+  makeRecord(name);
+  webappRunReconciler.settleDeferred(listWebappRecords());
+  assert.equal(webappRunReconciler.isDeferred(name), false);
+  assert.equal(webappSupervisor.getState(name), undefined);
+  assert.equal(latestWebappRun(name), null);
+  assert.ok(isPidAlive(pid));
 });
 
 test("reconcile closes webapp runs whose pid is gone", async () => {

@@ -42,7 +42,7 @@ import {
   startWebapp,
   stopWebapp,
   stopWebappForDelete,
-  WebappStartBlockedError,
+  WebappLifecycleConflictError,
 } from "../webapps/service.js";
 import { webappSupervisor } from "../webapps/supervisor.js";
 import { parseJsonBody } from "./validation.js";
@@ -228,7 +228,7 @@ export function registerWebappRoutes(app: Hono) {
       }
       return c.json({ data: state });
     } catch (error) {
-      if (error instanceof WebappStartBlockedError) {
+      if (error instanceof WebappLifecycleConflictError) {
         return c.json({ error: error.message, issues: error.issues }, 409);
       }
       throw error;
@@ -260,7 +260,7 @@ export function registerWebappRoutes(app: Hono) {
       }
       return c.json({ data: state });
     } catch (error) {
-      if (error instanceof WebappStartBlockedError) {
+      if (error instanceof WebappLifecycleConflictError) {
         return c.json({ error: error.message, issues: error.issues }, 409);
       }
       throw error;
@@ -306,6 +306,9 @@ export function registerWebappRoutes(app: Hono) {
     try {
       await stopWebappForDelete(id);
     } catch (error) {
+      if (error instanceof WebappLifecycleConflictError) {
+        return c.json({ error: error.message }, 409);
+      }
       return c.json({ error: (error as Error).message }, 400);
     }
     const deleted = deleteWebapp(id);

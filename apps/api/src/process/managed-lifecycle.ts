@@ -20,6 +20,7 @@ import {
   validateInstancePreflight,
   validateInstanceStartPreflight,
 } from "./preflight.js";
+import { processRunReconciler } from "./reconcile.js";
 import { referencingOrchestrators } from "./rpc-preflight.js";
 import { resolveRpcArgs } from "./rpc-launch.js";
 import type { ProcessStopReason } from "./runs-repository.js";
@@ -151,6 +152,14 @@ export function actionErrorProxyMessage(error: unknown) {
 
 type InstanceRef = Pick<Instance, "name">;
 
+function assertInstanceReconciled(id: string) {
+  if (processRunReconciler.isDeferred(id)) {
+    throw new InstanceLifecycleConflictError(
+      `Instance ${id} is awaiting process reconciliation. Retry after recovery.`,
+    );
+  }
+}
+
 async function withManagedLaunch(
   { name: id }: InstanceRef,
   launch: (instance: Instance) => Promise<RuntimeState>,
@@ -159,6 +168,7 @@ async function withManagedLaunch(
   if (!instance) {
     throw new ProcessActionHttpError("instance not found", 404);
   }
+  assertInstanceReconciled(id);
   return supervisor.withLaunch(id, () => launch(instance));
 }
 
@@ -225,6 +235,7 @@ export async function stopManagedInstance(
 export async function deleteManagedInstance(id: string): Promise<boolean> {
   const record = getInstanceRecord(id);
   if (!record) return false;
+  assertInstanceReconciled(id);
   return supervisor.deleteAfterExit(id, async () => {
     try {
       await stopStaleProcess(id, "delete", 2_000);

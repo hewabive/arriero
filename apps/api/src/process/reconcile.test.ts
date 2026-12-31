@@ -212,6 +212,29 @@ test("a running instance is adopted once its quarantined file is fixed", async (
   assert.equal(isPidAlive(fixed), false);
 });
 
+test("deferred adoption cannot reopen a closed run even if its PID is live", async (t) => {
+  const name = "closed-meanwhile";
+  const pid = await spawnSleep();
+  t.after(() => {
+    if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+  });
+  const id = seedOpenRun({
+    instanceId: name,
+    pid,
+    snapshotBinaryPath: "/bin/sleep",
+  });
+  assert.equal(processRunReconciler.reconcile([], new Set([name])).deferred, 1);
+  updateProcessRun(id, {
+    status: "exited",
+    stoppedAt: new Date().toISOString(),
+  });
+  processRunReconciler.settleDeferred([makeInstance(name, "/bin/sleep")]);
+  assert.equal(processRunReconciler.isDeferred(name), false);
+  assert.equal(supervisor.getState(name), undefined);
+  assert.equal(latestProcessRun(name)?.status, "exited");
+  assert.ok(isPidAlive(pid));
+});
+
 test("reconcile still marks a quarantined run stale on cmdline mismatch", async () => {
   const pid = await spawnSleep();
   try {
@@ -311,6 +334,38 @@ test("reconcile adopts a KTransformers bin/sglang root process", async () => {
 });
 
 const linux = { skip: process.platform !== "linux" };
+
+test(
+  "an unverifiable shutdown tree stays deferred until verification succeeds",
+  linux,
+  async (t) => {
+    const name = "retry-verification";
+    const pid = await spawnSleep();
+    t.after(() => {
+      if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+    });
+    const id = seedOpenRun({
+      instanceId: name,
+      pid,
+      snapshotBinaryPath: "/bin/sleep",
+    });
+    const instance = makeInstance(name, "/bin/sleep");
+    const tree = LinuxShutdownTree.track(pid);
+    tree.begin(60_000);
+    updateProcessRun(id, { status: "stopping", shutdownTree: "{}" });
+    processRunReconciler.reconcile([instance]);
+    assert.ok(processRunReconciler.isDeferred(name));
+    assert.equal(supervisor.getState(name), undefined);
+    assert.ok(listProtectedProcessRuns().some((run) => run.id === id));
+
+    updateProcessRun(id, { shutdownTree: tree.serialize() });
+    process.kill(pid, "SIGKILL");
+    assert.ok(await waitFor(() => !isPidAlive(pid)));
+    processRunReconciler.settleDeferred([instance]);
+    assert.equal(processRunReconciler.isDeferred(name), false);
+    assert.equal(latestProcessRun(name)?.status, "exited");
+  },
+);
 
 test(
   "reconcile resumes the original deadline after the group leader exits",

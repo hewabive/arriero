@@ -56,14 +56,25 @@ export class RunReconciler<
   TRun extends OpenRunRow<TReason>,
   TDefinition extends { name: string },
 > {
-  private readonly deferred = new Map<string, OpenRun<TRun>>();
+  private readonly deferred = new Map<
+    string,
+    { run: TRun; tree: LinuxShutdownTree | null }
+  >();
 
   constructor(
     private readonly options: RunReconcilerOptions<TReason, TRun, TDefinition>,
   ) {}
 
+  isDeferred(name: string): boolean {
+    for (const { run } of this.deferred.values()) {
+      if (this.options.definitionName(run) === name) return true;
+    }
+    return false;
+  }
+
   reconcile(definitions: TDefinition[], quarantined = new Set<string>()) {
     const runs = this.options.listOpenRuns();
+    this.deferred.clear();
     const summary = {
       checked: runs.length,
       adopted: 0,
@@ -72,31 +83,32 @@ export class RunReconciler<
       deferred: 0,
     };
     for (const run of runs) {
-      try {
-        const open = this.recover(run);
-        const outcome = this.settle(open, definitions, quarantined);
-        if (outcome === "deferred") this.deferred.set(run.id, open);
-        summary[outcome] += 1;
-      } catch (error) {
-        if (!run.shutdownTree) throw error;
-        logger.warn(
-          { err: error, runId: run.id },
-          "Could not verify stopping process tree",
-        );
-        summary.deferred += 1;
-      }
+      const outcome = this.reconcileRun(run, definitions, quarantined);
+      summary[outcome] += 1;
     }
     this.options.onSettled?.();
     return summary;
   }
 
   settleDeferred(definitions: TDefinition[], quarantined = new Set<string>()) {
-    for (const [id, open] of this.deferred) {
-      const outcome = this.settle(open, definitions, quarantined);
-      if (outcome === "deferred") continue;
-      this.deferred.delete(id);
-      this.options.onSettled?.();
+    const runs = new Map(
+      this.options.listOpenRuns().map((run) => [run.id, run]),
+    );
+    const pending = this.deferred.size;
+    for (const [id, { run: previous }] of this.deferred) {
+      const run = runs.get(id);
+      if (
+        !run ||
+        run.pid !== previous.pid ||
+        this.options.definitionName(run) !==
+          this.options.definitionName(previous)
+      ) {
+        this.deferred.delete(id);
+        continue;
+      }
+      this.reconcileRun(run, definitions, quarantined);
     }
+    if (this.deferred.size !== pending) this.options.onSettled?.();
   }
 
   startDeferredLoop(input: {
@@ -116,10 +128,39 @@ export class RunReconciler<
     );
   }
 
+  private reconcileRun(
+    run: TRun,
+    definitions: TDefinition[],
+    quarantined: Set<string>,
+  ): RunOutcome {
+    try {
+      const open = this.recover(run);
+      const outcome = this.settle(open, definitions, quarantined);
+      if (outcome === "deferred") this.deferred.set(run.id, open);
+      else this.deferred.delete(run.id);
+      return outcome;
+    } catch (error) {
+      if (!run.shutdownTree) throw error;
+      const previous = this.deferred.get(run.id);
+      if (previous?.run.shutdownTree !== run.shutdownTree || previous.tree) {
+        logger.warn(
+          { err: error, runId: run.id },
+          "Could not verify stopping process tree",
+        );
+      }
+      this.deferred.set(run.id, { run, tree: null });
+      return "deferred";
+    }
+  }
+
   private recover(run: TRun): OpenRun<TRun> {
     const pid = parsePidText(run.pid);
     if (!pid || !run.shutdownTree) return { run, pid, tree: null };
-    const tree = LinuxShutdownTree.restore(run.shutdownTree, pid);
+    const previous = this.deferred.get(run.id);
+    const tree =
+      previous?.tree && previous.run.shutdownTree === run.shutdownTree
+        ? previous.tree
+        : LinuxShutdownTree.restore(run.shutdownTree, pid);
     return { run, pid: tree && pid, tree };
   }
 

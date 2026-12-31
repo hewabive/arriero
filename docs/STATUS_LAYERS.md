@@ -55,11 +55,13 @@ gone, even when the server exits first. The tree is persisted with the run, so a
 restarted manager resumes the original deadline. A tree it cannot verify keeps
 the run open instead of being guessed closed.
 
-A run whose instance or webapp file is quarantined at boot is deferred, not
-adopted. `process/run-reconciler.ts`, shared by both domains, re-applies the boot
-rules to it every second: it closes once its processes are gone, and once the
-file is fixed and reloaded the manager takes over the running process or resumes
-the interrupted stop.
+When an instance or webapp file is quarantined at boot, the manager defers
+adoption. Every second, `process/run-reconciler.ts` checks that the same run is
+still open under the same name and PID before applying the boot rules again.
+It closes the run once its processes are gone. After the file is fixed and
+reloaded, the manager takes over the running process or resumes the interrupted
+stop. Until that check completes, start, restart and delete requests for the
+restored definition return HTTP 409. Retry after recovery.
 
 Stopping a `stale` run (`process/stale.ts:stopStaleProcess`) signals a pid this
 manager does not own: SIGTERM → wait → SIGKILL. Both waits and the pid liveness

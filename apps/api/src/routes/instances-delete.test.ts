@@ -20,11 +20,16 @@ import {
 } from "../instances/repository.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import {
+  buildLaunchSnapshot,
+  serializeLaunchSnapshot,
+} from "../process/launch-snapshot.js";
+import {
   restartManagedInstance,
   startManagedInstance,
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
 import { isPidAlive } from "../process/pid.js";
+import { processRunReconciler } from "../process/reconcile.js";
 import {
   createProcessRun,
   latestProcessRun,
@@ -201,6 +206,54 @@ async function serving(t: TestContext, name: string, workerGrace?: 1 | 6) {
   };
   return { ...setup, chat, pid, rawLogPath, logPath, assertProtected };
 }
+
+test("a restored instance cannot be replaced or deleted before adoption", async (t) => {
+  const name = "restored";
+  const server = await fixture(t, name);
+  const snapshot = buildLaunchSnapshot(server.instance);
+  const child = spawn(snapshot.binaryPath, snapshot.cliArgs, {
+    cwd: snapshot.cwd,
+    env: snapshot.env,
+    detached: true,
+    stdio: "ignore",
+  });
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  assert.ok(child.pid);
+  const run = createProcessRun({
+    instanceId: name,
+    pid: child.pid,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    logPath: join(config.logsDir, name + ".log"),
+    rawLogPath: null,
+    launchSnapshot: serializeLaunchSnapshot(snapshot),
+  });
+  assert.equal(processRunReconciler.reconcile([], new Set([name])).deferred, 1);
+  const restored = updateInstance(name, {
+    args: { ...server.instance.args, "--port": String(await unusedPort()) },
+  });
+  assert.ok(restored);
+  for (const action of ["start", "restart"]) {
+    const response = await app.request(server.url + "/" + action, {
+      method: "POST",
+    });
+    assert.equal(response.status, 409);
+    assert.match(await response.text(), /reconciliation/);
+  }
+  assert.equal((await server.remove()).status, 409);
+  assert.equal(supervisor.getState(name), undefined);
+  assert.equal(latestProcessRun(name)?.id, run);
+  assert.deepEqual(server.blockers(), [name]);
+
+  processRunReconciler.settleDeferred([restored]);
+  assert.equal(supervisor.getState(name)?.pid, child.pid);
+  server.release();
+  assert.equal((await server.remove()).status, 200);
+  assert.equal(isPidAlive(child.pid), false);
+  assert.deepEqual(server.blockers(), []);
+});
 
 test("DELETE preserves a stopping server's assets and logs until exit", async (t) => {
   const name = "delayed";
