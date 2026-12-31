@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 
 import { config } from "../config.js";
+import { logger } from "../logger.js";
 import {
   filterRoutineProbeLogChunk,
   type ProbeRequestLogGrammar,
@@ -98,7 +99,9 @@ export class SupervisedChild<TReason extends string> {
   private filteredStream: WriteStream | null = null;
   private tail: RawLogTail | null = null;
   private readonly exitWaiters: Array<() => void> = [];
+  private closingLogs = false;
   private pendingStopReason: TReason | null = null;
+  private pendingStopGraceMs: number | null = null;
   private forceKillTimer: NodeJS.Timeout | null = null;
   private adoptedExitPoll: NodeJS.Timeout | null = null;
 
@@ -197,7 +200,7 @@ export class SupervisedChild<TReason extends string> {
     this.emit("status", `starting pid=${this.pid ?? "unknown"}`);
 
     child.on("spawn", () => {
-      if (this.isTerminal()) {
+      if (this.status !== "starting") {
         return;
       }
       this.status = "running";
@@ -206,6 +209,10 @@ export class SupervisedChild<TReason extends string> {
     });
 
     child.on("error", (error) => {
+      if (this.pid && isPidAlive(this.pid)) {
+        this.emit("error", error.message);
+        return;
+      }
       this.finalize({
         status: "error",
         exitCode: null,
@@ -303,12 +310,14 @@ export class SupervisedChild<TReason extends string> {
   }
 
   requestStop(reason: TReason, timeoutMs?: number): number {
-    const effectiveTimeoutMs = this.stopGraceMs(timeoutMs);
+    const effectiveTimeoutMs =
+      this.pendingStopGraceMs ?? this.stopGraceMs(timeoutMs);
     if (this.isTerminal()) return effectiveTimeoutMs;
 
     if (this.status !== "stopping") {
       this.status = "stopping";
       this.pendingStopReason = reason;
+      this.pendingStopGraceMs = effectiveTimeoutMs;
       this.options.updateRun(this.runId, {
         status: "stopping",
         stopReason: reason,
@@ -340,7 +349,7 @@ export class SupervisedChild<TReason extends string> {
       Number.isFinite(timeoutMs) && timeoutMs > 0
         ? timeoutMs
         : DEFAULT_STOP_TIMEOUT_MS;
-    if (this.isTerminal()) {
+    if (this.isTerminal() && !this.closingLogs) {
       return Promise.resolve(true);
     }
 
@@ -420,6 +429,7 @@ export class SupervisedChild<TReason extends string> {
     const stopReason: TReason | "crash" | null =
       this.status === "stopping" ? this.pendingStopReason : "crash";
     this.status = input.status;
+    this.closingLogs = true;
     this.exitCode = input.exitCode;
     this.stoppedAt = nowIso();
     this.pid = null;
@@ -433,16 +443,28 @@ export class SupervisedChild<TReason extends string> {
     this.writeMarker(`${this.stoppedAt} ${input.marker}\n`);
     this.emit(input.event.type, input.event.message);
     this.options.onFinalized?.();
-    for (const waiter of this.exitWaiters.splice(0)) {
-      waiter();
-    }
     void this.closeLogs();
   }
 
   private async closeLogs() {
-    await this.tail?.stop();
-    if (this.filteredStream && !this.filteredStream.writableEnded) {
-      this.filteredStream.end();
+    try {
+      await this.tail?.stop();
+    } catch (error) {
+      logger.warn(
+        { err: error, label: this.options.logLabel },
+        "Failed to drain process log",
+      );
+    }
+    const stream = this.filteredStream;
+    if (stream && !stream.closed) {
+      await new Promise<void>((resolve) => {
+        stream.once("close", resolve);
+        stream.end();
+      });
+    }
+    this.closingLogs = false;
+    for (const waiter of this.exitWaiters.splice(0)) {
+      waiter();
     }
   }
 

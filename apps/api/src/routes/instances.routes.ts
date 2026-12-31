@@ -30,7 +30,6 @@ import {
   InstanceConfigValidationError,
   InstanceNameConflictError,
   createInstance,
-  deleteInstance,
   getInstance,
   listInstances,
   updateInstance,
@@ -50,8 +49,11 @@ import { identifyInstallation } from "../engine-installation/identity.js";
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
 import { latestProcessRun } from "../process/runs-repository.js";
 import { instanceReasoningProfile } from "../instances/reasoning-profile.js";
-import { stopStaleProcess } from "../process/stale.js";
-import { supervisor } from "../process/supervisor.js";
+import { deleteManagedInstance } from "../process/managed-lifecycle.js";
+import {
+  InstanceLifecycleConflictError,
+  supervisor,
+} from "../process/supervisor.js";
 import { parseJsonBody } from "./validation.js";
 
 function resolveInstancePathRefs(instance: Instance): Instance {
@@ -380,14 +382,14 @@ export function registerInstanceRoutes(app: Hono) {
   });
 
   app.delete("/api/instances/:id", async (c) => {
-    const id = c.req.param("id");
-    supervisor.stop(id, "delete", 2_000);
     try {
-      await stopStaleProcess(id, "delete", 2_000);
+      const deleted = await deleteManagedInstance(c.req.param("id"));
+      return c.json({ data: { deleted } }, deleted ? 200 : 404);
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      if (error instanceof InstanceLifecycleConflictError) {
+        return c.json({ error: error.message }, 409);
+      }
+      throw error;
     }
-    const deleted = deleteInstance(id);
-    return c.json({ data: { deleted } }, deleted ? 200 : 404);
   });
 }

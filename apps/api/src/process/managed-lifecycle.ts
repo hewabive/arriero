@@ -5,9 +5,15 @@ import type {
   RuntimeState,
 } from "@arriero/core";
 
-import { listInstances } from "../instances/repository.js";
+import { getInstanceRecord } from "../instances/config-files.js";
+import {
+  deleteInstance,
+  getInstance,
+  listInstances,
+} from "../instances/repository.js";
 import { admitInstanceDraw } from "../resources/ledger.js";
 import { getInstanceHealthSummary } from "./health-summary.js";
+import { listLiveOpenProcessRuns } from "./live-runs.js";
 import {
   ProcessPreflightError,
   validateInstancePreflight,
@@ -17,7 +23,7 @@ import { referencingOrchestrators } from "./rpc-preflight.js";
 import { resolveRpcArgs } from "./rpc-launch.js";
 import type { ProcessStopReason } from "./runs-repository.js";
 import { liveStaleProcessRun, stopStaleProcess } from "./stale.js";
-import { supervisor } from "./supervisor.js";
+import { InstanceLifecycleConflictError, supervisor } from "./supervisor.js";
 
 function assertWorkerNotReferenced(instance: Instance, force: boolean): void {
   if (force || instance.kind !== "rpc-worker") {
@@ -93,6 +99,9 @@ export function actionErrorPayload(error: unknown): {
   issues: ProcessPreflightIssue[];
   status: 400 | 404 | 409;
 } {
+  if (error instanceof InstanceLifecycleConflictError) {
+    return { error: error.message, issues: [], status: 409 };
+  }
   if (error instanceof ProcessPreflightError) {
     return {
       error: error.message || "preflight failed",
@@ -128,9 +137,22 @@ export function actionErrorProxyMessage(error: unknown) {
   return `${payload.error}: ${issues.map(issueMessage).join("; ")}`;
 }
 
-export async function startManagedInstance(
-  instance: Instance,
+async function withManagedLaunch(
+  id: string,
+  launch: (instance: Instance) => Promise<RuntimeState>,
 ): Promise<RuntimeState> {
+  const instance = getInstance(id);
+  if (!instance) {
+    throw new ProcessActionHttpError("instance not found", 404);
+  }
+  return supervisor.withLaunch(id, () => launch(instance));
+}
+
+export function startManagedInstance(instance: Instance) {
+  return withManagedLaunch(instance.name, startAfterPreflight);
+}
+
+async function startAfterPreflight(instance: Instance): Promise<RuntimeState> {
   const staleConflict = staleProcessConflict(instance.name);
   if (staleConflict) {
     throw new ProcessActionHttpError(staleConflict, 409);
@@ -186,9 +208,41 @@ export async function stopManagedInstance(
   throw new ProcessActionHttpError("instance is not running", 404);
 }
 
-export async function restartManagedInstance(
+export async function deleteManagedInstance(id: string): Promise<boolean> {
+  const record = getInstanceRecord(id);
+  if (!record) return false;
+  return supervisor.deleteAfterExit(id, async () => {
+    try {
+      await stopStaleProcess(id, "delete", 2_000);
+    } catch (error) {
+      throw new InstanceLifecycleConflictError((error as Error).message);
+    }
+    if (listLiveOpenProcessRuns().some(({ run }) => run.instanceId === id)) {
+      throw new InstanceLifecycleConflictError(
+        `Instance ${id} still has a running process`,
+      );
+    }
+    if (getInstanceRecord(id) !== record) {
+      throw new InstanceLifecycleConflictError(
+        `Instance ${id} changed during deletion`,
+      );
+    }
+    return deleteInstance(id);
+  });
+}
+
+export function restartManagedInstance(
   instance: Instance,
   options: { force?: boolean } = {},
+): Promise<RuntimeState> {
+  return withManagedLaunch(instance.name, (current) =>
+    restartAfterPreflight(current, options),
+  );
+}
+
+async function restartAfterPreflight(
+  instance: Instance,
+  options: { force?: boolean },
 ): Promise<RuntimeState> {
   assertWorkerNotReferenced(instance, options.force ?? false);
   const preflight = await validateInstancePreflight(instance, {

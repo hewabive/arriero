@@ -46,6 +46,8 @@ import {
 
 type ProcessState = RuntimeState;
 
+export class InstanceLifecycleConflictError extends Error {}
+
 export function managedSignalPid(
   kind: InstanceKind,
   pid: number,
@@ -93,6 +95,8 @@ export class ProcessSupervisor extends EventEmitter {
     SupervisedChild<ProcessStopReason>
   >();
   private readonly startingInstances = new Map<string, Promise<ProcessState>>();
+  private readonly pendingLaunches = new Map<string, number>();
+  private readonly deletingInstances = new Set<string>();
 
   constructor(private readonly preflightValidator = validateInstancePreflight) {
     super();
@@ -110,6 +114,52 @@ export class ProcessSupervisor extends EventEmitter {
     return [...this.processes.keys()]
       .map((instanceId) => this.getState(instanceId))
       .filter((state): state is ProcessState => state !== undefined);
+  }
+
+  private assertNotDeleting(id: string) {
+    if (this.deletingInstances.has(id)) {
+      throw new InstanceLifecycleConflictError(
+        `Instance ${id} is being deleted`,
+      );
+    }
+  }
+
+  async withLaunch(id: string, launch: () => Promise<ProcessState>) {
+    this.assertNotDeleting(id);
+    this.pendingLaunches.set(id, (this.pendingLaunches.get(id) ?? 0) + 1);
+    try {
+      return await launch();
+    } finally {
+      const remaining = this.pendingLaunches.get(id)! - 1;
+      if (remaining) this.pendingLaunches.set(id, remaining);
+      else this.pendingLaunches.delete(id);
+    }
+  }
+
+  async deleteAfterExit(id: string, remove: () => Promise<boolean>) {
+    this.assertNotDeleting(id);
+    if (this.pendingLaunches.has(id) || this.startingInstances.has(id)) {
+      throw new InstanceLifecycleConflictError(
+        `Instance ${id} is starting or restarting`,
+      );
+    }
+    this.deletingInstances.add(id);
+    try {
+      const child = this.processes.get(id);
+      if (child) {
+        const graceMs = child.requestStop("delete", 2_000);
+        if (!(await this.waitForExit(id, graceMs + 2_500))) {
+          throw new InstanceLifecycleConflictError(
+            `Timed out stopping ${id} before deletion`,
+          );
+        }
+      }
+      const removed = await remove();
+      if (removed) this.processes.delete(id);
+      return removed;
+    } finally {
+      this.deletingInstances.delete(id);
+    }
   }
 
   private assertRpcWorkersRunning(instance: Instance): void {
@@ -130,6 +180,7 @@ export class ProcessSupervisor extends EventEmitter {
     instance: Instance,
     rpcArgs: string[] = [],
   ): Promise<ProcessState> {
+    this.assertNotDeleting(instance.name);
     const current = this.processes.get(instance.name);
     if (current && isActiveProcessStatus(current.state().status)) {
       return this.getState(instance.name)!;
@@ -219,6 +270,7 @@ export class ProcessSupervisor extends EventEmitter {
   }
 
   adopt(instance: Instance, run: ProcessRun, pid: number): ProcessState {
+    this.assertNotDeleting(instance.name);
     const current = this.processes.get(instance.name);
     if (current && !current.isTerminal()) {
       return this.getState(instance.name)!;
@@ -278,15 +330,17 @@ export class ProcessSupervisor extends EventEmitter {
     rpcArgs: string[],
     stopReason: ProcessStopReason,
   ): Promise<ProcessState> {
-    const child = this.processes.get(instance.name);
-    if (child && !child.isTerminal()) {
-      const graceMs = child.requestStop(stopReason, 5_000);
-      if (!(await child.waitForExit(graceMs + 2_000)))
-        throw new Error(
-          "Timed out stopping " + instance.name + " before restart",
-        );
-    }
-    return this.start(instance, rpcArgs);
+    return this.withLaunch(instance.name, async () => {
+      const child = this.processes.get(instance.name);
+      if (child && !child.isTerminal()) {
+        const graceMs = child.requestStop(stopReason, 5_000);
+        if (!(await child.waitForExit(graceMs + 2_000)))
+          throw new Error(
+            "Timed out stopping " + instance.name + " before restart",
+          );
+      }
+      return this.start(instance, rpcArgs);
+    });
   }
 
   private emitEvent(

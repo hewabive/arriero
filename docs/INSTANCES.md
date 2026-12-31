@@ -37,9 +37,12 @@ which extends it with runtime `status`/`pid` derived on every read
 - Rename is a PATCH with a new `name`: refused with 409 while a supervisor runtime is active or an
   open process run exists (`rename.ts:assertInstanceRenameAllowed`). What the cascade rewrites is in
   `docs/CONFIG_FILES.md`.
-- DELETE stops the supervised child and any stale pid first (2 s budget each,
-  `process/stale.ts:stopStaleProcess`) and returns 400 if a stale pid survives — the record is
-  removed only once nothing runs under the name.
+- DELETE waits for the supervised child to exit, its logs to close and any stale process to stop.
+  Each new stop uses the grace period recorded at launch, with a 2 s fallback before SIGKILL.
+  The instance, run history, asset references and logs stay in place until exit is confirmed.
+  Concurrent launches, restarts and deletions of the same instance conflict with deletion, including
+  proxy autostart. A timeout, surviving process or configuration change during the wait also returns
+  409 and leaves the records available for inspection and retry.
 
 ## Cross-reference checks
 
