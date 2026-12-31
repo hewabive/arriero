@@ -17,7 +17,10 @@ process.once("SIGTERM", () => abort.abort());
 try {
   const report = await qualify(resolve(file), abort.signal);
   console.log(JSON.stringify(report, null, 2));
-  if (Object.values(report.checks).some((check) => !check.ok))
+  if (
+    !report.shutdownVerified ||
+    Object.values(report.checks).some((check) => !check.ok)
+  )
     process.exitCode = 1;
 } catch (error) {
   console.error(actionErrorProxyMessage(error));

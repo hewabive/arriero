@@ -36,6 +36,8 @@ export const RuntimeStateSchema = z.object({
   startedAt: z.string().nullable(),
   stoppedAt: z.string().nullable(),
   exitCode: z.number().int().nullable(),
+  exitSignal: z.string().nullable().optional(),
+  escalated: z.boolean().optional(),
   logPath: z.string().nullable(),
   rawLogPath: z.string().nullable(),
   adopted: z.boolean().optional(),

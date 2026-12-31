@@ -93,7 +93,11 @@ reasoning with a numeric answer and a structured tool call. The reasoning probe 
 
 The JSON report includes startup time, per-check outcomes, a resident memory snapshot
 from the process tree and the time for a new request to restart the stopped instance and
-receive a response. Both shutdowns check for surviving observed PIDs. Device memory comes
+receive a response. The `stops.beforeRestart` and `stops.afterRestart` records separate
+observed PID cleanup from graceful exit and include elapsed milliseconds, exit code,
+signal and escalation. Surviving processes prevent a restart. The command requires both
+cleanups and two zero exits without signals or escalation for `shutdownVerified` and
+a successful exit. A fresh completion does not establish cache recovery. Device memory comes
 from NVML and is null without a matching observation. These are single-run measurements.
 Cancellation checks client recovery only. Use the engine log to verify upstream cancellation.
 The command exits nonzero for any failed check, including unsupported capabilities. Setup,

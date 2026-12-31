@@ -109,14 +109,26 @@ async function observeMemory() {
 }
 
 async function stopAndCheck(pids: number[]) {
-  await stopManagedInstance(name, {
+  const start = performance.now();
+  const state = await stopManagedInstance(name, {
     reason: "operator",
     waitForExitMs: STOP_EXIT_TIMEOUT_MS,
   });
   for (let attempt = 0; attempt < 30 && pids.some(isPidAlive); attempt++)
     await pause(100);
-  if (pids.some(isPidAlive))
-    throw new Error("Managed processes survived shutdown");
+  const cleanedUp = !pids.some(isPidAlive);
+  return {
+    ms: Math.round(performance.now() - start),
+    cleanedUp,
+    exitCode: state.exitCode,
+    signal: state.exitSignal ?? null,
+    escalated: state.escalated ?? null,
+    graceful:
+      state.status === "exited" &&
+      state.exitCode === 0 &&
+      state.exitSignal === null &&
+      state.escalated === false,
+  };
 }
 
 export async function qualify(file: string, signal: AbortSignal) {
@@ -191,19 +203,26 @@ export async function qualify(file: string, signal: AbortSignal) {
     const memory = await observeMemory();
     if (!runtime.pid || supervisor.getState(name)?.pid !== runtime.pid)
       throw new Error("Managed engine changed during qualification");
-    await stopAndCheck([
+    const beforeRestart = await stopAndCheck([
       runtime.pid,
       ...(initial?.processIds ?? []),
       ...(memory?.processIds ?? []),
     ]);
-    signal.throwIfAborted();
-    const restart = performance.now();
-    await client.plain(startupTimeoutMs);
-    const restarted = supervisor.getState(name);
-    if (!restarted?.pid || restarted.pid === runtime.pid)
-      throw new Error("Proxy cold restart did not serve a fresh completion");
-    const restartAndChatMs = Math.round(performance.now() - restart);
-    await stopAndCheck((await observeMemory())?.processIds ?? [restarted.pid]);
+    let afterRestart = null;
+    let restartAndChatMs = null;
+    if (beforeRestart.cleanedUp) {
+      signal.throwIfAborted();
+      const restart = performance.now();
+      await client.plain(startupTimeoutMs);
+      const restarted = supervisor.getState(name);
+      if (!restarted?.pid || restarted.pid === runtime.pid)
+        throw new Error("Proxy cold restart did not serve a fresh completion");
+      restartAndChatMs = Math.round(performance.now() - restart);
+      afterRestart = await stopAndCheck([
+        restarted.pid,
+        ...((await observeMemory())?.processIds ?? []),
+      ]);
+    }
     return {
       definition: definition.id,
       version: spec.version,
@@ -212,7 +231,12 @@ export async function qualify(file: string, signal: AbortSignal) {
       checkedAt: new Date().toISOString(),
       startupMs,
       restartAndChatMs,
-      shutdownVerified: true,
+      stops: { beforeRestart, afterRestart },
+      shutdownVerified:
+        beforeRestart.cleanedUp &&
+        beforeRestart.graceful &&
+        afterRestart?.cleanedUp === true &&
+        afterRestart.graceful,
       checks,
       memory: memory && {
         anonBytes: memory.anonBytes,

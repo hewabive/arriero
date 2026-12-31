@@ -39,6 +39,8 @@ export type SupervisedChildState = {
   startedAt: string | null;
   stoppedAt: string | null;
   exitCode: number | null;
+  exitSignal: NodeJS.Signals | null;
+  escalated: boolean;
   logPath: string | null;
   rawLogPath: string | null;
   adopted: boolean;
@@ -104,6 +106,8 @@ export class SupervisedChild<TReason extends string> {
   private startedAt: string | null = null;
   private stoppedAt: string | null = null;
   private exitCode: number | null = null;
+  private exitSignal: NodeJS.Signals | null = null;
+  private escalated = false;
   private logPath: string | null = null;
   private rawLogPath: string | null = null;
   private adopted = false;
@@ -117,6 +121,8 @@ export class SupervisedChild<TReason extends string> {
       startedAt: this.startedAt,
       stoppedAt: this.stoppedAt,
       exitCode: this.exitCode,
+      exitSignal: this.exitSignal,
+      escalated: this.escalated,
       logPath: this.logPath,
       rawLogPath: this.rawLogPath,
       adopted: this.adopted,
@@ -207,19 +213,23 @@ export class SupervisedChild<TReason extends string> {
       });
     });
 
-    child.on("exit", (code) => {
+    child.on("exit", (code, signal) => {
+      this.exitSignal = signal;
       const requested = this.status === "stopping";
       this.finalize({
         status: requested ? "exited" : "error",
         exitCode: code,
         marker: requested
-          ? `EXIT code=${code ?? "signal"}`
-          : `ERROR process exited unexpectedly code=${code ?? "signal"}`,
+          ? `EXIT code=${code ?? signal ?? "unknown"}`
+          : `ERROR process exited unexpectedly code=${code ?? signal ?? "unknown"}`,
         event: requested
-          ? { type: "exit", message: `exit code=${code ?? "signal"}` }
+          ? {
+              type: "exit",
+              message: `exit code=${code ?? signal ?? "unknown"}`,
+            }
           : {
               type: "error",
-              message: `process exited unexpectedly code=${code ?? "signal"}`,
+              message: `process exited unexpectedly code=${code ?? signal ?? "unknown"}`,
             },
       });
     });
@@ -313,9 +323,8 @@ export class SupervisedChild<TReason extends string> {
   }
 
   forceKill(): void {
-    if (this.isTerminal()) {
-      return;
-    }
+    if (this.isTerminal() || this.escalated) return;
+    this.escalated = true;
     this.emit("status", "force killing");
     this.kill("SIGKILL");
   }
