@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { serializeLaunchSnapshot } from "./launch-snapshot.js";
 import { listProtectedProcessRuns } from "./live-runs.js";
-import { reconcileProcessRuns, settleDeferredRuns } from "./reconcile.js";
+import { processRunReconciler } from "./reconcile.js";
 import { linuxProcess, sameLiveProcess } from "../system/linux-process.js";
 import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import { isPidAlive } from "./pid.js";
@@ -94,7 +94,7 @@ test("reconcile adopts a live process whose cmdline matches the launch snapshot"
       snapshotBinaryPath: "/bin/sleep",
     });
 
-    const summary = reconcileProcessRuns([
+    const summary = processRunReconciler.reconcile([
       makeInstance("adopt-me", "/bin/sleep"),
     ]);
 
@@ -131,7 +131,7 @@ test("reconcile marks a live process with mismatched cmdline as stale", async ()
       snapshotBinaryPath: "/opt/llama/llama-server",
     });
 
-    const summary = reconcileProcessRuns([
+    const summary = processRunReconciler.reconcile([
       makeInstance("mismatch", "/opt/llama/llama-server"),
     ]);
 
@@ -157,7 +157,10 @@ test("reconcile leaves a matching run of a quarantined instance open", async () 
       snapshotBinaryPath: "/bin/sleep",
     });
 
-    const summary = reconcileProcessRuns([], new Set(["quarantined-open"]));
+    const summary = processRunReconciler.reconcile(
+      [],
+      new Set(["quarantined-open"]),
+    );
 
     assert.equal(summary.deferred, 1);
     assert.equal(latestProcessRun("quarantined-open")?.status, "running");
@@ -183,20 +186,22 @@ test("a running instance is adopted once its quarantined file is fixed", async (
     ["died-meanwhile", died],
   ] as const)
     seedOpenRun({ instanceId, pid, snapshotBinaryPath: "/bin/sleep" });
-  assert.equal(reconcileProcessRuns([], quarantined).deferred, 2);
+  assert.equal(processRunReconciler.reconcile([], quarantined).deferred, 2);
 
-  settleDeferredRuns([], quarantined);
+  processRunReconciler.settleDeferred([], quarantined);
   assert.equal(supervisor.getState("fixed-later"), undefined);
   assert.equal(latestProcessRun("died-meanwhile")?.status, "running");
 
   process.kill(died, "SIGKILL");
   assert.ok(await waitFor(() => !isPidAlive(died)));
-  settleDeferredRuns([], quarantined);
+  processRunReconciler.settleDeferred([], quarantined);
   assert.equal(latestProcessRun("died-meanwhile")?.status, "exited");
   assert.equal(latestProcessRun("died-meanwhile")?.stopReason, "crash");
   assert.equal(latestProcessRun("fixed-later")?.status, "running");
 
-  settleDeferredRuns([makeInstance("fixed-later", "/bin/sleep")]);
+  processRunReconciler.settleDeferred([
+    makeInstance("fixed-later", "/bin/sleep"),
+  ]);
   const state = supervisor.getState("fixed-later");
   assert.equal(state?.status, "running");
   assert.equal(state.adopted, true);
@@ -216,7 +221,10 @@ test("reconcile still marks a quarantined run stale on cmdline mismatch", async 
       snapshotBinaryPath: "/opt/llama/llama-server",
     });
 
-    const summary = reconcileProcessRuns([], new Set(["quarantined-mismatch"]));
+    const summary = processRunReconciler.reconcile(
+      [],
+      new Set(["quarantined-mismatch"]),
+    );
 
     assert.equal(summary.deferred, 0);
     assert.equal(latestProcessRun("quarantined-mismatch")?.status, "stale");
@@ -236,7 +244,9 @@ test("reconcile closes runs whose pid is gone", async () => {
 
   seedOpenRun({ instanceId: "dead", pid, snapshotBinaryPath: "/bin/sleep" });
 
-  const summary = reconcileProcessRuns([makeInstance("dead", "/bin/sleep")]);
+  const summary = processRunReconciler.reconcile([
+    makeInstance("dead", "/bin/sleep"),
+  ]);
 
   assert.ok(summary.exited >= 1);
   assert.equal(latestProcessRun("dead")?.status, "exited");
@@ -281,7 +291,7 @@ test("reconcile adopts a KTransformers bin/sglang root process", async () => {
       scheduling: { evictionPolicy: "idle-only" as const },
     };
 
-    const summary = reconcileProcessRuns([instance]);
+    const summary = processRunReconciler.reconcile([instance]);
     assert.equal(summary.adopted, 1);
     assert.equal(supervisor.getState(name)?.adopted, true);
 
@@ -351,7 +361,7 @@ test(
     assert.ok(tree.signal("SIGTERM"));
     await exited;
     assert.ok(sameLiveProcess(worker));
-    reconcileProcessRuns([instance]);
+    processRunReconciler.reconcile([instance]);
     const state = supervisor.getState(name);
     assert.equal(state?.status, "stopping");
     assert.equal(state?.adopted, true);
@@ -393,16 +403,16 @@ test(
       listProtectedProcessRuns().some((run) => run.instanceId === name);
     const gone = await defer("deferred-gone", 60_000);
     const back = await defer("deferred-back", 1);
-    assert.ok(reconcileProcessRuns([]).deferred >= 2);
+    assert.ok(processRunReconciler.reconcile([]).deferred >= 2);
 
-    settleDeferredRuns([]);
+    processRunReconciler.settleDeferred([]);
     assert.ok(isProtected("deferred-gone") && isProtected("deferred-back"));
     assert.equal(latestProcessRun("deferred-gone")?.status, "stopping");
     assert.ok(sameLiveProcess(back));
 
     process.kill(gone.pid, "SIGKILL");
     assert.ok(await waitFor(() => !sameLiveProcess(gone)));
-    settleDeferredRuns([
+    processRunReconciler.settleDeferred([
       { ...makeInstance("deferred-back", "/bin/sleep"), kind: "openai-server" },
     ]);
     const closed = latestProcessRun("deferred-gone");

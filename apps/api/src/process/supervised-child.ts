@@ -48,7 +48,7 @@ export type SupervisedChildState = {
   adopted: boolean;
 };
 
-type SupervisedRunPatch<TReason extends string> = {
+export type SupervisedRunPatch<TReason extends string> = {
   pid?: number | null;
   status?: SupervisedRunStatus;
   stoppedAt?: string | null;

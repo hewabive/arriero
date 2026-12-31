@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 
-import { resetWebappsCache } from "./config-files.js";
+import { isPidAlive } from "../process/pid.js";
+import { listWebappRecords, resetWebappsCache } from "./config-files.js";
 import { serializeWebappLaunchSnapshot } from "./launch.js";
-import { reconcileWebappRuns } from "./reconcile.js";
+import { webappRunReconciler } from "./reconcile.js";
 import { createWebapp } from "./repository.js";
 import { createWebappRun, latestWebappRun } from "./runs-repository.js";
 import { webappSupervisor } from "./supervisor.js";
@@ -92,7 +93,7 @@ test("reconcile adopts a live webapp whose cmdline matches the launch snapshot",
       snapshotBinaryPath: "/bin/sleep",
     });
 
-    const summary = reconcileWebappRuns();
+    const summary = webappRunReconciler.reconcile(listWebappRecords());
 
     assert.equal(summary.adopted, 1);
     const state = webappSupervisor.getState("adopt-webapp");
@@ -128,7 +129,7 @@ test("reconcile marks a live webapp run with mismatched cmdline as stale", async
       snapshotBinaryPath: "/opt/envs/open-webui/bin/open-webui",
     });
 
-    const summary = reconcileWebappRuns();
+    const summary = webappRunReconciler.reconcile(listWebappRecords());
 
     assert.equal(summary.adopted, 0);
     assert.equal(summary.stale, 1);
@@ -152,7 +153,10 @@ test("reconcile leaves a matching run of a quarantined webapp open", async () =>
       snapshotBinaryPath: "/bin/sleep",
     });
 
-    const summary = reconcileWebappRuns(new Set(["quarantined-webapp"]));
+    const summary = webappRunReconciler.reconcile(
+      [],
+      new Set(["quarantined-webapp"]),
+    );
 
     assert.equal(summary.deferred, 1);
     assert.equal(latestWebappRun("quarantined-webapp")?.status, "running");
@@ -166,6 +170,29 @@ test("reconcile leaves a matching run of a quarantined webapp open", async () =>
   }
 });
 
+test("a running webapp is adopted once its quarantined file is fixed", async (t) => {
+  const name = "fixed-webapp";
+  const pid = await spawnSleep();
+  t.after(() => {
+    if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+  });
+  seedOpenRun({ name, pid, snapshotBinaryPath: "/bin/sleep" });
+  const quarantined = new Set([name]);
+  assert.equal(webappRunReconciler.reconcile([], quarantined).deferred, 1);
+  webappRunReconciler.settleDeferred([], quarantined);
+  assert.equal(webappSupervisor.getState(name), undefined);
+
+  makeRecord(name);
+  webappRunReconciler.settleDeferred(listWebappRecords());
+  const state = webappSupervisor.getState(name);
+  assert.equal(state?.status, "running");
+  assert.equal(state.pid, pid);
+  webappSupervisor.stop(name, "operator");
+  assert.ok(await webappSupervisor.waitForStopped(name, 5000));
+  assert.equal(latestWebappRun(name)?.stopReason, "operator");
+  assert.equal(isPidAlive(pid), false);
+});
+
 test("reconcile closes webapp runs whose pid is gone", async () => {
   const child = spawn("/bin/sleep", ["0"]);
   const pid = child.pid!;
@@ -173,7 +200,7 @@ test("reconcile closes webapp runs whose pid is gone", async () => {
 
   seedOpenRun({ name: "dead-webapp", pid, snapshotBinaryPath: "/bin/sleep" });
 
-  const summary = reconcileWebappRuns();
+  const summary = webappRunReconciler.reconcile(listWebappRecords());
 
   assert.ok(summary.exited >= 1);
   assert.equal(latestWebappRun("dead-webapp")?.status, "exited");

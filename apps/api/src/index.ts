@@ -47,14 +47,14 @@ import { listQuarantinedInstanceNames } from "./instances/config-files.js";
 import { pruneManagedLogs, startLogRetentionLoop } from "./logs/retention.js";
 import { listInstances } from "./instances/repository.js";
 import { failInterruptedBenchmarkRuns } from "./benchmark/repository.js";
-import {
-  reconcileProcessRuns,
-  startDeferredRunLoop,
-} from "./process/reconcile.js";
+import { processRunReconciler } from "./process/reconcile.js";
 import { pruneProcessRunHistory } from "./process/runs-repository.js";
-import { listQuarantinedWebappNames } from "./webapps/config-files.js";
+import {
+  listQuarantinedWebappNames,
+  listWebappRecords,
+} from "./webapps/config-files.js";
 import { sweepWebappLeftovers } from "./webapps/paths.js";
-import { reconcileWebappRuns } from "./webapps/reconcile.js";
+import { webappRunReconciler } from "./webapps/reconcile.js";
 import { pruneWebappRunHistory } from "./webapps/runs-repository.js";
 import { autostartWebapps } from "./webapps/service.js";
 import { webappSupervisor } from "./webapps/supervisor.js";
@@ -163,14 +163,17 @@ const prunedSafetensorsCache = bootStep(
   () => pruneMissingCachedSafetensorsModels(),
 );
 const reconciliation = bootStep("reconcile process runs", () =>
-  reconcileProcessRuns(
+  processRunReconciler.reconcile(
     listInstances(),
     new Set(listQuarantinedInstanceNames()),
   ),
 );
 const prunedProcessRuns = pruneProcessRunHistory();
 const webappReconciliation = bootStep("reconcile webapp runs", () =>
-  reconcileWebappRuns(new Set(listQuarantinedWebappNames())),
+  webappRunReconciler.reconcile(
+    listWebappRecords(),
+    new Set(listQuarantinedWebappNames()),
+  ),
 );
 const prunedWebappRuns = pruneWebappRunHistory();
 const sweptWebappTrash = bootStep("sweep webapp data leftovers", () =>
@@ -331,11 +334,18 @@ const autostart = autostartWebapps()
     logger.error({ error }, "webapp autostart failed");
   });
 
-const stopDeferredRunLoop = startDeferredRunLoop({
-  listInstances,
-  listQuarantinedInstanceNames,
+const stopDeferredProcessRuns = processRunReconciler.startDeferredLoop({
+  listDefinitions: listInstances,
+  listQuarantined: listQuarantinedInstanceNames,
   onError: (error) =>
     logger.error({ error }, "deferred process run pass failed"),
+});
+
+const stopDeferredWebappRuns = webappRunReconciler.startDeferredLoop({
+  listDefinitions: listWebappRecords,
+  listQuarantined: listQuarantinedWebappNames,
+  onError: (error) =>
+    logger.error({ error }, "deferred webapp run pass failed"),
 });
 
 const stopApiProxyIdleMaintenance = startApiProxyIdleMaintenanceLoop({
@@ -432,7 +442,8 @@ async function shutdown(signal: NodeJS.Signals) {
         "in-flight stream sessions persisted for resume",
       );
     }
-    stopDeferredRunLoop();
+    stopDeferredProcessRuns();
+    stopDeferredWebappRuns();
     stopApiProxyIdleMaintenance();
     stopApiProxyRuntimeReconcile();
     stopApiProxyTraceRetention();

@@ -11,9 +11,10 @@ Supervision of managed engine instances: preflight, launch, adoption, health sum
   mechanics — spawn-to-fd, log tails, SIGTERM→SIGKILL escalation, exit waiters, adopted-pid polling —
   live in `supervised-child.ts`, shared with the `webapps` domain: a change there affects both
   supervisors.
-- Managed processes **survive manager restarts by default**: on startup `reconcile.ts` re-adopts each
-  open `process_runs` row whose PID is alive and whose `/proc/<pid>/cmdline` matches the per-run
-  launch snapshot (`launch-snapshot.ts`). An adopted runtime is controlled by PID — no child handle,
+- Managed processes **survive manager restarts by default**: on startup `reconcile.ts` (rules in
+  `run-reconciler.ts`, also shared with `webapps`) re-adopts each open `process_runs` row whose PID
+  is alive and whose `/proc/<pid>/cmdline` matches the per-run launch snapshot
+  (`launch-snapshot.ts`). An adopted runtime is controlled by PID — no child handle,
   exit detected by poll, `exitCode` unavailable, unexpected death ⇒ `error` — and its log tail
   resumes from raw EOF. Unmatched live PIDs fall back to `stale` (`stale.ts`). A run interrupted
   mid-stop resumes its persisted tree shutdown instead (`docs/STATUS_LAYERS.md` § L1). Set
