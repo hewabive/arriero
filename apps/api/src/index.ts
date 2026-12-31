@@ -445,13 +445,13 @@ async function shutdown(signal: NodeJS.Signals) {
     }
 
     if (config.shutdown.stopManagedOnExit) {
-      const result = await supervisor.shutdownAll(config.shutdown.timeoutMs);
+      const [result, webappResult] = await Promise.all([
+        supervisor.shutdownAll(config.shutdown.timeoutMs),
+        webappSupervisor.shutdownAll(config.shutdown.timeoutMs),
+      ]);
       logger.info(
         { result },
         "managed llama-server processes stopped during shutdown",
-      );
-      const webappResult = await webappSupervisor.shutdownAll(
-        config.shutdown.timeoutMs,
       );
       logger.info(
         { result: webappResult },
