@@ -13,7 +13,11 @@ import { schedulerPoolInputs } from "../resources/ledger.js";
 import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
-import { computeDomainCoordinator } from "./domain-coordinator.js";
+import { residentMemory } from "../process/runtime-endpoint.js";
+import {
+  computeDomainCoordinator,
+  instanceSlotDomain,
+} from "./domain-coordinator.js";
 import {
   proxyEngineGates,
   schedulerTargetPreemptible,
@@ -63,7 +67,7 @@ export async function buildApiProxyPlanRequest(input: {
     const targetRuntime = runtimeByTargetId.get(target.id);
     const instanceId = targetRuntime?.instanceId ?? null;
     const instance = instanceId ? (getInstance(instanceId) ?? null) : null;
-    const draws = instance?.memory ?? [];
+    const draws = instance ? residentMemory(instance) : [];
     const capabilities = proxyEngineGates(instance);
     const preemptible = schedulerTargetPreemptible(
       instance,
@@ -194,7 +198,9 @@ async function runApiProxyIdleMaintenancePass() {
     if (!instance) {
       continue;
     }
-    const domains = computeDomains(instance.memory, pools);
+    const domains = computeDomains(residentMemory(instance), pools);
+    if (instance.kind === "openai-server")
+      domains.push(instanceSlotDomain(instance.name));
     const lease =
       domains.length > 0
         ? computeDomainCoordinator.tryAcquireMaintenance(domains)

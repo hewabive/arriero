@@ -8,17 +8,14 @@ import type {
 } from "@arriero/core";
 
 import { adapterForProtocol } from "./protocol-adapters.js";
-import { buildDomainAdmissionDecider } from "./domain-admission.js";
-import {
-  computeDomainCoordinator,
-  type DomainLease,
-} from "./domain-coordinator.js";
+import { requestAdmission } from "./request-admission.js";
+import type { DomainLease } from "./domain-coordinator.js";
 import { apiProxyForwardUrl } from "./forwarder.js";
 import {
   buildApiProxyPlanRequest,
   getApiProxyPlanPreview,
 } from "./idle-maintenance.js";
-import { requestComputeDomains } from "./resource-domains.js";
+
 import { asObject, isRecord } from "./json.js";
 import {
   resolveApiProxyRouteChain,
@@ -117,36 +114,19 @@ export async function executeApiProxyModelSubRequest(input: {
     mode: "request",
     requestedTargetId: target.id,
   });
-  const candidatePlanTarget = planRequest.targets.find(
-    (item) => item.id === target.id,
-  );
-  const domains = requestComputeDomains(
-    candidatePlanTarget?.draws ?? [],
-    planRequest.pools,
-  );
-  let lease: DomainLease | null = null;
-  if (domains.length > 0) {
-    try {
-      lease = await computeDomainCoordinator.acquire({
-        domains,
-        targetId: target.id,
-        priority: target.priority,
-        preemptible: false,
-        continuation: isToolContinuation(input.operation, input.body),
-        ...(input.signal ? { signal: input.signal } : {}),
-        decide: buildDomainAdmissionDecider({
-          candidateTargetId: target.id,
-          candidatePriority: target.priority,
-          planRequest,
-        }),
-      });
-    } catch {
-      return fail({
-        status: 503,
-        code: "arriero_proxy_upstream_error",
-        message: `fusion branch target ${target.name} was aborted while queued`,
-      });
-    }
+  const { domains, acquire } = requestAdmission(planRequest, target, "fusion");
+  let lease: DomainLease | null;
+  try {
+    lease = await acquire(
+      isToolContinuation(input.operation, input.body),
+      input.signal,
+    );
+  } catch {
+    return fail({
+      status: 503,
+      code: "arriero_proxy_upstream_error",
+      message: `fusion branch target ${target.name} was aborted while queued`,
+    });
   }
 
   try {

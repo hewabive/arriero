@@ -22,6 +22,12 @@ function initialDraft(instance?: Instance) {
   return {
     id: engine?.definitionId ?? genericOpenAiEngine.id,
     model: engine?.model ?? "",
+    assets: Object.fromEntries(
+      Object.entries(engine?.assets ?? {}).map(([role, paths]) => [
+        role,
+        paths.join("\n"),
+      ]),
+    ),
     servedModelName: engine?.servedModelName ?? "",
     tokens: JSON.stringify(instance?.positionalArgs ?? []),
     args,
@@ -53,11 +59,25 @@ export function useEngineDefinitionForm(
     else args[key] = value;
     update({ args });
   }
+  function inputAssets() {
+    const assets: Record<string, string[]> = {};
+    for (const input of definition?.inputs ?? []) {
+      const paths = (draft.assets[input.role] ?? "")
+        .split("\n")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (input.required && !paths.length)
+        throw new Error("Enter " + input.label);
+      if (paths.length) assets[input.role] = paths;
+    }
+    return assets;
+  }
   function serialize(network: InstanceArgs) {
     if (!definition) throw new Error("Missing engine definition " + draft.id);
     const model = draft.model.trim();
     if (definition.model.source !== "none" && !model)
       throw new Error("Enter a model or configuration file");
+    const assets = inputAssets();
     const servedModelName = draft.servedModelName.trim();
     const positionalArgs: unknown = JSON.parse(draft.tokens.trim() || "[]");
     if (
@@ -75,6 +95,7 @@ export function useEngineDefinitionForm(
       engineConfig: {
         type: "openai-server" as const,
         definitionId: definition.id,
+        ...(Object.keys(assets).length ? { assets } : {}),
         ...(model ? { model } : {}),
         ...(servedModelName ? { servedModelName } : {}),
       },

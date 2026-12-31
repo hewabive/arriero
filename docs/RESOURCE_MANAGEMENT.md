@@ -147,10 +147,13 @@ the wait is bounded only by the request's own timeout/abort.
   without draws has no domain, so only it is reserved and the run warns that its neighbors are
   unknown.
 
-Bare concurrency was always available — two resident `llama-server` processes
-time-slice on the device, and a request whose instance declares **no** memory
-draws takes no lease (`requestComputeDomains` returns none), so such requests
-dispatch in parallel. What Phase 3 added is **arbitration**: the multi-holder,
+Without memory draws the proxy skips compute arbitration. A configured OpenAI
+server can still enforce its own per-instance concurrency limit across aliases
+and Fusion branches. These slots do not enable preemption or stream reconstruction.
+The proxy waits for a stopped process to exit before starting a replacement.
+A router can unload a model and keep its process running.
+
+What Phase 3 added is **arbitration**: the multi-holder,
 individually-preemptible, priority-gated domain gate that lets fitting models
 coexist, holds low priority behind high, and preempts a busy resident to reclaim
 memory — uniformly across GPU and CPU domains.
@@ -240,8 +243,8 @@ created are the ones a change has to respect.
   higher-priority running holder, then a live holder overlay (running ⇒ busy,
   suspended ⇒ freed) plus a pure re-plan to decide fit and which busy holders to
   preempt. The live path — `protocol-endpoint`, `fusion`, idle maintenance, the
-  runtime snapshot — runs through the coordinator; no gpu draws ⇒ no domain ⇒ no
-  lease, preserving unmanaged concurrency.
+  runtime snapshot — runs through the coordinator. A request with neither a
+  compute domain nor a configured instance limit skips the coordinator.
 - **Dropped along the way:** the target `resourceGroupId` and the legacy
   `ResourceGroupCoordinator`. Zod strips the field from stored configs on read.
 

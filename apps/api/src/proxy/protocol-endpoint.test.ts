@@ -95,6 +95,7 @@ async function seedCapturedUpstream(
   response: { status: number; contentType: string; body: string },
   options: {
     managed?: {
+      preemptible?: boolean;
       kind?: "sglang" | "llama-server" | "vllm";
       args?: Instance["args"];
       positionalArgs?: string[];
@@ -117,8 +118,10 @@ async function seedCapturedUpstream(
   let requests = 0;
   let posts = 0;
   let healthProbes = 0;
+  let conversationId: string | string[] | undefined;
   const server = createServer(async (request, reply) => {
     if (request.method === "POST") {
+      conversationId = request.headers["x-conversation-id"];
       posts += 1;
     } else if (request.url === "/health") {
       healthProbes += 1;
@@ -265,7 +268,7 @@ async function seedCapturedUpstream(
     model: null,
     role: "interactive",
     priority: 100,
-    preemptible: false,
+    preemptible: options.managed?.preemptible ?? false,
     saveSlotsBeforeUnload: false,
     slotIds: [],
     idleUnloadMs: null,
@@ -273,6 +276,7 @@ async function seedCapturedUpstream(
   seedCapturedModel(target.id, options.cache);
   return {
     requests: () => requests,
+    conversationId: () => conversationId,
     posts: () => posts,
     healthProbes: () => healthProbes,
     finishStarting,
@@ -467,6 +471,53 @@ function postCapturedRequest(
     },
   );
 }
+
+const parallelLlama = {
+  kind: "llama-server",
+  args: { "--parallel": 2 },
+  configured: false,
+  launched: false,
+  preemptible: true,
+} as const;
+
+test("parallel llama without memory draws keeps multi-choice logprobs intact", async (t) => {
+  const choices = [0, 1].map((index) => ({
+    index,
+    message: { role: "assistant", content: String(index) },
+    logprobs: { content: [{ token: String(index), logprob: -1 }] },
+    finish_reason: "stop",
+  }));
+  await seedCapturedUpstream(
+    t,
+    {
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ choices }),
+    },
+    { managed: parallelLlama, cache: false },
+  );
+  const response = await postCapturedRequest(buildApp(), "openai", false, {
+    n: 2,
+    logprobs: true,
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    ((await response.json()) as { choices: unknown }).choices,
+    choices,
+  );
+});
+
+test("parallel llama without memory draws still registers a restartable stream", async (t) => {
+  const upstream = await seedCapturedUpstream(
+    t,
+    { status: 200, contentType: "text/event-stream", body: completeSse },
+    { managed: parallelLlama, cache: false },
+  );
+  const response = await postCapturedRequest(buildApp(), "openai", true);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Hello/);
+  assert.ok(upstream.conversationId());
+});
 
 const completeSse = [
   'data: {"id":"c1","model":"m","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}',

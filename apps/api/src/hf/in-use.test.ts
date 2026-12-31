@@ -66,3 +66,23 @@ test("blocker names are unique and sorted", () => {
   ]);
   assert.deepEqual(blockers, ["a", "b"]);
 });
+
+test("bound inputs protect indirect weights, directories and sibling shards", () => {
+  const live = [
+    {
+      instanceId: "configured",
+      cliArgs: ["--config", "run.json"],
+      inputs: [dir + "/encoders", dir + "/q4-00001-of-00003.gguf"],
+    },
+  ];
+  for (const paths of [
+    null,
+    ["encoders/t5.safetensors"],
+    ["q4-00003-of-00003.gguf"],
+  ])
+    assert.deepEqual(hfDeleteBlockers({ dir, paths }, live), ["configured"]);
+  assert.deepEqual(
+    hfDeleteBlockers({ dir, paths: ["encoders2/model.bin"] }, live),
+    [],
+  );
+});

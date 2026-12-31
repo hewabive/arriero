@@ -92,6 +92,19 @@ export const EngineDefinitionSchema = z
     id: definitionId,
     name: z.string().trim().min(1).max(100),
     adapter: z.literal("openai-server").default("openai-server"),
+    inputs: z
+      .array(
+        z.strictObject({
+          role: definitionId.refine(
+            (key) => !Object.hasOwn(Object.prototype, key),
+          ),
+          label: token,
+          required: z.boolean().default(true),
+          argument: flag.optional(),
+        }),
+      )
+      .max(32)
+      .optional(),
     launch: z
       .strictObject({
         prefix: z.array(token).default([]),
@@ -126,8 +139,16 @@ export const EngineDefinitionSchema = z
       d.http.hostFlag,
       d.http.portFlag,
       ...("argument" in d.model ? [d.model.argument] : []),
+      ...(d.inputs ?? []).flatMap((input) =>
+        input.argument ? [input.argument] : [],
+      ),
       ...d.options.map((o) => o.key),
     ];
+    if (
+      d.inputs &&
+      new Set(d.inputs.map((i) => i.role)).size !== d.inputs.length
+    )
+      ctx.addIssue({ code: "custom", message: "Input roles must be distinct" });
     const reserved = new Set(["--host", "--port"]);
     if (
       new Set(keys).size !== keys.length ||
@@ -182,5 +203,6 @@ export const OpenAiEngineConfigSchema = z.strictObject({
   type: z.literal("openai-server"),
   definitionId: definitionId.default("generic"),
   model: token.optional(),
+  assets: z.record(definitionId, z.array(token).min(1).max(256)).optional(),
   servedModelName: token.optional(),
 });

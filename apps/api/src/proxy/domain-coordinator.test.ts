@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   ComputeDomainCoordinator,
+  instanceSlotDomain,
   ResourceLeaseAbortedError,
   type DomainAdmissionContext,
   type DomainAdmissionDecision,
@@ -69,6 +70,50 @@ function req(input: {
     decide: input.decide,
     signal: input.signal,
   };
+}
+
+for (const domains of [[], ["gpu0"]]) {
+  test(
+    "instance slots across aliases with " +
+      (domains.length ? "declared" : "no") +
+      " memory draws",
+    async () => {
+      const coord = new ComputeDomainCoordinator();
+      const request = (targetId: string, instance = "model") => ({
+        ...req({ targetId, domains, priority: 100, decide: alwaysAdmit }),
+        slots: { instance, limit: 1 },
+      });
+      const first = await coord.acquire(request("chat"));
+      const other = await coord.acquire(request("other", "neighbor"));
+      const cancelled = new AbortController();
+      const waiting = coord.acquire({
+        ...request("cancelled"),
+        signal: cancelled.signal,
+      });
+      cancelled.abort();
+      await assert.rejects(waiting, ResourceLeaseAbortedError);
+      await assert.rejects(
+        coord.acquire({
+          ...request("aborted", "free"),
+          signal: cancelled.signal,
+        }),
+        ResourceLeaseAbortedError,
+      );
+      const second = track(coord.acquire(request("fusion")));
+      await flush();
+      assert.equal(second.done, false);
+      assert.equal(
+        coord.tryAcquireMaintenance([instanceSlotDomain("model")]),
+        null,
+      );
+      first.release();
+      await flush();
+      assert.ok(second.value);
+      second.value.release();
+      other.release();
+      assert.equal(coord.wantedTargetIds().size, 0);
+    },
+  );
 }
 
 test("admits multiple coexisting holders on the same domain", async () => {

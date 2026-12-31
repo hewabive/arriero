@@ -17,6 +17,7 @@ import {
   removeNumaCgroup,
   resolveNumaLaunch,
 } from "../numa/index.js";
+import { configuredEnvironment } from "./configured-environment.js";
 import { probeRequestLogGrammar } from "./log-filter.js";
 import { runLogPaths } from "./log-paths.js";
 import {
@@ -69,7 +70,9 @@ export function managedProcessEnvironment(
   instance: Instance,
   parent: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const env = { ...parent, ...instance.env };
+  const base =
+    instance.kind === "openai-server" ? configuredEnvironment(parent) : parent;
+  const env = { ...base, ...instance.env };
   const cacheEnv = ENGINE_CACHE_ENV[instance.kind];
   if (cacheEnv && env[cacheEnv.name] === undefined) {
     env[cacheEnv.name] = cacheEnv.dir;
@@ -246,6 +249,11 @@ export class ProcessSupervisor extends EventEmitter {
     }
     child.requestStop(reason, timeoutMs);
     return this.getState(instanceId)!;
+  }
+
+  async waitForExit(instanceId: string, timeoutMs: number) {
+    const child = this.processes.get(instanceId);
+    return !child || child.waitForExit(timeoutMs);
   }
 
   shutdownAll(timeoutMs = 10_000): Promise<SupervisedShutdownResult> {

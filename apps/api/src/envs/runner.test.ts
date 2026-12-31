@@ -43,6 +43,10 @@ const ONLINE_REPOSITORIES = EnvironmentRepositorySettingsSchema.parse({});
 test("environment uv commands ignore inherited topology but retain transport and auth", () => {
   const env = environmentUvProcessEnvironment({
     PATH: "/usr/bin",
+    HTTP_PROXY: "http://proxy.test",
+    HTTPS_PROXY: "http://proxy.test",
+    https_proxy: "http://proxy.test",
+    NO_PROXY: "localhost",
     UV_CONFIG_FILE: "/tmp/host-uv.toml",
     UV_DEFAULT_INDEX: "https://unexpected.example/simple",
     UV_FIND_LINKS: "/tmp/unexpected-wheels",
@@ -56,6 +60,10 @@ test("environment uv commands ignore inherited topology but retain transport and
   });
 
   assert.equal(env.PATH, "/usr/bin");
+  assert.equal(env.HTTP_PROXY, "http://proxy.test");
+  assert.equal(env.HTTPS_PROXY, "http://proxy.test");
+  assert.equal(env.https_proxy, "http://proxy.test");
+  assert.equal(env.NO_PROXY, "localhost");
   assert.equal(env.UV_DEFAULT_INDEX, undefined);
   assert.equal(env.UV_FIND_LINKS, undefined);
   assert.equal(env.UV_INDEX, undefined);

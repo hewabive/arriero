@@ -24,6 +24,7 @@ export type DomainLeaseRequest = {
   targetId: string;
   priority: number;
   preemptible: boolean;
+  slots?: { instance: string; limit: number } | undefined;
   continuation?: boolean | undefined;
   decide: (context: DomainAdmissionContext) => DomainAdmissionDecision;
   signal?: AbortSignal | undefined;
@@ -46,6 +47,10 @@ export class ResourceLeaseAbortedError extends Error {
   }
 }
 
+export function instanceSlotDomain(instance: string) {
+  return "slots/" + instance;
+}
+
 const MAINTENANCE_TARGET = "__maintenance__";
 
 const SWAP_FAIRNESS_MS = 2000;
@@ -59,6 +64,7 @@ type InternalDomainLease = {
   targetId: string;
   priority: number;
   preemptible: boolean;
+  slots: DomainLeaseRequest["slots"];
   continuation: boolean;
   domains: string[];
   decide: (context: DomainAdmissionContext) => DomainAdmissionDecision;
@@ -178,7 +184,10 @@ export class ComputeDomainCoordinator {
       priority: request.priority,
       preemptible: request.preemptible,
       continuation: request.continuation ?? false,
-      domains: [...request.domains],
+      slots: request.slots,
+      domains: request.slots
+        ? [...request.domains, instanceSlotDomain(request.slots.instance)]
+        : [...request.domains],
       decide: request.decide,
       seq: this.seq++,
       enqueuedAt: Date.now(),
@@ -256,6 +265,14 @@ export class ComputeDomainCoordinator {
         ) {
           continue;
         }
+
+        const slots = candidate.slots;
+        if (
+          slots &&
+          overlapping.filter((h) => h.slots?.instance === slots.instance)
+            .length >= slots.limit
+        )
+          continue;
 
         const decision = candidate.decide({
           domains: candidate.domains,
@@ -352,7 +369,7 @@ export class ComputeDomainCoordinator {
     const onAbort = () => this.abortLease(internal);
     internal.onAbort = onAbort;
     if (signal.aborted) {
-      queueMicrotask(onAbort);
+      onAbort();
       return;
     }
     signal.addEventListener("abort", onAbort, { once: true });

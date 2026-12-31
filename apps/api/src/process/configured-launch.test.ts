@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
 
 import {
@@ -23,10 +24,13 @@ import {
   definitionProblem,
   listEngineDefinitions,
 } from "../instances/engine-definitions.js";
+import { hfDeleteBlockers, listLiveProcessArgs } from "../hf/in-use.js";
 import { getInstance } from "../instances/repository.js";
 import { assessmentEngine } from "../memory-assessment/engines.js";
 import { contextFromInstance } from "../memory-estimate/service.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
+import { computeDomainCoordinator } from "../proxy/domain-coordinator.js";
+import { executeApiProxyModelSubRequest } from "../proxy/fusion.js";
 import { changeModel, changeSlot } from "../proxy/engine-lifecycle.js";
 import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
@@ -40,13 +44,15 @@ import {
   serializeLaunchSnapshot,
 } from "./launch-snapshot.js";
 import { validateInstancePreflight } from "./preflight.js";
-import { supervisor } from "./supervisor.js";
+import { residentMemory } from "./runtime-endpoint.js";
+import { managedProcessEnvironment, supervisor } from "./supervisor.js";
 
 const profile = {
   schemaVersion: 1,
   id: "fixture",
   name: "Fixture",
-  concurrencyLimit: 3,
+  concurrencyLimit: 1,
+  inputs: [{ role: "weights", label: "Weights", required: false }],
   launch: { prefix: ["server.mjs"] },
   http: { hostFlag: "--bind", portFlag: "--listen" },
   model: { source: "config-file", argument: "--config" },
@@ -74,6 +80,8 @@ test("a server definition cannot shadow managed flags, escape the endpoint or se
     { schemaVersion: 2 },
     { id: "../escape" },
     { adapter: "llama-server" },
+    { inputs: [profile.inputs[0], profile.inputs[0]] },
+    { inputs: [{ ...profile.inputs[0], argument: "--config" }] },
     { shell: true },
     { http: { portFlag: "--host" } },
     { health: { path: "//other.host/" } },
@@ -169,6 +177,29 @@ test("the built-in server launches without a catalog and rejects unsupported act
   );
 });
 
+test("only configured servers restrict inherited credentials and retain explicit overrides", () => {
+  const parent = {
+    PATH: "/bin",
+    HF_TOKEN: "private",
+    ARRIERO_AUTH_SECRET: "manager",
+    CUDA_VISIBLE_DEVICES: "0",
+    LC_ALL: "C",
+  };
+  const instance = fixture();
+  instance.env = { CUDA_VISIBLE_DEVICES: "2", CUSTOM: "yes" };
+  assert.deepEqual(managedProcessEnvironment(instance, parent), {
+    PATH: "/bin",
+    CUDA_VISIBLE_DEVICES: "2",
+    LC_ALL: "C",
+    CUSTOM: "yes",
+  });
+  assert.equal(
+    managedProcessEnvironment({ ...instance, kind: "llama-server" }, parent)
+      .HF_TOKEN,
+    "private",
+  );
+});
+
 async function unusedPort() {
   const server = createServer();
   await new Promise<void>((resolve, reject) =>
@@ -248,6 +279,7 @@ test(
         type: "openai-server",
         definitionId: "fixture",
         model: "model.json",
+        assets: { weights: ["weights.gguf"] },
         servedModelName: "from-snapshot",
       },
       args: { "--verbose": false },
@@ -268,6 +300,13 @@ test(
     assert.equal(instance.args["--port"], port);
     assert.equal((await validateInstancePreflight(instance)).ok, false);
     writeFileSync(configFile, "{}");
+    const missing = await validateInstancePreflight(instance);
+    assert.ok(
+      missing.issues.some(
+        (i) => i.field === "engineConfig.assets.weights" && i.level === "error",
+      ),
+    );
+    writeFileSync(join(config.dataDir, "weights.gguf"), "fixture");
     assert.equal((await validateInstancePreflight(instance)).ok, true);
     const launch = buildLaunchSnapshot(instance);
     assert.deepEqual(launch.cliArgs, [
@@ -287,7 +326,7 @@ test(
     const engine = assessmentEngine(instance.kind);
     assert.ok(engine);
     const before = engine.buildFingerprint(contextFromInstance(instance));
-    createApiProxyQuickRoute({
+    const route = createApiProxyQuickRoute({
       targetName: "managed",
       endpointId: instanceEndpointId(instance.name),
       model: null,
@@ -303,7 +342,7 @@ test(
     const reply = await first.text();
     assert.equal(first.status, 200, reply);
     assert.match(reply, /echo from-snapshot/);
-    assert.equal((await getInstanceHealthSummary(instance)).configuredLimit, 3);
+    assert.equal((await getInstanceHealthSummary(instance)).configuredLimit, 1);
     const firstPid = getInstance(input.name)?.pid;
     assert.ok(firstPid);
     supervisor.stop(input.name, "operator");
@@ -328,6 +367,7 @@ test(
       path,
       JSON.stringify({
         ...configured,
+        concurrencyLimit: 3,
         http: { ...profile.http, defaultPort: 18526 },
         health: { path: "/changed" },
       }),
@@ -337,7 +377,11 @@ test(
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        engineConfig: { ...input.engineConfig, servedModelName: "next-model" },
+        engineConfig: {
+          ...input.engineConfig,
+          assets: {},
+          servedModelName: "next-model",
+        },
       }),
     });
     assert.equal(update.status, 200);
@@ -347,10 +391,75 @@ test(
     assert.notEqual(before.digest, after.digest);
     const summary = await getInstanceHealthSummary(edited);
     assert.equal(summary.configDrift, true);
-    assert.equal(summary.configuredLimit, null);
+    assert.equal(summary.configuredLimit, 1);
     assert.equal(summary.probe.health.url, `http://127.0.0.1:${port}/status`);
     assert.equal(summary.probe.health.ok, true);
-    const stream = await chat(false);
+    assert.deepEqual(
+      residentMemory({ ...edited, memory: [{ poolId: "host", bytes: 99 }] }),
+      [],
+    );
+    assert.deepEqual(
+      hfDeleteBlockers(
+        { dir: config.dataDir, paths: ["weights.gguf"] },
+        listLiveProcessArgs(),
+      ),
+      [input.name],
+    );
+    const alias = createApiProxyQuickRoute({
+      targetName: "alias",
+      endpointId: instanceEndpointId(instance.name),
+      model: null,
+      modelId: "alias",
+    });
+    let onEnter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      onEnter = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fusion = executeApiProxyModelSubRequest({
+      targetId: alias.target.id,
+      model: alias.model,
+      operation: {
+        protocol: "openai",
+        endpoint: "chat.completions",
+        routePath: "/v1/chat/completions",
+        transport: "http-json",
+      },
+      body: { model: "alias", messages: [{ role: "user", content: "hi" }] },
+      fetchImpl: async (url, init) => {
+        onEnter();
+        await held;
+        return fetch(url, init);
+      },
+    });
+    await Promise.race([
+      entered,
+      fusion.then((result) => assert.fail(JSON.stringify(result))),
+    ]);
+    const waiting = chat(false);
+    try {
+      for (
+        let i = 0;
+        i < 200 &&
+        !computeDomainCoordinator.wantedTargetIds().has(route.target.id);
+        i++
+      )
+        await pause(10);
+      assert.ok(
+        computeDomainCoordinator.wantedTargetIds().has(route.target.id),
+      );
+      assert.deepEqual(
+        [...computeDomainCoordinator.busyTargetIds()],
+        [alias.target.id],
+      );
+    } finally {
+      release();
+    }
+    assert.equal((await fusion).ok, true);
+    const stream = await waiting;
     assert.match(await stream.text(), /echo from-snapshot/);
   },
 );

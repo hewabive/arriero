@@ -7,6 +7,9 @@
     "prefix": ["-m", "serve.server", "--engine", "strata"]
   },
   "model": { "source": "config-file", "argument": "--config" },
+  "inputs": [
+    { "role": "weights", "label": "Model weights", "required": false }
+  ],
   "concurrencyLimit": 1,
   "http": { "defaultPort": 8095 },
   "health": {

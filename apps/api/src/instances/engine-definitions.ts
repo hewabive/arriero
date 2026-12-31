@@ -81,7 +81,18 @@ export function definitionProblem(
     return "A model or configuration file is required";
   if (d.model.source === "none" && engine.model !== undefined)
     return "This definition has no model input";
+  for (const role of Object.keys(engine.assets ?? {})) {
+    if (!d.inputs?.some((input) => input.role === role))
+      return "Unknown input role: " + role;
+  }
+  for (const input of d.inputs ?? []) {
+    if (input.required && !engine.assets?.[input.role]?.length)
+      return "Missing engine input: " + input.label;
+  }
   const reserved = new Set([
+    ...(d.inputs ?? []).flatMap((input) =>
+      input.argument ? [input.argument] : [],
+    ),
     "--host",
     "--port",
     d.http.hostFlag,

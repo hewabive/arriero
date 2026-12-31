@@ -1,4 +1,4 @@
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { parseSplitInfo, splitShardNames } from "@arriero/core";
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
@@ -12,6 +12,7 @@ export type HfDeleteScope = {
 export type LiveProcessArgs = {
   instanceId: string;
   cliArgs: string[];
+  inputs?: string[];
 };
 
 function addSplitGroupShards(absolutePath: string, into: Set<string>): void {
@@ -48,18 +49,28 @@ export function hfDeleteBlockers(
   processes: LiveProcessArgs[],
 ): string[] {
   const targets = deleteTargetPaths(scope);
+  const deletionPaths = targets ? [...targets] : [scope.dir];
   const dirPrefix = `${scope.dir}/`;
   const references = (arg: string) => {
     if (mentionsExactDir(arg, scope.dir)) {
       return true;
     }
     return targets
-      ? [...targets].some((target) => arg.includes(target))
+      ? deletionPaths.some((target) => arg.includes(target))
       : arg.includes(dirPrefix);
   };
   const blockers = new Set<string>();
   for (const process of processes) {
-    if (process.cliArgs.some(references)) {
+    const pinned = process.inputs?.some((input) => {
+      const path = resolve(input);
+      return deletionPaths.some(
+        (target) =>
+          path === target ||
+          path.startsWith(target + sep) ||
+          target.startsWith(path + sep),
+      );
+    });
+    if (pinned || process.cliArgs.some(references)) {
       blockers.add(process.instanceId);
     }
   }
@@ -69,9 +80,17 @@ export function hfDeleteBlockers(
 export function listLiveProcessArgs(): LiveProcessArgs[] {
   return listLiveOpenProcessRuns().flatMap(({ run }) => {
     const snapshot = parseLaunchSnapshot(run.launchSnapshot);
-    if (!snapshot) {
-      return [];
-    }
-    return [{ instanceId: run.instanceId, cliArgs: snapshot.cliArgs }];
+    if (!snapshot) return [];
+    const inputs = snapshot.configured?.inputs?.flatMap((i) => [
+      i.path,
+      i.resolved,
+    ]);
+    return [
+      {
+        instanceId: run.instanceId,
+        cliArgs: snapshot.cliArgs,
+        ...(inputs ? { inputs } : {}),
+      },
+    ];
   });
 }

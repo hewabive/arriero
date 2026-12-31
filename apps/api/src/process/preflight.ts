@@ -54,6 +54,31 @@ const ENGINE_PREFLIGHT_CHECKS: Record<
       return;
     }
     const engine = instance.engineConfig;
+    if (engine?.type === "openai-server") {
+      for (const [role, paths] of Object.entries(engine.assets ?? {}))
+        for (const p of paths) {
+          const path = resolve(instance.cwd ?? dirname(instance.binaryPath), p);
+          try {
+            const stat = statSync(path);
+            if (!stat.isDirectory() && !stat.isFile())
+              throw new Error("Expected a regular file or directory");
+            accessSync(
+              path,
+              constants.R_OK | (stat.isDirectory() ? constants.X_OK : 0),
+            );
+          } catch (error) {
+            issues.push({
+              level: "error",
+              field: "engineConfig.assets." + role,
+              message:
+                "Cannot read engine input " +
+                path +
+                ": " +
+                (error as Error).message,
+            });
+          }
+        }
+    }
     if (
       engine?.type === "openai-server" &&
       engine.model &&

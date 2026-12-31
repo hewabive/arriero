@@ -365,7 +365,14 @@ function configuredFingerprint(
       runtimeFiles: [...prefix, ...context.positionalArgs]
         .map((token) => fileIdentity(resolve(cwd, token)))
         .filter((file) => file !== null),
-      artifacts: model ? artifactIdentities(resolve(cwd, model)) : [],
+      artifacts: uniqueByPath(
+        [
+          ...(model ? [model] : []),
+          ...(context.engineConfig?.type === "openai-server"
+            ? Object.values(context.engineConfig.assets ?? {}).flat()
+            : []),
+        ].flatMap((p) => artifactIdentities(resolve(cwd, p))),
+      ),
       currentBinaryPath: "",
     }),
   );

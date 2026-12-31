@@ -39,8 +39,9 @@ OpenAI/Anthropic-compatible facades. Overview, admin surface and telemetry:
 Two axes, documented in `docs/RESOURCE_MANAGEMENT.md`: **memory residency** (scheduler fit/eviction
 over the file-backed pools in `config/resources.json`) and **compute contention** (a multi-holder
 per-domain priority gate/lease in `domain-coordinator.ts`, keyed on the memory pools a request draws
-from — gpu **and** host, so CPU contention is arbitrated like GPU; no declared draws ⇒ no lease ⇒
-unmanaged concurrency). Policy is injected via `decide()` (`domain-admission.ts`). Competing requests
+from — gpu **and** host). Configured OpenAI servers can also share a concurrency limit across
+aliases and Fusion without memory draws. A slot alone never enables preemption.
+Policy is injected via `decide()` (`domain-admission.ts`). Competing requests
 **queue, they do not 503**.
 
 ## Pipelines

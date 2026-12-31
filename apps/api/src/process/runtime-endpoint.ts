@@ -91,6 +91,13 @@ export function activeLaunchSnapshot(
   return parseLaunchSnapshot(run.launchSnapshot);
 }
 
+export function residentMemory(instance: Instance) {
+  if (instance.kind !== "openai-server") return instance.memory;
+  return (
+    activeLaunchSnapshot(instance.name)?.configured?.memory ?? instance.memory
+  );
+}
+
 export function runtimeInstanceBaseUrl(
   instance: RuntimeEndpointInstance,
   run?: RuntimeEndpointRun | null,

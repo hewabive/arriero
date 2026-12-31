@@ -8,6 +8,7 @@ import {
   type ResourceLedger,
 } from "@arriero/core";
 
+import { residentMemory } from "../process/runtime-endpoint.js";
 import { listInstances } from "../instances/repository.js";
 import { listMemoryPools } from "./repository.js";
 
@@ -21,7 +22,10 @@ function currentResidentDraws(
   return listInstances()
     .filter((instance) => RESIDENT_STATUSES.has(instance.status))
     .filter((instance) => instance.name !== options.excludeInstanceId)
-    .map((instance) => ({ instanceId: instance.name, draws: instance.memory }));
+    .map((instance) => ({
+      instanceId: instance.name,
+      draws: residentMemory(instance),
+    }));
 }
 
 export function currentResourceLedger(

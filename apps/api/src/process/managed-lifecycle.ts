@@ -167,7 +167,11 @@ export async function stopManagedInstance(
   }
   const state = supervisor.stop(instanceId, options.reason);
   if (state) {
-    return state;
+    if (options.reason !== "eviction") return state;
+    if (!(await supervisor.waitForExit(instanceId, 12_500))) {
+      throw new ProcessActionHttpError("Timed out stopping " + instanceId, 409);
+    }
+    return supervisor.getState(instanceId) ?? state;
   }
 
   const staleState = await stopStaleProcess(instanceId, options.reason);

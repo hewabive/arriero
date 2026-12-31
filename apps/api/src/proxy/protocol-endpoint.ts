@@ -1,5 +1,4 @@
 import {
-  parseInstanceConcurrencyLimit,
   type ApiProxyServeRequest,
   type ApiProxyTargetRecord,
   type FleetNode,
@@ -8,7 +7,7 @@ import { translateOpenAiResponse } from "@arriero/anthropic-openai-bridge";
 import type { Context } from "hono";
 
 import { asObject, withBodyFields } from "./json.js";
-import { getInstance, listInstances } from "../instances/repository.js";
+import { listInstances } from "../instances/repository.js";
 import { getNode } from "../nodes/repository.js";
 import { observeBodyCompletion } from "./body-completion.js";
 import { createApiProxyFinishableSseStream } from "./controlled-stream.js";
@@ -21,13 +20,9 @@ import {
 import { getApiEndpointById } from "./endpoints.js";
 import { externalEndpointTarget } from "./external-target.js";
 import { resolvePassthroughModel } from "./passthrough.js";
-import { buildDomainAdmissionDecider } from "./domain-admission.js";
-import {
-  attachLeaseRelease,
-  computeDomainCoordinator,
-  type DomainLease,
-} from "./domain-coordinator.js";
-import { requestComputeDomains } from "./resource-domains.js";
+import { requestAdmission } from "./request-admission.js";
+import { attachLeaseRelease, type DomainLease } from "./domain-coordinator.js";
+
 import { buildThinkForceAnswerTail } from "./force-answer.js";
 import { apiProxyForwardUrl, forwardApiProxyRequest } from "./forwarder.js";
 import {
@@ -138,10 +133,7 @@ import { deliverApiProxySseResponse } from "./stream-delivery.js";
 import { apiProxyStreamFailureDiagnostic } from "./stream-errors.js";
 import { inflightStreamObserver } from "./stream-observer.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
-import {
-  proxyEngineGates,
-  requestLeasePreemptible,
-} from "./engine-capabilities.js";
+
 import {
   resolveApiProxyUpstreamContext,
   type ApiProxyUpstreamContext,
@@ -1032,50 +1024,29 @@ export async function serveResolvedTarget(input: {
     }
   };
   const planRequest = planContext.request;
-  const candidatePlanTarget = planRequest.targets.find(
-    (item) => item.id === decision.target.id,
+  const {
+    domains,
+    preemptible: leasePreemptible,
+    acquire,
+  } = requestAdmission(
+    planRequest,
+    decision.target,
+    operationSpec?.resumable &&
+      adapter.resumable &&
+      !requestBreaksStreamReconstruction(route.request.body)
+      ? "resumable"
+      : "plain",
   );
-  const candidateInstanceId = candidatePlanTarget?.instanceId ?? null;
-  const candidateInstance = candidateInstanceId
-    ? getInstance(candidateInstanceId)
-    : null;
-  const candidateEngine = proxyEngineGates(candidateInstance);
-  const requestLease = candidateEngine.requestLease;
-  const leasePreemptible = requestLeasePreemptible(
-    candidateInstance,
-    decision.target.preemptible,
-  );
-  const domains = requestLease
-    ? requestComputeDomains(candidatePlanTarget?.draws ?? [], planRequest.pools)
-    : [];
-  const parallelLimit = candidateInstance
-    ? parseInstanceConcurrencyLimit(candidateInstance)
-    : undefined;
-  let lease: DomainLease | null = null;
-  if (domains.length > 0) {
-    try {
-      lease = await computeDomainCoordinator.acquire({
-        domains,
-        targetId: decision.target.id,
-        priority: decision.target.priority,
-        preemptible: leasePreemptible,
-        continuation: inflight.isContinuation(),
-        signal: c.req.raw.signal,
-        decide: buildDomainAdmissionDecider({
-          candidateTargetId: decision.target.id,
-          candidatePriority: decision.target.priority,
-          planRequest,
-          ...(parallelLimit !== undefined ? { parallelLimit } : {}),
-        }),
-      });
-    } catch {
-      return diagnose({
-        status: 503,
-        code: "arriero_proxy_upstream_unavailable",
-        param: "model",
-        message: `Request for model ${route.request.modelId} was aborted while queued.`,
-      });
-    }
+  let lease: DomainLease | null;
+  try {
+    lease = await acquire(inflight.isContinuation(), c.req.raw.signal);
+  } catch {
+    return diagnose({
+      status: 503,
+      code: "arriero_proxy_upstream_unavailable",
+      param: "model",
+      message: `Request for model ${route.request.modelId} was aborted while queued.`,
+    });
   }
   markQueueResolved();
 
@@ -1781,7 +1752,6 @@ export async function serveResolvedTarget(input: {
   const heldLease = lease;
   const resumableUpstreamPath = adapter.upstreamPath(operation);
   if (
-    candidateEngine.streamResume &&
     leasePreemptible &&
     adapter.resumable &&
     operationSpec !== null &&

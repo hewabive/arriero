@@ -391,7 +391,7 @@ export async function getInstanceHealthSummary(
     probe,
     logSummary,
     configuredLimit:
-      configDrift || isRouterInstance(instance)
+      (configDrift && !launch?.configured) || isRouterInstance(instance)
         ? null
         : (launch?.configured?.concurrencyLimit ??
           parseInstanceConcurrencyLimit(instance) ??

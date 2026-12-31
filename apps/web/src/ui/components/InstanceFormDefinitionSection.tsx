@@ -111,6 +111,24 @@ export function InstanceFormDefinitionSection({
           onChange={(event) => update({ model: event.currentTarget.value })}
         />
       )}
+      {definition?.inputs?.map((input) => (
+        <Textarea
+          autosize
+          key={input.role}
+          required={input.required}
+          label={input.label}
+          description="One file or directory per line, relative to the working directory or absolute."
+          value={draft.assets[input.role] ?? ""}
+          onChange={(event) =>
+            update({
+              assets: {
+                ...draft.assets,
+                [input.role]: event.currentTarget.value,
+              },
+            })
+          }
+        />
+      ))}
       <TextInput
         label="Served model ID"
         description="Optional model ID for proxied requests when the target has no model override."

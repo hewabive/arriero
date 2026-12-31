@@ -33,6 +33,8 @@ Copy [polystrata.json](examples/engines/polystrata.json) for a resident engine o
 Use the PolyStrata Python environment and set the working directory to the checkout's
 `terminal` directory. For the resident engine, enter the run JSON produced by PolyStrata
 setup in **Configuration file**. This file is separate from the Arriero definition.
+In **Model weights**, list the local files or directories the run JSON references, one per line.
+This optional list lets Arriero protect those weights from deletion and track their identity.
 The mock profile needs no weights. Check `GET /v1/models` on the local server for its model ID.
 
 The [launcher](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/launcher.py)
@@ -55,11 +57,12 @@ underscores or hyphens. The id `generic` belongs to the built-in definition.
 | `http` | `hostFlag`, `portFlag` and `defaultPort` default to `--host`, `--port` and 8000. Managed hosts use `127.0.0.1` |
 | `model` | `source` accepts `none` (default), `positional`, `argument` or `config-file`. The latter two require `argument`, e.g. `"--model"`. A config file must be readable relative to the working directory or by absolute path |
 | `health` | GET `path` defaults to `/health`. Optional dotted `readyField` must equal `readyValue` (default `true`) in a successful JSON response. `timeoutMs` defaults to 3000 per probe and `startupTimeoutSeconds` to 300 for proxy startup |
-| `concurrencyLimit` | Optional positive number of simultaneous sequences, used to report available slots when the launch matches configuration. This does not set a server CLI flag |
+| `concurrencyLimit` | Optional positive integer. The proxy queues excess requests across routes and Fusion branches on one instance, even without memory draws. This does not set a server CLI flag or limit direct clients. |
+| `inputs` | Optional array of distinct `role` names with a `label`, `required` (defaults to true) and optional `argument`. Each role maps to a list of local paths under `engineConfig.assets`. |
 | `options` | Each entry has a flag `key`, `label`, `type` and optional `default`. Types are `text`, `flag`, `integer` with optional `min` and `max`, or `select` with `values` |
 
 The executable receives the prefix, the instance's **Extra arguments** (`positionalArgs`,
-a JSON array of strings), any positional model, sorted flags and the network flags, in that
+a JSON array of strings), any positional model, input flags, sorted flags and the network flags, in that
 order. The instance `args` object can supply additional flags. Use canonical `--host` and
 `--port` in this object even when the definition maps them to other spellings. A true flag
 is emitted once. False and null suppress an option. Reset an override to inherit the profile
@@ -69,7 +72,18 @@ Treat configuration and executables as trusted operator input. Avoid secrets in 
 versioned files. A definition can change what an interpreter runs. Arriero validates declared
 flags but cannot infer aliases or settings inside an engine-specific config file.
 
-A running process keeps the launch-time host, port, served model and probe policy. Changes
-appear as configuration drift until restart. File identity uses path, size and modification time.
-The config file is opaque. Changes to weights referenced inside it, or a Python package behind
+Input paths are absolute or relative to the working directory. Preflight checks readability.
+For roles with an `argument`, the launcher repeats the flag with each absolute path. Other
+roles only track dependencies. The Hugging Face delete check uses both original and resolved
+paths from the live launch, even after the instance is edited.
+
+Configured servers inherit common system paths, locale, GPU selection, thread settings and
+model cache paths. Manager credentials, tokens and proxy variables are excluded by default.
+Set any required overrides explicitly in the instance environment. The child runs as the
+manager's OS user and can still access that user's files.
+
+A running process keeps the launch-time host, port, served model, probe policy, concurrency
+limit and declared memory draws. Changes appear as configuration drift until restart.
+File identity uses path, size and modification time.
+The config file is opaque. Changes to undeclared weights referenced inside it, or a Python package behind
 a module name, can require manually refreshing the measured baseline.
