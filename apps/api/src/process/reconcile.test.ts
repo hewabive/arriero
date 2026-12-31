@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { serializeLaunchSnapshot } from "./launch-snapshot.js";
-import { reconcileProcessRuns } from "./reconcile.js";
+import { listProtectedProcessRuns } from "./live-runs.js";
+import { reconcileProcessRuns, settleDeferredShutdowns } from "./reconcile.js";
 import { linuxProcess, sameLiveProcess } from "../system/linux-process.js";
 import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import {
@@ -323,6 +324,63 @@ test(
     assert.equal(sameLiveProcess(worker), false);
     assert.equal(latestProcessRun(name)?.shutdownTree, null);
     assert.equal(latestProcessRun(name)?.stopReason, "delete");
+  },
+);
+
+test(
+  "a stop deferred without its instance settles without another manager restart",
+  linux,
+  async (t) => {
+    const defer = async (name: string, graceMs: number) => {
+      const pid = await spawnSleep();
+      const original = linuxProcess(pid);
+      assert.ok(original);
+      t.after(() => {
+        if (sameLiveProcess(original)) process.kill(pid, "SIGKILL");
+      });
+      const runId = seedOpenRun({
+        instanceId: name,
+        pid,
+        snapshotBinaryPath: "/bin/sleep",
+      });
+      const tree = LinuxShutdownTree.track(pid);
+      tree.begin(graceMs);
+      updateProcessRun(runId, {
+        status: "stopping",
+        stopReason: "operator",
+        shutdownTree: tree.serialize(),
+      });
+      return original;
+    };
+    const isProtected = (name: string) =>
+      listProtectedProcessRuns().some((run) => run.instanceId === name);
+    const gone = await defer("deferred-gone", 60_000);
+    const back = await defer("deferred-back", 1);
+    assert.ok(reconcileProcessRuns([]).deferred >= 2);
+
+    settleDeferredShutdowns(() => null);
+    assert.ok(isProtected("deferred-gone") && isProtected("deferred-back"));
+    assert.equal(latestProcessRun("deferred-gone")?.status, "stopping");
+    assert.ok(sameLiveProcess(back));
+
+    process.kill(gone.pid, "SIGKILL");
+    assert.ok(await waitFor(() => !sameLiveProcess(gone)));
+    settleDeferredShutdowns((name) =>
+      name === "deferred-back"
+        ? { ...makeInstance(name, "/bin/sleep"), kind: "openai-server" }
+        : null,
+    );
+    const closed = latestProcessRun("deferred-gone");
+    assert.equal(closed?.status, "exited");
+    assert.equal(closed.stopReason, "operator");
+    assert.equal(closed.shutdownTree, null);
+    assert.equal(isProtected("deferred-gone"), false);
+
+    assert.equal(supervisor.getState("deferred-back")?.status, "stopping");
+    assert.ok(await supervisor.waitForExit("deferred-back", 4000));
+    assert.equal(supervisor.getState("deferred-back")?.escalated, true);
+    assert.equal(sameLiveProcess(back), false);
+    assert.equal(isProtected("deferred-back"), false);
   },
 );
 

@@ -45,9 +45,12 @@ import { pruneMissingCachedModels } from "./models/cache-repository.js";
 import { pruneMissingCachedSafetensorsModels } from "./models/safetensors-cache-repository.js";
 import { listQuarantinedInstanceNames } from "./instances/config-files.js";
 import { pruneManagedLogs, startLogRetentionLoop } from "./logs/retention.js";
-import { listInstances } from "./instances/repository.js";
+import { getInstance, listInstances } from "./instances/repository.js";
 import { failInterruptedBenchmarkRuns } from "./benchmark/repository.js";
-import { reconcileProcessRuns } from "./process/reconcile.js";
+import {
+  reconcileProcessRuns,
+  startDeferredShutdownLoop,
+} from "./process/reconcile.js";
 import { pruneProcessRunHistory } from "./process/runs-repository.js";
 import { listQuarantinedWebappNames } from "./webapps/config-files.js";
 import { sweepWebappLeftovers } from "./webapps/paths.js";
@@ -328,6 +331,11 @@ const autostart = autostartWebapps()
     logger.error({ error }, "webapp autostart failed");
   });
 
+const stopDeferredShutdownLoop = startDeferredShutdownLoop({
+  findInstance: getInstance,
+  onError: (error) => logger.error({ error }, "deferred shutdown pass failed"),
+});
+
 const stopApiProxyIdleMaintenance = startApiProxyIdleMaintenanceLoop({
   onError: (error) =>
     logger.error({ error }, "api proxy idle maintenance pass failed"),
@@ -422,6 +430,7 @@ async function shutdown(signal: NodeJS.Signals) {
         "in-flight stream sessions persisted for resume",
       );
     }
+    stopDeferredShutdownLoop();
     stopApiProxyIdleMaintenance();
     stopApiProxyRuntimeReconcile();
     stopApiProxyTraceRetention();

@@ -1,6 +1,7 @@
 import type { Instance } from "@arriero/core";
 
 import { cleanupOrphanNumaCgroups } from "../numa/index.js";
+import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { parseLaunchSnapshot } from "./launch-snapshot.js";
 import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import { logger } from "../logger.js";
@@ -20,18 +21,82 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function resumeShutdown(
+const DEFERRED_SHUTDOWN_INTERVAL_MS = 1_000;
+
+type InterruptedShutdown = {
+  run: ProcessRun;
+  pid: number;
+  tree: LinuxShutdownTree;
+};
+
+const deferredShutdowns = new Map<string, InterruptedShutdown>();
+
+function closeExitedRun(run: ProcessRun) {
+  updateProcessRun(run.id, {
+    pid: null,
+    shutdownTree: null,
+    status: "exited",
+    stoppedAt: nowIso(),
+    exitCode: null,
+    stopReason: run.stopReason ?? "crash",
+  });
+}
+
+function settleShutdown(
+  shutdown: InterruptedShutdown,
+  instance: Instance | null | undefined,
+): "adopted" | "deferred" | "exited" {
+  const { run, pid, tree } = shutdown;
+  if (!tree.remaining()) {
+    closeExitedRun(run);
+    deferredShutdowns.delete(run.id);
+    return "exited";
+  }
+  if (!instance) {
+    deferredShutdowns.set(run.id, shutdown);
+    return "deferred";
+  }
+  supervisor.adopt(instance, run, pid, tree);
+  deferredShutdowns.delete(run.id);
+  return "adopted";
+}
+
+export function settleDeferredShutdowns(
+  findInstance: (name: string) => Instance | null,
+) {
+  for (const shutdown of deferredShutdowns.values()) {
+    const outcome = settleShutdown(
+      shutdown,
+      findInstance(shutdown.run.instanceId),
+    );
+    if (outcome === "exited") cleanupOrphanNumaCgroups();
+  }
+}
+
+export function startDeferredShutdownLoop(options: {
+  findInstance: (name: string) => Instance | null;
+  onError: (error: unknown) => void;
+}): () => void {
+  return startAsyncIntervalLoop(
+    async () => settleDeferredShutdowns(options.findInstance),
+    {
+      intervalMs: DEFERRED_SHUTDOWN_INTERVAL_MS,
+      onError: options.onError,
+    },
+  );
+}
+
+function recoverShutdown(
   run: ProcessRun,
   pid: number,
   shutdownTree: string,
   instance: Instance | undefined,
-): "adopted" | "deferred" | null {
+): "adopted" | "deferred" | "exited" {
   try {
     const tree = LinuxShutdownTree.restore(shutdownTree, pid);
-    if (!tree?.remaining()) return null;
-    if (!instance) return "deferred";
-    supervisor.adopt(instance, run, pid, tree);
-    return "adopted";
+    if (tree) return settleShutdown({ run, pid, tree }, instance);
+    closeExitedRun(run);
+    return "exited";
   } catch (error) {
     logger.warn(
       { err: error, runId: run.id },
@@ -57,23 +122,12 @@ export function reconcileProcessRuns(
   for (const run of runs) {
     const pid = parsePidText(run.pid);
     const instance = instances.find((entry) => entry.name === run.instanceId);
-    const resumed =
-      pid && run.shutdownTree
-        ? resumeShutdown(run, pid, run.shutdownTree, instance)
-        : null;
-    if (resumed) {
-      summary[resumed] += 1;
+    if (pid && run.shutdownTree) {
+      summary[recoverShutdown(run, pid, run.shutdownTree, instance)] += 1;
       continue;
     }
-    if (run.shutdownTree || !pid || !isPidAlive(pid)) {
-      updateProcessRun(run.id, {
-        pid: null,
-        shutdownTree: null,
-        status: "exited",
-        stoppedAt: nowIso(),
-        exitCode: null,
-        stopReason: run.stopReason ?? "crash",
-      });
+    if (!pid || !isPidAlive(pid)) {
+      closeExitedRun(run);
       summary.exited += 1;
       continue;
     }
