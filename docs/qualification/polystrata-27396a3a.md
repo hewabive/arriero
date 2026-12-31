@@ -6,6 +6,11 @@ with both the scripted HTTP server and local weights from Unsloth. The tested
 was built from source for Pascal using the experimental CUDA 12 path. The host ran Linux
 with CUDA 12.4, driver 580.196.11, a GTX 1080 Ti with 11 GiB VRAM and 30 GiB system RAM.
 
+The Python service and native engine were built from the same source revision here.
+The local `strata-poly` executable had SHA-256
+`b7da7c1e609efb48cf9f85e1d3e22c71e2f15774a9a5b6a311a37266922af3f8`.
+Record a new `nativeVersion` when testing another build.
+
 The resident profile used `qwen4-35b-a3b-ud-q3_k_xl` with both GGUF shards checked by
 setup, an 8192-token context and a 1024 MiB VRAM reserve. Vision, MTP, lazy loading,
 model switching and idle unload were disabled. The instance used `evictionPolicy: never`
@@ -43,3 +48,17 @@ Separately, a full Arriero server reloaded the route created through the admin A
 restarted and served a Russian-language question through the saved alias. The model
 returned the correct city. This run covers single-slot operation only. Concurrent GPU
 execution, memory pressure, automatic eviction and native model switching remain untested.
+
+## Shutdown recheck
+
+A follow-up run declared the native executable and five tokenizer files, enabled the
+60 s grace period and used distinct replies for the two clients. All six probes passed
+with the same 8192-token context. The two managed stops took 2016 ms and 1917 ms.
+Both exited with code zero, no signal, no escalation and no surviving observed PID.
+
+The stock probes do not establish persistence across a disk-backed shutdown. For a
+separate 500k retest use a fresh private disk tier, a 500000-token history and nine
+8192-token peers. Stop the idle instance immediately after the final stream with no
+explicit flush. Reopen with the same settings and disk tier, replay the same ten inputs
+in order and record `timings.cache_n` and `prompt_n` per input. Check exit details and
+partial spill files independently of prefix recovery.

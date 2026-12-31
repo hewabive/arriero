@@ -13,6 +13,7 @@ test("qualification starts a managed engine, routes its model, restarts on deman
   const file = writeFixture();
   const report = await qualify(file, AbortSignal.timeout(30_000));
   assert.equal(report.model, "fixture");
+  assert.equal(report.nativeVersion, "fixture-native-2");
   assert.equal(
     getInstance("qualification")?.scheduling?.evictionPolicy,
     "never",

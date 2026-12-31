@@ -35,6 +35,12 @@ Use the PolyStrata Python environment and set the working directory to the check
 setup in **Configuration file**. This file is separate from the Arriero definition.
 In **Model weights**, list the local files or directories the run JSON references, one per line.
 This optional list lets Arriero protect those weights from deletion and track their identity.
+Use **Native executable** for the actual executable selected by the run JSON and **Tokenizer
+files** for its tokenizer assets. These roles have no launch argument. A directory works
+for memory assessment. List individual files for live launch drift detection as well.
+After replacing either component, reload the server, repeat qualification and capture a
+fresh measured memory baseline. The final resident snapshot does not measure peak usage
+during a long prefill or parking.
 The mock profile needs no weights. Check `GET /v1/models` on the local server for its model ID.
 
 The [launcher](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/launcher.py)
@@ -69,20 +75,29 @@ and substitute your actual checkout, version, run config and weight filenames.
 ```json
 {
   "version": "27396a3a191454fe846e31178908fb5c61aeceeb",
+  "nativeVersion": "27396a3a191454fe846e31178908fb5c61aeceeb",
   "definition": "polystrata.json",
   "binary": "polystrata/terminal/.venv/bin/python",
   "cwd": "polystrata/terminal",
   "engineConfig": {
     "servedModelName": "qwen4-35b-a3b-ud-q3_k_xl",
     "model": "strata-qwen4-ud-q3_k_xl.json",
-    "assets": { "weights": ["/models/part-1.gguf", "/models/part-2.gguf"] }
+    "assets": {
+      "weights": ["/models/part-1.gguf", "/models/part-2.gguf"],
+      "native": ["engine-poly/strata-poly"],
+      "tokenizer": ["/models/pack/tokenizer"]
+    }
   },
   "reasoningEffort": "none"
 }
 ```
 
-The version is an operator-supplied label. The definition, binary and working directory
-resolve from the input file. Model and asset paths resolve from the working directory.
+Both labels are operator-supplied. Set `version` to the server revision and optional
+`nativeVersion` to the actual native build revision or binary checksum. The values can
+differ for prebuilt engines. Omit the latter if unknown and the report will show null.
+
+The definition, binary and working directory resolve from the input file. Model and
+asset paths resolve from the working directory.
 Additional instance `args`, `positionalArgs` and `env` are optional. Arriero supplies the host
 and port. Set `engineConfig.servedModelName` if upstream `/v1/models` advertises more than
 one model. With an explicit served ID, the runner publishes the alias `qualification`.

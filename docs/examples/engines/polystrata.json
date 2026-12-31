@@ -8,7 +8,9 @@
   },
   "model": { "source": "config-file", "argument": "--config" },
   "inputs": [
-    { "role": "weights", "label": "Model weights", "required": false }
+    { "role": "weights", "label": "Model weights", "required": false },
+    { "role": "native", "label": "Native executable", "required": false },
+    { "role": "tokenizer", "label": "Tokenizer files", "required": false }
   ],
   "concurrencyLimit": 1,
   "shutdown": { "gracePeriodSeconds": 60 },

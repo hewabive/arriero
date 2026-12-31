@@ -41,6 +41,7 @@ const path = z.string().min(1);
 const specSchema = z.strictObject({
   definition: path,
   version: path,
+  nativeVersion: path.optional(),
   binary: path,
   cwd: path,
   engineConfig: OpenAiEngineConfigSchema.omit({
@@ -225,6 +226,7 @@ export async function qualify(file: string, signal: AbortSignal) {
     return {
       definition: definition.id,
       version: spec.version,
+      nativeVersion: spec.nativeVersion ?? null,
       concurrencyLimit: definition.concurrencyLimit ?? null,
       model,
       checkedAt: new Date().toISOString(),

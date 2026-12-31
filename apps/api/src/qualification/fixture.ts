@@ -63,6 +63,7 @@ export function writeFixture(ignoreTerm = false) {
     file,
     JSON.stringify({
       version: "1",
+      nativeVersion: "fixture-native-2",
       env: ignoreTerm ? { IGNORE_TERM: "1" } : {},
       definition: "fixture.json",
       binary: process.execPath,

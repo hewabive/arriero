@@ -8,7 +8,7 @@ import {
 } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
@@ -591,4 +591,50 @@ test("another server uses positional or named models without changing its adapte
       "8000",
     ]);
   }
+});
+
+test("PolyStrata native and tokenizer inputs affect memory identity without changing argv", async (t) => {
+  writeFileSync(
+    join(config.enginesDir, "polystrata.json"),
+    readFileSync(
+      join(config.releaseRoot, "docs/examples/engines/polystrata.json"),
+    ),
+  );
+  const app = new Hono();
+  registerConfigRoutes(app);
+  const response = await app.request("/api/config/reload", { method: "POST" });
+  assert.equal(response.status, 200, await response.text());
+  const instance = fixture();
+  instance.positionalArgs = [];
+  instance.engineConfig = {
+    type: "openai-server",
+    definitionId: "polystrata",
+    model: "resident.json",
+  };
+  writeFileSync(join(config.dataDir, "resident.json"), "{}");
+  const base = buildLaunchSnapshot(instance);
+  const native = join(config.dataDir, "strata-poly");
+  const tokenizer = join(config.dataDir, "tokenizer");
+  mkdirSync(tokenizer);
+  const vocab = join(tokenizer, "vocab.json");
+  writeFileSync(native, "build");
+  writeFileSync(vocab, "{}");
+  instance.engineConfig.assets = { native: [native], tokenizer: [tokenizer] };
+  const tracked = buildLaunchSnapshot(instance);
+  assert.deepEqual(tracked.cliArgs, base.cliArgs);
+  assert.deepEqual(tracked.configured?.shutdown, { gracePeriodSeconds: 60 });
+  const engine = assessmentEngine(instance.kind);
+  assert.ok(engine);
+  const current = () => engine.buildFingerprint(contextFromInstance(instance));
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const original = current();
+  writeFileSync(native, "another build");
+  now += 11_000;
+  const rebuilt = current();
+  assert.notEqual(original.digest, rebuilt.digest);
+  assert.equal(hasLaunchSnapshotDrift(instance, tracked), true);
+  writeFileSync(vocab, '{"new":1}');
+  now += 11_000;
+  assert.notEqual(rebuilt.digest, current().digest);
 });
