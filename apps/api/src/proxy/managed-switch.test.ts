@@ -25,18 +25,35 @@ import {existsSync, writeFileSync} from "node:fs";
 if (!process.argv.includes("--port")) process.exit(0);
 if (process.argv.includes("stub/stop-instance-next") && !existsSync("released")) process.exit(1);
 let state = "loaded";
+let direct = null;
 const router = process.argv.includes("--models-preset");
 createServer((req,res)=>{
   req.resume();
   res.setHeader("content-type","application/json");
-  if (req.url === "/models/unload") state="unloaded";
+  if (req.url === "/models/unload") {
+    direct?.destroy();
+    state="unloaded";
+  }
+  if (req.url === "/health" && direct && !router) return setTimeout(()=>res.end("{}"), 750);
+  if (req.url === (router ? "/slots?model=routed&autoload=false" : "/slots")) {
+    if (router && direct) return res.end('[{"id":0}]');
+    return res.end(JSON.stringify([{id:0,is_processing:direct !== null}]));
+  }
   if (req.url === "/v1/models") return res.end(JSON.stringify({data:[{id:"routed",status:{value:state}}]}));
   if (router && req.url === "/props") return res.end('{"role":"router"}');
   if (req.url === "/v1/chat/completions") {
     res.setHeader("content-type","text/event-stream");
+    if (req.headers["x-direct"]) {
+      direct = res;
+      res.write("data: start\\n\\n");
+      return setTimeout(()=>{
+        direct = null;
+        res.end("data: [DONE]\\n\\n");
+      }, 2200);
+    }
     return res.end('data: {"choices":[{"index":0,"delta":{"content":"ready"},"finish_reason":"stop"}]}\\n\\ndata: [DONE]\\n\\n');
   }
-  res.end(req.url === "/slots" ? "[]" : "{}");
+  res.end(req.url === "/slots" ? '[{"id":0,"is_processing":false}]' : "{}");
 }).listen(Number(process.argv[process.argv.indexOf("--port")+1]), "127.0.0.1");
 process.on("SIGTERM",()=>setTimeout(()=>{
   if (process.argv.includes("stub/stop-instance-first")) writeFileSync("released", "yes");
@@ -46,7 +63,9 @@ process.on("SIGTERM",()=>setTimeout(()=>{
 
 for (const action of ["stop-instance", "unload-model"]) {
   test(
-    "proxy can switch residents after " + action,
+    action === "stop-instance"
+      ? "stop-instance waits for direct traffic despite cached idle slots and slow health"
+      : "unload-model waits for confirmed idle model slots even when global slots are idle",
     { timeout: 30000 },
     async (t) => {
       t.after(async () => {
@@ -85,6 +104,7 @@ for (const action of ["stop-instance", "unload-model"]) {
           InstanceCreateSchema.parse({
             name,
             kind: "llama-server",
+            scheduling: { evictionPolicy: "idle-only" },
             binaryPathRefId: ref,
             cwd,
             args: {
@@ -146,7 +166,16 @@ for (const action of ["stop-instance", "unload-model"]) {
         assert.equal(response.status, 200, body);
         assert.match(body, /ready/);
       };
-      await ask();
+      const direct = await fetch(url + "/v1/chat/completions", {
+        method: "POST",
+        headers: { "x-direct": "true" },
+        signal: AbortSignal.timeout(12000),
+      });
+      assert.equal(direct.status, 200);
+      const [stream, swap] = await Promise.allSettled([direct.text(), ask()]);
+      if (stream.status === "rejected") throw stream.reason;
+      if (swap.status === "rejected") throw swap.reason;
+      assert.match(stream.value, /\[DONE\]/);
       if (router) {
         const models = await fetch(url + "/v1/models");
         assert.match(await models.text(), /unloaded/);

@@ -1,4 +1,4 @@
-import type { ApiProxyTargetRecord } from "@arriero/core";
+import type { ApiProxyPlanPreview, ApiProxyTargetRecord } from "@arriero/core";
 
 import { getInstance } from "../instances/repository.js";
 import { getInstanceHealthSummary } from "../process/health-summary.js";
@@ -19,9 +19,19 @@ import {
 } from "./public-executor.js";
 import { removeApiProxySavedSlotId } from "./repository.js";
 
-function requiresSwap(
-  preview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
-): boolean {
+function executionPreview(
+  targetId: string,
+  extraTarget?: ApiProxyTargetRecord,
+) {
+  return getApiProxyPlanPreview({
+    mode: "request",
+    forExecution: true,
+    requestedTargetId: targetId,
+    extraTarget,
+  });
+}
+
+function requiresSwap(preview: ApiProxyPlanPreview): boolean {
   return (
     preview.plan.ok &&
     preview.plan.actions.some((action) => action.type !== "route-request")
@@ -30,7 +40,7 @@ function requiresSwap(
 
 export function executeApiProxyTargetReadiness(
   target: ApiProxyTargetRecord,
-  initialPreview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
+  initialPreview: ApiProxyPlanPreview,
   domains: string[],
   extraTarget?: ApiProxyTargetRecord | undefined,
   signal?: AbortSignal | undefined,
@@ -38,23 +48,25 @@ export function executeApiProxyTargetReadiness(
   const runWith = (preview: typeof initialPreview) =>
     runReadinessExecutor(target, preview, extraTarget, signal);
 
-  if (domains.length === 0 || !requiresSwap(initialPreview)) {
+  if (
+    !requiresSwap(initialPreview) ||
+    (domains.length === 0 &&
+      initialPreview.plan.actions.every(
+        (action) => action.targetId === target.id,
+      ))
+  ) {
     return runWith(initialPreview);
   }
 
   return domainSwapCoordinator.run(domains, async () => {
-    const fresh = await getApiProxyPlanPreview({
-      mode: "request",
-      requestedTargetId: target.id,
-      ...(extraTarget !== undefined ? { extraTarget } : {}),
-    });
+    const fresh = await executionPreview(target.id, extraTarget);
     return runWith(fresh);
   });
 }
 
 function runReadinessExecutor(
   target: ApiProxyTargetRecord,
-  initialPreview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
+  initialPreview: ApiProxyPlanPreview,
   extraTarget?: ApiProxyTargetRecord | undefined,
   signal?: AbortSignal | undefined,
 ): Promise<ApiProxyPublicExecutorResult> {
@@ -98,11 +110,6 @@ function runReadinessExecutor(
     onRestoreSlotFailed: (targetId, slotId) => {
       removeApiProxySavedSlotId(targetId, slotId);
     },
-    getPlanPreview: (targetId) =>
-      getApiProxyPlanPreview({
-        mode: "request",
-        requestedTargetId: targetId,
-        ...(extraTarget !== undefined ? { extraTarget } : {}),
-      }),
+    getPlanPreview: (targetId) => executionPreview(targetId, extraTarget),
   });
 }

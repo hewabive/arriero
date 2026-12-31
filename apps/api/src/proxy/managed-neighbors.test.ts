@@ -49,6 +49,10 @@ mark("start");
 createServer((req, res) => {
   req.resume();
   if (req.url === "/health" && existsSync(name + ".hang")) return;
+  if (req.url === "/health" && existsSync(name + ".loading")) {
+    res.writeHead(503);
+    return res.end("{}");
+  }
   if (req.url !== "/v1/chat/completions") return res.end("{}");
   res.setHeader("content-type", "text/event-stream");
   res.end('data: {"choices":[{"index":0,"delta":{"content":"ready"},"finish_reason":"stop"}]}\\n\\ndata: [DONE]\\n\\n');
@@ -197,6 +201,30 @@ test(
       (target) => target.targetId === hanging.target.id,
     );
     assert.equal(neighbor?.state, "ready");
+  },
+);
+
+test(
+  "a running neighbor still occupies memory when its health stops reporting ready",
+  { timeout: 30_000 },
+  async () => {
+    const resident = await seed("resident", draw);
+    const next = await seed("replacement", draw);
+    await start(resident);
+    const preview = () =>
+      getApiProxyPlanPreview({
+        mode: "request",
+        requestedTargetId: next.target.id,
+        forExecution: true,
+      });
+    assert.equal((await preview()).plan.actions[0]?.type, "stop-instance");
+    writeFileSync(join(config.dataDir, "resident.loading"), "");
+    const blocked = await preview();
+    assert.equal(blocked.plan.ok, false);
+    assert.match(blocked.plan.blockingReason ?? "", /does not fit/);
+    supervisor.stop(resident.instance.name, "operator");
+    assert.ok(await supervisor.waitForExit(resident.instance.name, 5000));
+    assert.equal((await preview()).plan.actions[0]?.type, "start-instance");
   },
 );
 

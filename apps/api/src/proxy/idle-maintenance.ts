@@ -10,7 +10,11 @@ import { getInstance } from "../instances/repository.js";
 import { logger } from "../logger.js";
 import { listMemoryPools } from "../resources/repository.js";
 import { schedulerPoolInputs } from "../resources/ledger.js";
-import { changeModel, changeSlot } from "./engine-lifecycle.js";
+import {
+  changeModel,
+  changeSlot,
+  confirmIdleForEviction,
+} from "./engine-lifecycle.js";
 import { STOP_EXIT_TIMEOUT_MS } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
@@ -47,13 +51,16 @@ function reservedTargetIds(
     .map((target) => target.id);
 }
 
-export async function buildApiProxyPlanRequest(input: {
+type PlanInput = {
   mode: "request" | "idle";
   requestedTargetId?: string | undefined;
   preferredTargetId?: string | undefined;
   extraTarget?: ApiProxyTargetRecord | undefined;
   residency?: "cached" | "live" | undefined;
-}): Promise<{
+  forExecution?: boolean;
+};
+
+export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
 }> {
@@ -98,11 +105,29 @@ export async function buildApiProxyPlanRequest(input: {
           capabilities,
         };
   });
-  const targetInstanceIds = new Set(
-    targets
-      .map((target) => target.instanceId)
-      .filter((id): id is string => Boolean(id)),
-  );
+  const targetInstanceIds = new Set<string>();
+  const uncertainResidents = new Set<string>();
+  for (const target of runtime.snapshot.targets) {
+    if (!target.instanceId) continue;
+    if (
+      !input.forExecution ||
+      target.targetId === input.requestedTargetId ||
+      target.state === "ready"
+    ) {
+      targetInstanceIds.add(target.instanceId);
+    } else if (target.state !== "unloaded") {
+      uncertainResidents.add(target.instanceId);
+    }
+  }
+  for (const target of runtime.snapshot.targets) {
+    if (
+      target.instanceId &&
+      target.state === "unloaded" &&
+      !uncertainResidents.has(target.instanceId)
+    ) {
+      targetInstanceIds.add(target.instanceId);
+    }
+  }
   const request: ApiProxySchedulerPlanRequest = {
     mode: input.mode,
     now: runtime.snapshot.checkedAt,
@@ -123,22 +148,47 @@ export async function buildApiProxyPlanRequest(input: {
   return { request, runtime };
 }
 
-export async function buildApiProxyPlanContext(input: {
-  mode: "request" | "idle";
-  requestedTargetId?: string | undefined;
-  preferredTargetId?: string | undefined;
-  extraTarget?: ApiProxyTargetRecord | undefined;
-  residency?: "cached" | "live" | undefined;
-}): Promise<{
+function isEvictionAction(action: ApiProxySchedulerAction) {
+  return (
+    action.type === "save-slot" ||
+    action.type === "unload-model" ||
+    action.type === "stop-instance"
+  );
+}
+
+async function planForExecution(request: ApiProxySchedulerPlanRequest) {
+  let plan = planApiProxyRequest(request);
+  while (plan.ok) {
+    const action = plan.actions[0];
+    if (
+      !action?.instanceId ||
+      action.targetId === request.requestedTargetId ||
+      !isEvictionAction(action)
+    ) {
+      break;
+    }
+    const instance = getInstance(action.instanceId);
+    if (instance && (await confirmIdleForEviction(instance, action))) {
+      break;
+    }
+    (request.pinnedTargetIds ??= []).push(action.targetId);
+    plan = planApiProxyRequest(request);
+  }
+  return plan;
+}
+
+export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   preview: ApiProxyPlanPreview;
 }> {
   const { request, runtime } = await buildApiProxyPlanRequest(input);
   const plan =
-    input.mode === "request"
-      ? planApiProxyRequest(request)
-      : planApiProxyIdleMaintenance(request);
+    input.mode === "idle"
+      ? planApiProxyIdleMaintenance(request)
+      : input.forExecution
+        ? await planForExecution(request)
+        : planApiProxyRequest(request);
 
   const preview: ApiProxyPlanPreview = {
     checkedAt: runtime.snapshot.checkedAt,
@@ -148,13 +198,7 @@ export async function buildApiProxyPlanContext(input: {
   return { request, runtime, preview };
 }
 
-export async function getApiProxyPlanPreview(input: {
-  mode: "request" | "idle";
-  requestedTargetId?: string | undefined;
-  preferredTargetId?: string | undefined;
-  extraTarget?: ApiProxyTargetRecord | undefined;
-  residency?: "cached" | "live" | undefined;
-}) {
+export async function getApiProxyPlanPreview(input: PlanInput) {
   return (await buildApiProxyPlanContext(input)).preview;
 }
 
@@ -190,11 +234,7 @@ async function runApiProxyIdleMaintenancePass() {
     (typeof preview.plan.actions)[number][]
   >();
   for (const action of preview.plan.actions) {
-    if (
-      action.type !== "save-slot" &&
-      action.type !== "unload-model" &&
-      action.type !== "stop-instance"
-    ) {
+    if (!isEvictionAction(action)) {
       continue;
     }
     const bucket = actionsByTarget.get(action.targetId);
@@ -224,7 +264,10 @@ async function runApiProxyIdleMaintenancePass() {
     }
     try {
       for (const action of actions) {
-        if (interruptsActiveRequest(action, instance.name)) {
+        if (
+          !(await confirmIdleForEviction(instance, action)) ||
+          interruptsActiveRequest(action, instance.name)
+        ) {
           break;
         }
         if (action.type === "save-slot" && action.slotId !== null) {

@@ -74,6 +74,17 @@ function shouldProbeRouterModelDiagnostics(status: string | null) {
   return ["loaded", "sleeping"].includes(status?.toLowerCase() ?? "");
 }
 
+function routerModelQuery(model: string) {
+  return new URLSearchParams({ model, autoload: "false" }).toString();
+}
+
+export function probeLlamaSlots(baseUrl: string, model: string | null) {
+  const query = model ? "?" + routerModelQuery(model) : "";
+  return requestJsonProbe(baseUrl + LLAMA_PROBE_PATHS.slots + query, {
+    redirect: "error",
+  });
+}
+
 async function probeRouterModelDiagnostics(
   baseUrl: string,
   models: EndpointProbe,
@@ -84,15 +95,12 @@ async function probeRouterModelDiagnostics(
 
   const entries = await Promise.all(
     activeModels.map(async (model) => {
-      const query = new URLSearchParams({
-        model: model.id,
-        autoload: "false",
-      });
+      const query = routerModelQuery(model.id);
       const [props, slots, metrics, loraAdapters] = await Promise.all([
-        probeJson(`${baseUrl}/props?${query.toString()}`),
-        probeJson(`${baseUrl}/slots?${query.toString()}`),
-        probeJson(`${baseUrl}/metrics?${query.toString()}`),
-        probeJson(`${baseUrl}/lora-adapters?${query.toString()}`),
+        probeJson(`${baseUrl}/props?${query}`),
+        probeJson(`${baseUrl}/slots?${query}`),
+        probeJson(`${baseUrl}/metrics?${query}`),
+        probeJson(`${baseUrl}/lora-adapters?${query}`),
       ]);
 
       return [

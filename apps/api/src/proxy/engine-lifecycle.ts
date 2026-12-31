@@ -1,20 +1,59 @@
 import {
   engineDescriptor,
+  type ApiProxySchedulerAction,
   type EngineNativeApiId,
   type Instance,
 } from "@arriero/core";
 
 import {
   llamaEndpointErrorMessage,
+  probeLlamaSlots,
   requestLlamaModelAction,
   requestLlamaSlotAction,
 } from "../llama/probe.js";
+import { getInstance } from "../instances/repository.js";
+import { runtimeInstanceBaseUrl } from "../process/runtime-endpoint.js";
+import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { forgetResidencyHealth } from "./instance-health-cache.js";
 import {
   addApiProxySavedSlotId,
   apiProxySlotFilename,
+  getApiProxyTarget,
   removeApiProxySavedSlotId,
 } from "./repository.js";
+import { measuredSlots } from "./target-availability.js";
+import { apiProxyTargetInstanceName } from "./target-instance.js";
+
+export async function confirmIdleForEviction(
+  instance: Instance,
+  action: ApiProxySchedulerAction,
+): Promise<boolean> {
+  const model = action.type === "stop-instance" ? null : action.model;
+  if (engineDescriptor(instance.kind).nativeApi === "llama") {
+    const baseUrl = runtimeInstanceBaseUrl(instance);
+    if (!baseUrl) return false;
+    const slots = await probeLlamaSlots(baseUrl, model);
+    if (measuredSlots(slots)?.active !== 0) return false;
+  }
+  const current = getInstance(instance.name);
+  if (
+    !current ||
+    current.pid !== instance.pid ||
+    current.status !== instance.status
+  ) {
+    return false;
+  }
+  for (const id of computeDomainCoordinator.busyTargetIds()) {
+    const target = getApiProxyTarget(id);
+    if (
+      apiProxyTargetInstanceName(id, target) === instance.name &&
+      (!model || !target?.model || target.model === model)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 type EngineLifecycle = {
   model?: (

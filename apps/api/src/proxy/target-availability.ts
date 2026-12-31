@@ -190,7 +190,7 @@ export function targetSlotPools(input: {
   );
 }
 
-function measuredSlots(probe: EndpointProbe | undefined) {
+export function measuredSlots(probe: EndpointProbe | undefined) {
   if (!probe?.ok || !Array.isArray(probe.body) || probe.body.length === 0) {
     return null;
   }
