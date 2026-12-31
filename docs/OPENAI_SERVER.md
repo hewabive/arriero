@@ -112,7 +112,9 @@ The JSON report includes startup time, per-check outcomes, a resident memory sna
 from the process tree and the time for a new request to restart the stopped instance and
 receive a response. The `stops.beforeRestart` and `stops.afterRestart` records separate
 observed PID cleanup from graceful exit and include elapsed milliseconds, exit code,
-signal and escalation. Surviving processes prevent a restart. The command requires both
+signal and escalation. The exit code and signal describe the server process. On Linux, killing
+a remaining worker also sets `escalated` even if the server exited with code zero.
+Surviving processes prevent a restart. The command requires both
 cleanups and two zero exits without signals or escalation for `shutdownVerified` and
 a successful exit. A fresh completion does not establish cache recovery. Device memory comes
 from NVML and is null without a matching observation. These are single-run measurements.
@@ -161,6 +163,13 @@ for restart and 2 s for deletion). If `ARRIERO_STOP_MANAGED_ON_EXIT=true`, the d
 overrides the manager's `ARRIERO_SHUTDOWN_TIMEOUT_MS` fallback for this instance. Allow
 extra time in any outer service manager for shutdown and cleanup. For example, the
 sample systemd unit has a 20 s stop timeout, shorter than the resident example's grace.
+
+On Linux the supervisor records process identities before sending SIGTERM. The same deadline
+applies to the server and its workers. The run and its declared assets stay protected while
+the supervisor waits for the group to finish, including after the server exits. DELETE returns
+409 if cleanup cannot be confirmed. Retry after checking the outstanding processes.
+Keep workers in the detached process group so the supervisor can identify them even if
+their parent exits unexpectedly.
 
 Input paths are absolute or relative to the working directory. Preflight checks readability.
 For roles with an `argument`, the launcher repeats the flag with each absolute path. Other

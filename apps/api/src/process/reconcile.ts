@@ -2,6 +2,8 @@ import type { Instance } from "@arriero/core";
 
 import { cleanupOrphanNumaCgroups } from "../numa/index.js";
 import { parseLaunchSnapshot } from "./launch-snapshot.js";
+import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
+import { logger } from "../logger.js";
 import {
   isPidAlive,
   parsePidText,
@@ -29,9 +31,30 @@ export function reconcileProcessRuns(
 
   for (const run of runs) {
     const pid = parsePidText(run.pid);
-    if (!pid || !isPidAlive(pid)) {
+    const instance = instances.find((entry) => entry.name === run.instanceId);
+    if (pid && run.shutdownTree) {
+      try {
+        const tree = LinuxShutdownTree.restore(run.shutdownTree, pid);
+        if (tree?.remaining()) {
+          if (instance) {
+            supervisor.adopt(instance, run, pid, tree);
+            summary.adopted += 1;
+          } else summary.deferred += 1;
+          continue;
+        }
+      } catch (error) {
+        logger.warn(
+          { err: error, runId: run.id },
+          "Could not verify stopping process tree",
+        );
+        summary.deferred += 1;
+        continue;
+      }
+    }
+    if (run.shutdownTree || !pid || !isPidAlive(pid)) {
       updateProcessRun(run.id, {
         pid: null,
+        shutdownTree: null,
         status: "exited",
         stoppedAt: nowIso(),
         exitCode: null,
@@ -41,7 +64,6 @@ export function reconcileProcessRuns(
       continue;
     }
 
-    const instance = instances.find((entry) => entry.name === run.instanceId);
     const snapshot = parseLaunchSnapshot(run.launchSnapshot);
     if (
       quarantinedInstanceNames?.has(run.instanceId) &&

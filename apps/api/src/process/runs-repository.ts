@@ -134,6 +134,7 @@ export function updateProcessRun(
     status?: string;
     stoppedAt?: string | null;
     exitCode?: number | null;
+    shutdownTree?: string | null;
     adopted?: boolean;
     stopReason?: ProcessStopReason | null;
   },
@@ -144,6 +145,9 @@ export function updateProcessRun(
         ? { pid: input.pid === null ? null : String(input.pid) }
         : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.shutdownTree !== undefined
+        ? { shutdownTree: input.shutdownTree }
+        : {}),
       ...(input.stoppedAt !== undefined ? { stoppedAt: input.stoppedAt } : {}),
       ...(input.exitCode !== undefined
         ? { exitCode: input.exitCode === null ? null : String(input.exitCode) }

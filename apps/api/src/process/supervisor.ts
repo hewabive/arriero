@@ -20,6 +20,7 @@ import {
 import { configuredEnvironment } from "./configured-environment.js";
 import { probeRequestLogGrammar } from "./log-filter.js";
 import { runLogPaths } from "./log-paths.js";
+import type { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import {
   buildLaunchSnapshot,
   launchStopGraceMs,
@@ -39,6 +40,7 @@ import {
 } from "./supervised-child.js";
 import {
   createProcessRun,
+  openProcessRunForInstance,
   updateProcessRun,
   type ProcessRun,
   type ProcessStopReason,
@@ -185,6 +187,11 @@ export class ProcessSupervisor extends EventEmitter {
     if (current && isActiveProcessStatus(current.state().status)) {
       return this.getState(instance.name)!;
     }
+    if (openProcessRunForInstance(instance.name)?.shutdownTree) {
+      throw new InstanceLifecycleConflictError(
+        `Cannot verify worker exit for ${instance.name}`,
+      );
+    }
     const inFlight = this.startingInstances.get(instance.name);
     if (inFlight) {
       return inFlight;
@@ -204,6 +211,9 @@ export class ProcessSupervisor extends EventEmitter {
   ) {
     return new SupervisedChild<ProcessStopReason>({
       logLabel: instanceName,
+      trackTree:
+        process.platform === "linux" &&
+        engineDescriptor(kind).processTree.policy === "all-descendants",
       stopGraceMs: launchStopGraceMs(snapshot),
       logGrammar: probeRequestLogGrammar(kind),
       signalPid: (pid) => managedSignalPid(kind, pid),
@@ -269,7 +279,12 @@ export class ProcessSupervisor extends EventEmitter {
     return this.getState(instance.name)!;
   }
 
-  adopt(instance: Instance, run: ProcessRun, pid: number): ProcessState {
+  adopt(
+    instance: Instance,
+    run: ProcessRun,
+    pid: number,
+    tree?: LinuxShutdownTree,
+  ): ProcessState {
     this.assertNotDeleting(instance.name);
     const current = this.processes.get(instance.name);
     if (current && !current.isTerminal()) {
@@ -286,13 +301,16 @@ export class ProcessSupervisor extends EventEmitter {
       parseLaunchSnapshot(run.launchSnapshot),
     );
     this.processes.set(instance.name, child);
-    child.adopt({
-      runId: run.id,
-      pid,
-      startedAt: run.startedAt,
-      logPath: run.logPath,
-      rawLogPath: run.rawLogPath,
-    });
+    child.adopt(
+      {
+        runId: run.id,
+        pid,
+        startedAt: run.startedAt,
+        logPath: run.logPath,
+        rawLogPath: run.rawLogPath,
+      },
+      tree ? { tree, reason: run.stopReason ?? "crash" } : undefined,
+    );
 
     return this.getState(instance.name)!;
   }

@@ -15,6 +15,7 @@ import {
   type ProbeRequestLogGrammar,
 } from "./log-filter.js";
 import { isPidAlive } from "./pid.js";
+import { LinuxShutdownTree } from "./linux-shutdown-tree.js";
 import { RawLogTail } from "./raw-log-tail.js";
 
 const ADOPTED_EXIT_POLL_INTERVAL_MS = 1_000;
@@ -52,6 +53,7 @@ type SupervisedRunPatch<TReason extends string> = {
   status?: SupervisedRunStatus;
   stoppedAt?: string | null;
   exitCode?: number | null;
+  shutdownTree?: string | null;
   adopted?: boolean;
   stopReason?: TReason | "crash" | null;
 };
@@ -60,6 +62,7 @@ export type SupervisedChildEventType = "status" | "log" | "exit" | "error";
 
 export type SupervisedChildOptions<TReason extends string> = {
   logLabel: string;
+  trackTree?: boolean;
   stopGraceMs?: number | undefined;
   logGrammar: ProbeRequestLogGrammar;
   updateRun: (runId: string, patch: SupervisedRunPatch<TReason>) => void;
@@ -93,6 +96,13 @@ function defaultSignalPid(pid: number) {
   return process.platform === "win32" ? pid : -pid;
 }
 
+type ExitResult = {
+  status: "exited" | "error";
+  exitCode: number | null;
+  marker: string;
+  event: { type: "exit" | "error"; message: string };
+};
+
 export class SupervisedChild<TReason extends string> {
   private runId = "";
   private child: ChildProcess | null = null;
@@ -100,10 +110,12 @@ export class SupervisedChild<TReason extends string> {
   private tail: RawLogTail | null = null;
   private readonly exitWaiters: Array<() => void> = [];
   private closingLogs = false;
-  private pendingStopReason: TReason | null = null;
+  private pendingStopReason: TReason | "crash" | null = null;
   private pendingStopGraceMs: number | null = null;
   private forceKillTimer: NodeJS.Timeout | null = null;
   private adoptedExitPoll: NodeJS.Timeout | null = null;
+  private shutdownTree: LinuxShutdownTree | null = null;
+  private workerPoll: NodeJS.Timeout | null = null;
 
   private pid: number | null = null;
   private status: SupervisedRunStatus = "stopped";
@@ -184,6 +196,8 @@ export class SupervisedChild<TReason extends string> {
     this.child = child;
     this.filteredStream = filteredStream;
     this.pid = child.pid ?? null;
+    if (this.options.trackTree && this.pid)
+      this.shutdownTree = LinuxShutdownTree.track(this.pid);
     this.status = "starting";
     this.startedAt = startedAt;
     this.logPath = plan.logPath;
@@ -213,7 +227,7 @@ export class SupervisedChild<TReason extends string> {
         this.emit("error", error.message);
         return;
       }
-      this.finalize({
+      this.rootExited({
         status: "error",
         exitCode: null,
         marker: `ERROR ${error.message}`,
@@ -224,7 +238,7 @@ export class SupervisedChild<TReason extends string> {
     child.on("exit", (code, signal) => {
       this.exitSignal = signal;
       const requested = this.status === "stopping";
-      this.finalize({
+      this.rootExited({
         status: requested ? "exited" : "error",
         exitCode: code,
         marker: requested
@@ -243,7 +257,10 @@ export class SupervisedChild<TReason extends string> {
     });
   }
 
-  adopt(run: SupervisedAdoptedRun): void {
+  adopt(
+    run: SupervisedAdoptedRun,
+    stopping?: { tree: LinuxShutdownTree; reason: TReason | "crash" },
+  ): void {
     const adoptedAt = nowIso();
     const filteredStream = createWriteStream(run.logPath, { flags: "a" });
     filteredStream.on("error", () => undefined);
@@ -255,6 +272,8 @@ export class SupervisedChild<TReason extends string> {
     this.runId = run.runId;
     this.adopted = true;
     this.pid = run.pid;
+    if (!stopping && this.options.trackTree)
+      this.shutdownTree = LinuxShutdownTree.track(run.pid);
     this.status = "running";
     this.startedAt = run.startedAt;
     this.logPath = run.logPath;
@@ -274,11 +293,11 @@ export class SupervisedChild<TReason extends string> {
       if (this.isTerminal() || !this.pid) {
         return;
       }
-      if (isPidAlive(this.pid)) {
+      if (this.shutdownTree?.rootAlive() ?? isPidAlive(this.pid)) {
         return;
       }
       const requested = this.status === "stopping";
-      this.finalize({
+      this.rootExited({
         status: requested ? "exited" : "error",
         exitCode: null,
         marker: requested
@@ -290,6 +309,16 @@ export class SupervisedChild<TReason extends string> {
       });
     }, ADOPTED_EXIT_POLL_INTERVAL_MS);
     this.adoptedExitPoll.unref();
+
+    if (stopping) {
+      this.shutdownTree = stopping.tree;
+      this.beginStop(
+        stopping.reason,
+        Math.max(1, stopping.tree.deadline - Date.now()),
+      );
+      this.options.updateRun(this.runId, { adopted: true });
+      return;
+    }
 
     this.options.updateRun(run.runId, {
       pid: run.pid,
@@ -314,34 +343,46 @@ export class SupervisedChild<TReason extends string> {
       this.pendingStopGraceMs ?? this.stopGraceMs(timeoutMs);
     if (this.isTerminal()) return effectiveTimeoutMs;
 
-    if (this.status !== "stopping") {
-      this.status = "stopping";
-      this.pendingStopReason = reason;
-      this.pendingStopGraceMs = effectiveTimeoutMs;
-      this.options.updateRun(this.runId, {
-        status: "stopping",
-        stopReason: reason,
-      });
-      this.emit("status", "stopping");
-      this.kill("SIGTERM");
-    }
-
-    if (!this.forceKillTimer) {
-      this.forceKillTimer = setTimeout(() => {
-        if (this.status === "stopping") {
-          this.forceKill();
-        }
-      }, effectiveTimeoutMs);
-      this.forceKillTimer.unref();
-    }
+    if (this.status !== "stopping") this.beginStop(reason, effectiveTimeoutMs);
+    else if (this.shutdownTree && !this.forceKillTimer) this.forceKill();
     return effectiveTimeoutMs;
   }
 
+  private beginStop(reason: TReason | "crash", graceMs: number) {
+    const resuming = !!this.shutdownTree?.deadline;
+    if (!resuming) this.shutdownTree?.begin(graceMs);
+    this.status = "stopping";
+    this.pendingStopReason = reason;
+    this.pendingStopGraceMs = graceMs;
+    this.options.updateRun(this.runId, {
+      status: "stopping",
+      stopReason: reason,
+      ...(this.shutdownTree
+        ? { shutdownTree: this.shutdownTree.serialize() }
+        : {}),
+    });
+    this.emit("status", "stopping");
+    if (!resuming) {
+      if (this.shutdownTree) this.shutdownTree.signal("SIGTERM");
+      else this.kill("SIGTERM");
+    }
+    this.forceKillTimer = setTimeout(() => {
+      this.forceKillTimer = null;
+      if (this.status === "stopping") this.forceKill();
+    }, graceMs);
+    this.forceKillTimer.unref();
+  }
+
   forceKill(): void {
-    if (this.isTerminal() || this.escalated) return;
+    if (this.isTerminal()) return;
+    if (this.shutdownTree) {
+      if (!this.shutdownTree.signal("SIGKILL")) return;
+    } else {
+      if (this.escalated) return;
+      this.kill("SIGKILL");
+    }
     this.escalated = true;
     this.emit("status", "force killing");
-    this.kill("SIGKILL");
   }
 
   waitForExit(timeoutMs: number): Promise<boolean> {
@@ -409,12 +450,28 @@ export class SupervisedChild<TReason extends string> {
     }
   }
 
-  private finalize(input: {
-    status: "exited" | "error";
-    exitCode: number | null;
-    marker: string;
-    event: { type: "exit" | "error"; message: string };
-  }) {
+  private rootExited(input: ExitResult) {
+    if (this.isTerminal() || this.workerPoll) return;
+    if (this.adoptedExitPoll) {
+      clearInterval(this.adoptedExitPoll);
+      this.adoptedExitPoll = null;
+    }
+    const tree = this.shutdownTree;
+    if (!tree || !tree.remaining()) {
+      this.finalize(input);
+      return;
+    }
+    if (this.status !== "stopping") {
+      this.beginStop("crash", this.stopGraceMs());
+    }
+    this.emit("status", "waiting for worker exit");
+    this.workerPoll = setInterval(() => {
+      if (!tree.remaining()) this.finalize(input);
+    }, 50);
+    this.workerPoll.unref();
+  }
+
+  private finalize(input: ExitResult) {
     if (this.isTerminal()) {
       return;
     }
@@ -422,9 +479,9 @@ export class SupervisedChild<TReason extends string> {
       clearTimeout(this.forceKillTimer);
       this.forceKillTimer = null;
     }
-    if (this.adoptedExitPoll) {
-      clearInterval(this.adoptedExitPoll);
-      this.adoptedExitPoll = null;
+    if (this.workerPoll) {
+      clearInterval(this.workerPoll);
+      this.workerPoll = null;
     }
     const stopReason: TReason | "crash" | null =
       this.status === "stopping" ? this.pendingStopReason : "crash";
@@ -439,6 +496,7 @@ export class SupervisedChild<TReason extends string> {
       stoppedAt: this.stoppedAt,
       exitCode: input.exitCode,
       stopReason,
+      ...(this.shutdownTree ? { shutdownTree: null } : {}),
     });
     this.writeMarker(`${this.stoppedAt} ${input.marker}\n`);
     this.emit(input.event.type, input.event.message);

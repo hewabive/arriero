@@ -29,6 +29,10 @@ import {
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
 import { isPidAlive } from "../process/pid.js";
+import {
+  linuxProcess,
+  sameLiveProcess,
+} from "../process/linux-shutdown-tree.js";
 import { getRuntimeMemoryObservation } from "../process/runtime-memory.js";
 import { supervisor } from "../process/supervisor.js";
 import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
@@ -110,13 +114,18 @@ async function observeMemory() {
 
 async function stopAndCheck(pids: number[]) {
   const start = performance.now();
+  const identities =
+    process.platform === "linux"
+      ? [...new Set(pids)].map(linuxProcess).filter((entry) => entry !== null)
+      : null;
+  const anyAlive = () =>
+    identities ? identities.some(sameLiveProcess) : pids.some(isPidAlive);
   const state = await stopManagedInstance(name, {
     reason: "operator",
     waitForExit: true,
   });
-  for (let attempt = 0; attempt < 30 && pids.some(isPidAlive); attempt++)
-    await pause(100);
-  const cleanedUp = !pids.some(isPidAlive);
+  for (let attempt = 0; attempt < 30 && anyAlive(); attempt++) await pause(100);
+  const cleanedUp = !anyAlive();
   return {
     ms: Math.round(performance.now() - start),
     cleanedUp,

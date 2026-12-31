@@ -9,7 +9,7 @@ configuration is a separate tree — `docs/CONFIG_FILES.md`.
 
 | Table | Owner | Notes |
 | --- | --- | --- |
-| `process_runs` | `process/runs-repository.ts` | last 20 closed runs + open runs per instance |
+| `process_runs` | `process/runs-repository.ts` | last 20 closed runs + open runs per instance. During Linux tree shutdown, `shutdown_tree` holds the boot ID, PID and start-time pairs and the escalation deadline for recovery after a manager restart |
 | `webapp_runs` | `webapps/runs-repository.ts` | last 20 closed runs + open runs per webapp; the launch snapshot stores a hash of the rendered environment, not the values (`docs/WEBAPPS.md`) |
 | `proxy_request_traces` | `proxy/traces-repository.ts` | retention per proxy `traceRetentionDays` (default 30 days, `docs/LOG_RETENTION.md`); the prune also deletes `data/proxy-requests/` artifacts past the cutoff, and boot reseeds the in-memory hourly stats. Browsable with full filters + facets at `#/proxy/traces` |
 | `system_metrics_history` | `system/metrics-repository.ts` | closed hour/day/month buckets upserted per bucket, reseeded into the recorder at boot, month backfilled from day rows; hour kept for its 1 h span, day/month 30 days (`docs/SYSTEM_METRICS.md` § Persistence) |

@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { parseSplitInfo, splitShardNames } from "@arriero/core";
 import { isPathWithin } from "../path-utils.js";
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
-import { listLiveOpenProcessRuns } from "../process/live-runs.js";
+import { listProtectedProcessRuns } from "../process/live-runs.js";
 
 export type HfDeleteScope = {
   dir: string;
@@ -75,7 +75,7 @@ export function hfDeleteBlockers(
 }
 
 export function listLiveProcessArgs(): LiveProcessArgs[] {
-  return listLiveOpenProcessRuns().flatMap(({ run }) => {
+  return listProtectedProcessRuns().flatMap((run) => {
     const snapshot = parseLaunchSnapshot(run.launchSnapshot);
     if (!snapshot) return [];
     const inputs = snapshot.configured?.inputs?.flatMap((i) => [

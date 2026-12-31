@@ -13,7 +13,7 @@ import {
 } from "../instances/repository.js";
 import { admitInstanceDraw } from "../resources/ledger.js";
 import { getInstanceHealthSummary } from "./health-summary.js";
-import { listLiveOpenProcessRuns } from "./live-runs.js";
+import { listProtectedProcessRuns } from "./live-runs.js";
 import {
   ProcessPreflightError,
   validateInstancePreflight,
@@ -217,7 +217,7 @@ export async function deleteManagedInstance(id: string): Promise<boolean> {
     } catch (error) {
       throw new InstanceLifecycleConflictError((error as Error).message);
     }
-    if (listLiveOpenProcessRuns().some(({ run }) => run.instanceId === id)) {
+    if (listProtectedProcessRuns().some((run) => run.instanceId === id)) {
       throw new InstanceLifecycleConflictError(
         `Instance ${id} still has a running process`,
       );

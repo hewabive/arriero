@@ -17,6 +17,7 @@ export const processRuns = sqliteTable("process_runs", {
   logPath: text("log_path").notNull(),
   rawLogPath: text("raw_log_path"),
   launchSnapshot: text("launch_snapshot"),
+  shutdownTree: text("shutdown_tree"),
   adopted: text("adopted"),
   stopReason: text("stop_reason").$type<ProcessStopReason>(),
 });
