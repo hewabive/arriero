@@ -19,8 +19,8 @@ authentication at the Arriero proxy.
 3. Open **Instances → New instance → Engine → OpenAI-compatible server**. Select the binary,
    definition, working directory and model input. The working directory defaults to the
    executable's directory. Set **Served model ID** to the exact ID used by the server.
-   An explicit proxy target model takes precedence. With neither value set, the proxy passes
-   through the request model.
+   Leave the managed proxy target's model empty. When the instance has no served ID,
+   the proxy passes through the request model.
 4. Check the preflight preview. Create the instance and a proxy route to its generated
    `instance:<name>` endpoint. The first request starts the server and waits for readiness.
    Check **Instances** for logs and health. Use declared memory draws or capture and apply a
@@ -47,8 +47,8 @@ PolyStrata's native load, unload or slot operations.
 
 Run the developer command from the checkout with a trusted local JSON file. The command
 starts the executable twice. It uses a temporary Arriero database and config, two loopback
-ports, a managed instance with eviction disabled and a public model alias named
-`qualification`. The engine still has the operator's normal filesystem and device access.
+ports and a managed instance with eviction disabled. The engine still has the operator's
+normal filesystem and device access.
 Stop other GPU workloads first if the model needs the device.
 
 ```sh
@@ -71,6 +71,7 @@ and substitute your actual checkout, version, run config and weight filenames.
   "binary": "polystrata/terminal/.venv/bin/python",
   "cwd": "polystrata/terminal",
   "engineConfig": {
+    "servedModelName": "qwen4-35b-a3b-ud-q3_k_xl",
     "model": "strata-qwen4-ud-q3_k_xl.json",
     "assets": { "weights": ["/models/part-1.gguf", "/models/part-2.gguf"] }
   },
@@ -82,7 +83,9 @@ The version is an operator-supplied label. The definition, binary and working di
 resolve from the input file. Model and asset paths resolve from the working directory.
 Additional instance `args`, `positionalArgs` and `env` are optional. Arriero supplies the host
 and port. Set `engineConfig.servedModelName` if upstream `/v1/models` advertises more than
-one model. The runner verifies readiness and model discovery, then sends chat requests
+one model. With an explicit served ID, the runner publishes the alias `qualification`.
+Otherwise it uses the single discovered ID as the public name. The runner verifies
+readiness, model discovery and config reload, then sends chat requests
 through the Arriero proxy. The checks cover a short answer, SSE, two simultaneous clients
 under the configured limit, client cancellation followed by another answer, separate
 reasoning with a numeric answer and a structured tool call. The reasoning probe requests
@@ -96,6 +99,9 @@ Cancellation checks client recovery only. Use the engine log to verify upstream 
 The command exits nonzero for any failed check, including unsupported capabilities. Setup,
 discovery and lifecycle errors can prevent a complete report. Diagnostics and engine logs
 go to stderr and may include private paths or prompts.
+
+See the [PolyStrata qualification run](qualification/polystrata-27396a3a.md) for one
+tested configuration, including cancellation and shutdown observations.
 
 ## Definition contract
 

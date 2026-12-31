@@ -70,6 +70,7 @@ test("qualification starts a managed engine, routes its model, restarts on deman
       definition: "fixture.json",
       binary: process.execPath,
       cwd: ".",
+      engineConfig: { servedModelName: "fixture" },
     }),
   );
   const report = await qualify(file, AbortSignal.timeout(30_000));

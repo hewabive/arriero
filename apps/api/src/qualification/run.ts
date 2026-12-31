@@ -156,12 +156,15 @@ export async function qualify(file: string, signal: AbortSignal) {
     throw new Error(
       "Expected one model or an explicit servedModelName in /v1/models",
     );
+  const modelId = spec.engineConfig.servedModelName ? name : model;
   createApiProxyQuickRoute({
     targetName: name,
-    modelId: name,
-    model,
+    modelId,
+    model: null,
     endpointId: instanceEndpointId(name),
   });
+  const applied = await applyConfigFromDisk();
+  if (!applied.applied) throw new Error(JSON.stringify(applied.issues));
   const app = new Hono();
   registerOpenAiProxyRoutes(app, "/v1");
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
@@ -174,13 +177,13 @@ export async function qualify(file: string, signal: AbortSignal) {
     const listing = await requestJsonProbe(baseUrl + "/models", { signal });
     if (
       !listing.ok ||
-      !modelRecordsFromProbe(listing).some((item) => item.id === name)
+      !modelRecordsFromProbe(listing).some((item) => item.id === modelId)
     )
       throw new Error("Proxy did not publish the route");
     const initial = await observeMemory();
     const client = createChatClient(
       baseUrl,
-      name,
+      modelId,
       signal,
       spec.reasoningEffort,
     );
