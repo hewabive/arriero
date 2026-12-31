@@ -1,0 +1,10 @@
+{
+  "definition": "polystrata-scripted.json",
+  "binary": "polystrata/terminal/.venv/bin/python",
+  "cwd": "polystrata/terminal",
+  "version": "27396a3a191454fe846e31178908fb5c61aeceeb",
+  "args": {
+    "--script-delay": 0.02
+  },
+  "reasoningEffort": "none"
+}

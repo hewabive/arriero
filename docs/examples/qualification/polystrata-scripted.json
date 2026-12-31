@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "polystrata-scripted",
+  "name": "PolyStrata scripted qualification",
+  "adapter": "openai-server",
+  "launch": {
+    "prefix": [
+      "-m",
+      "serve.server",
+      "--engine",
+      "mock",
+      "--script",
+      "Arriero OK",
+      "--script",
+      "Arriero OK",
+      "--script",
+      "Arriero OK",
+      "--script",
+      "Arriero OK",
+      "--script",
+      "One two three four five six seven eight nine ten.",
+      "--script",
+      "Arriero OK",
+      "--script",
+      "Multiply the numbers.</think>\n\n323",
+      "--script",
+      "<tool_call>\n<function=weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>"
+    ]
+  },
+  "concurrencyLimit": 1,
+  "http": {
+    "defaultPort": 8095
+  },
+  "health": {
+    "path": "/health",
+    "readyField": "loaded"
+  }
+}

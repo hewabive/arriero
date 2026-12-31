@@ -43,6 +43,60 @@ can return HTTP 200 with `loaded` false. Both profiles require `loaded` true. Ke
 disabled for this policy. Model residency follows process lifetime. Arriero does not invoke
 PolyStrata's native load, unload or slot operations.
 
+## Qualify a server
+
+Run the developer command from the checkout with a trusted local JSON file. The command
+starts the executable twice. It uses a temporary Arriero database and config, two loopback
+ports, a managed instance with eviction disabled and a public model alias named
+`qualification`. The engine still has the operator's normal filesystem and device access.
+Stop other GPU workloads first if the model needs the device.
+
+```sh
+pnpm --silent --filter @arriero/api engine:qualify "$PWD/qualification.json" > report.json
+```
+
+For the scripted PolyStrata check, copy [mock.json](examples/qualification/mock.json) and
+[polystrata-scripted.json](examples/qualification/polystrata-scripted.json) next to the
+`polystrata/` checkout. Pass the absolute path to the copied `mock.json`. The scripts follow
+the probe order, including the cancelled turn and its follow-up. The mock exercises the
+upstream HTTP implementation without loading weights.
+
+For inference, copy [polystrata.json](examples/engines/polystrata.json) alongside this example
+and substitute your actual checkout, version, run config and weight filenames.
+
+```json
+{
+  "version": "27396a3a191454fe846e31178908fb5c61aeceeb",
+  "definition": "polystrata.json",
+  "binary": "polystrata/terminal/.venv/bin/python",
+  "cwd": "polystrata/terminal",
+  "engineConfig": {
+    "model": "strata-qwen4-ud-q3_k_xl.json",
+    "assets": { "weights": ["/models/part-1.gguf", "/models/part-2.gguf"] }
+  },
+  "reasoningEffort": "none"
+}
+```
+
+The version is an operator-supplied label. The definition, binary and working directory
+resolve from the input file. Model and asset paths resolve from the working directory.
+Additional instance `args`, `positionalArgs` and `env` are optional. Arriero supplies the host
+and port. Set `engineConfig.servedModelName` if upstream `/v1/models` advertises more than
+one model. The runner verifies readiness and model discovery, then sends chat requests
+through the Arriero proxy. The checks cover a short answer, SSE, two simultaneous clients
+under the configured limit, client cancellation followed by another answer, separate
+reasoning with a numeric answer and a structured tool call. The reasoning probe requests
+`low` regardless of `reasoningEffort`. No tool is executed.
+
+The JSON report includes startup time, per-check outcomes, a resident memory snapshot
+from the process tree and the time for a new request to restart the stopped instance and
+receive a response. Both shutdowns check for surviving observed PIDs. Device memory comes
+from NVML and is null without a matching observation. These are single-run measurements.
+Cancellation checks client recovery only. Use the engine log to verify upstream cancellation.
+The command exits nonzero for any failed check, including unsupported capabilities. Setup,
+discovery and lifecycle errors can prevent a complete report. Diagnostics and engine logs
+go to stderr and may include private paths or prompts.
+
 ## Definition contract
 
 The minimum file for a new id is `{"schemaVersion":1,"id":"sample","name":"Sample"}`.
