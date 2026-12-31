@@ -88,8 +88,8 @@ and port. Set `engineConfig.servedModelName` if upstream `/v1/models` advertises
 one model. With an explicit served ID, the runner publishes the alias `qualification`.
 Otherwise it uses the single discovered ID as the public name. The runner verifies
 readiness, model discovery and config reload, then sends chat requests
-through the Arriero proxy. The checks cover a short answer, SSE, two simultaneous clients
-under the configured limit, client cancellation followed by another answer, separate
+through the Arriero proxy. The checks cover a short answer, SSE, two clients requesting distinct
+replies under the configured limit, client cancellation followed by another answer, separate
 reasoning with a numeric answer and a structured tool call. The reasoning probe requests
 `low` regardless of `reasoningEffort`. No tool is executed.
 
@@ -101,7 +101,9 @@ signal and escalation. Surviving processes prevent a restart. The command requir
 cleanups and two zero exits without signals or escalation for `shutdownVerified` and
 a successful exit. A fresh completion does not establish cache recovery. Device memory comes
 from NVML and is null without a matching observation. These are single-run measurements.
-Cancellation checks client recovery only. Use the engine log to verify upstream cancellation.
+The two-client probe verifies reply routing. A separate integration test holds the
+first request, cancels a queued client and counts requests at a scripted upstream.
+The live cancellation probe checks client recovery only. Use the engine log to verify upstream cancellation.
 The command exits nonzero for any failed check, including unsupported capabilities. Setup,
 discovery and lifecycle errors can prevent a complete report. Diagnostics and engine logs
 go to stderr and may include private paths or prompts.

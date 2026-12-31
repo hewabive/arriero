@@ -37,7 +37,7 @@ createServer(async (req, res) => {
       res.on("close", () => clearTimeout(timer));
       return;
     }
-    send({content:"OK"});
+    send({content:request.messages[0].content.split(" ").at(-1)});
   }
   send({},request.tools ? "tool_calls" : "stop");
   res.end("data: [DONE]\\n\\n");

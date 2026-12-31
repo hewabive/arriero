@@ -8,7 +8,7 @@ import {
 } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
@@ -207,6 +207,9 @@ test("only configured servers restrict inherited credentials and retain explicit
 
 const fixtureScript = `
 import {createServer} from "node:http";
+import {appendFileSync,existsSync} from "node:fs";
+import {setTimeout as pause} from "node:timers/promises";
+let active = 0;
 const value=key=>process.argv[process.argv.indexOf(key)+1];
 let checks=0;
 process.on("SIGTERM",()=>setTimeout(()=>process.exit(0),150));
@@ -217,9 +220,16 @@ createServer(async(req,res)=>{
   if(req.url!=="/v1/chat/completions"||checks<2){res.statusCode=503;return res.end("{}");}
   let body="";
   for await(const chunk of req)body+=chunk;
-  const {model}=JSON.parse(body);
+  const {model,messages}=JSON.parse(body);
+  const prompt = messages[0].content;
+  if (prompt.startsWith("queue-")) {
+    active++;
+    res.on("finish",()=>active--);
+    appendFileSync("queue.log",prompt+" "+active+"\\n");
+    while(prompt==="queue-first" && !existsSync("queue.release")) await pause(10);
+  }
   res.setHeader("content-type","text/event-stream");
-  const event={id:"chatcmpl-test",object:"chat.completion.chunk",created:1,model,choices:[{index:0,delta:{role:"assistant",content:"echo "+model},finish_reason:null}]};
+  const event={id:"chatcmpl-test",object:"chat.completion.chunk",created:1,model,choices:[{index:0,delta:{role:"assistant",content:"echo "+model+" "+prompt},finish_reason:null}]};
   res.write("data: "+JSON.stringify(event)+"\\n\\n");
   event.choices=[{index:0,delta:{},finish_reason:"stop"}];
   res.end("data: "+JSON.stringify(event)+"\\n\\ndata: [DONE]\\n\\n");
@@ -466,6 +476,61 @@ test(
     );
     const stream = await waiting;
     assert.match(await stream.text(), /echo from-snapshot/);
+    await t.test(
+      "queued cancellation never reaches a single-slot backend across aliases",
+      async () => {
+        const arrivals = join(config.dataDir, "queue.log");
+        const request = (
+          model: string,
+          content: string,
+          signal?: AbortSignal,
+        ) =>
+          app.request("/v1/chat/completions", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            signal: signal ?? AbortSignal.timeout(10_000),
+            body: JSON.stringify({
+              model,
+              stream: false,
+              messages: [{ role: "user", content }],
+            }),
+          });
+        async function until(condition: () => boolean) {
+          const deadline = performance.now() + 4000;
+          while (!condition() && performance.now() < deadline) await pause(10);
+          assert.ok(condition());
+        }
+        const first = request("public", "queue-first");
+        const queued = () =>
+          computeDomainCoordinator.wantedTargetIds().has(alias.target.id);
+        let last;
+        try {
+          await until(() => existsSync(arrivals));
+          const abort = new AbortController();
+          const canceled = request("alias", "queue-canceled", abort.signal);
+          await until(queued);
+          assert.ok(
+            !computeDomainCoordinator.busyTargetIds().has(alias.target.id),
+          );
+          abort.abort();
+          const response = await canceled;
+          assert.equal(response.status, 503);
+          assert.match(await response.text(), /aborted while queued/);
+          assert.ok(!queued());
+          last = request("alias", "queue-last");
+          await until(queued);
+          assert.equal(readFileSync(arrivals, "utf8"), "queue-first 1\n");
+        } finally {
+          writeFileSync(join(config.dataDir, "queue.release"), "");
+        }
+        assert.match(await (await first).text(), /from-snapshot queue-first/);
+        assert.match(await (await last).text(), /from-snapshot queue-last/);
+        assert.equal(
+          readFileSync(arrivals, "utf8"),
+          "queue-first 1\nqueue-last 1\n",
+        );
+      },
+    );
     const stopped = await supervisor.shutdownAll(20);
     assert.equal(stopped.stopped, 1);
     assert.equal(stopped.forced, 0);

@@ -36,11 +36,12 @@ test("qualification starts a managed engine, routes its model, restarts on deman
     assert.equal(check.ok, true, check.error);
 });
 
-test("empty answers, truncated SSE and missing capabilities cannot pass", async (t) => {
+test("empty answers, truncated SSE, duplicate replies and missing capabilities cannot pass", async (t) => {
   const upstream = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    if (JSON.parse(body).stream) {
+    const request = JSON.parse(body);
+    if (request.stream) {
       res.setHeader("content-type", "text/event-stream");
       return res.end(
         'data: {"choices":[{"delta":{"content":"Arriero OK"}}]}\n\n',
@@ -50,7 +51,12 @@ test("empty answers, truncated SSE and missing capabilities cannot pass", async 
       JSON.stringify({
         choices: [
           {
-            message: { reasoning_content: "Arriero OK", content: "" },
+            message: {
+              reasoning_content: "Arriero OK",
+              content: /Arriero (Red|Blue)$/.test(request.messages[0].content)
+                ? "Arriero Red"
+                : "",
+            },
             finish_reason: "stop",
           },
         ],
@@ -74,4 +80,5 @@ test("empty answers, truncated SSE and missing capabilities cannot pass", async 
   for (const check of Object.values(checks)) assert.equal(check.ok, false);
   assert.match(checks.stream?.error ?? "", /Unterminated/);
   assert.match(checks.chat?.error ?? "", /content/);
+  assert.match(checks.parallelClients?.error ?? "", /content/);
 });

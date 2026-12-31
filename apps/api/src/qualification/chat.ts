@@ -34,10 +34,15 @@ const chunk = z.object({
     }),
   ),
 });
-const prompt = "Reply with exactly these two words: Arriero OK";
+const prompt = "Reply with exactly these two words: ";
 
-function verify(answer: string | null | undefined) {
-  if (!/^arriero\s+ok[.!]?$/i.test(answer?.trim() ?? ""))
+function verify(answer: string | null | undefined, expected: string) {
+  const normalized = answer
+    ?.trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.!]$/, "")
+    .toLowerCase();
+  if (normalized !== expected.toLowerCase())
     throw new Error("Missing expected answer in content");
 }
 
@@ -87,16 +92,16 @@ export function createChatClient(
     return chat.parse(await response.json()).choices[0]!;
   }
 
-  async function plain(extraMs = 0) {
-    const answer = await completion(prompt, {}, extraMs);
+  async function plain(extraMs = 0, expected = "Arriero OK") {
+    const answer = await completion(prompt + expected, {}, extraMs);
     if (answer.finish_reason !== "stop") throw new Error("Incomplete answer");
-    verify(answer.message.content);
+    verify(answer.message.content, expected);
   }
 
   async function stream(cancel: boolean) {
     const controller = new AbortController();
     const response = await post(
-      cancel ? "Count from one to a hundred in words." : prompt,
+      cancel ? "Count from one to a hundred in words." : prompt + "Arriero OK",
       { stream: true },
       0,
       controller.signal,
@@ -134,7 +139,7 @@ export function createChatClient(
       await plain();
     } else {
       if (!terminal) throw new Error("Unterminated stream");
-      verify(content);
+      verify(content, "Arriero OK");
     }
   }
 
@@ -186,7 +191,10 @@ export function createChatClient(
   }
 
   async function parallelClients() {
-    const results = await Promise.allSettled([plain(), plain()]);
+    const results = await Promise.allSettled([
+      plain(0, "Arriero Red"),
+      plain(0, "Arriero Blue"),
+    ]);
     for (const result of results)
       if (result.status === "rejected") throw result.reason;
   }
