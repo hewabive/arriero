@@ -44,6 +44,17 @@ that is a different concept (see "intentional differences"). `exited` is a
 clean requested stop, `error` an unexpected death; no consumer distinguishes
 `exited` from `stopped`, it only carries run-history intent.
 
+Stopping a supervised run sends SIGTERM and escalates to SIGKILL after the grace
+period recorded at launch, or after the caller's fallback when the engine
+definition sets none: 10 s for ordinary stops, 5 s for restart, 2 s for deletion.
+On Linux, engines with the `all-descendants` policy stop as a tree
+(`process/linux-shutdown-tree.ts`): pid and start-time identities are recorded
+before SIGTERM, and the server and its workers share one deadline. The run stays
+`stopping`, with its logs and declared assets protected, until the whole group is
+gone, even when the server exits first. The tree is persisted with the run, so a
+restarted manager resumes the original deadline. A tree it cannot verify keeps
+the run open instead of being guessed closed.
+
 Stopping a `stale` run (`process/stale.ts:stopStaleProcess`) signals a pid this
 manager does not own: SIGTERM → wait → SIGKILL. Both waits and the pid liveness
 test are polls, so the pid can exit in the window between "still alive" and the

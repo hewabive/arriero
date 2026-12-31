@@ -125,7 +125,7 @@ The command exits nonzero for any failed check, including unsupported capabiliti
 discovery and lifecycle errors can prevent a complete report. Diagnostics and engine logs
 go to stderr and may include private paths or prompts.
 
-See the [PolyStrata qualification run](qualification/polystrata-27396a3a.md) for one
+See the [PolyStrata qualification run](qualification/polystrata/27396a3a-2026-12-31.md) for one
 tested configuration, including cancellation and shutdown observations.
 
 ## Definition contract
@@ -158,18 +158,14 @@ Treat configuration and executables as trusted operator input. Avoid secrets in 
 versioned files. A definition can change what an interpreter runs. Arriero validates declared
 flags but cannot infer aliases or settings inside an engine-specific config file.
 
-Without an override Arriero keeps its usual grace periods (10 s for ordinary stops, 5 s
-for restart and 2 s for deletion). If `ARRIERO_STOP_MANAGED_ON_EXIT=true`, the definition
-overrides the manager's `ARRIERO_SHUTDOWN_TIMEOUT_MS` fallback for this instance. Allow
-extra time in any outer service manager for shutdown and cleanup. For example, the
-sample systemd unit has a 20 s stop timeout, shorter than the resident example's grace.
+Without an override Arriero keeps its [usual grace periods](STATUS_LAYERS.md#l1--process-lifecycle).
+If `ARRIERO_STOP_MANAGED_ON_EXIT=true`, the definition overrides the manager's
+`ARRIERO_SHUTDOWN_TIMEOUT_MS` fallback for this instance. Allow extra time in any outer
+service manager for shutdown and cleanup. For example, the sample systemd unit has a 20 s
+stop timeout, shorter than the resident example's grace.
 
-On Linux the supervisor records process identities before sending SIGTERM. The same deadline
-applies to the server and its workers. The run and its declared assets stay protected while
-the supervisor waits for the group to finish, including after the server exits. DELETE returns
-409 if cleanup cannot be confirmed. Retry after checking the outstanding processes.
-Keep workers in the detached process group so the supervisor can identify them even if
-their parent exits unexpectedly.
+On Linux the same deadline covers the server and its workers. Keep workers in the detached
+process group so the supervisor can identify them even if their parent exits unexpectedly.
 
 Input paths are absolute or relative to the working directory. Preflight checks readability.
 For roles with an `argument`, the launcher repeats the flag with each absolute path. Other

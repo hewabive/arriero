@@ -399,9 +399,10 @@ name orphan `.part`/`.part.json` leftovers (deleted together with their sidecar,
 verification skipped for them); anything else not listed in the manifest is 404. A job actively
 downloading into the directory refuses with 409 (queued jobs do not block — they recreate what
 they need), and deletion refuses with 409 while a live local process references the targets
-(`apps/api/src/hf/in-use.ts`: open process runs with an alive PID, matched by launch-snapshot argv
-token; per-file scope also matches sibling shards of a targeted GGUF split and a dir-as-model
-reference; local processes only — see `docs/SHARED_MODELS_DIR.md` for multi-host discipline).
+(`apps/api/src/hf/in-use.ts`: open process runs with an alive PID or an unfinished tree
+shutdown, matched by launch-snapshot argv token; per-file scope also matches sibling shards of a
+targeted GGUF split and a dir-as-model reference; local processes only — see
+`docs/SHARED_MODELS_DIR.md` for multi-host discipline).
 Per-file removal also drops the file's `.part` leftover, prunes emptied subdirectories
 and shrinks the manifest — the cached update check is pruned to the remaining files instead of
 being cleared. A `paths` set covering every manifest file escalates to whole-directory removal

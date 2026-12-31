@@ -37,10 +37,8 @@ which extends it with runtime `status`/`pid` derived on every read
 - Rename is a PATCH with a new `name`: refused with 409 while a supervisor runtime is active or an
   open process run exists (`rename.ts:assertInstanceRenameAllowed`). What the cascade rewrites is in
   `docs/CONFIG_FILES.md`.
-- DELETE waits for the supervised child to exit, its logs to close and any stale process to stop.
-  On Linux, engines with the `all-descendants` policy also wait for the detached process group
-  and workers identified at shutdown. The parent exiting first leaves the run in `stopping`.
-  Each new stop uses the grace period recorded at launch, with a 2 s fallback before SIGKILL.
+- DELETE waits for the supervised child to exit, its logs to close and any stale process to stop
+  (`docs/STATUS_LAYERS.md` § L1 covers grace periods and worker trees).
   The instance, run history, asset references and logs stay in place until exit is confirmed.
   Concurrent launches, restarts and deletions of the same instance conflict with deletion, including
   proxy autostart. A timeout, surviving process or configuration change during the wait also returns

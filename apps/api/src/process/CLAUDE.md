@@ -15,8 +15,11 @@ Supervision of managed engine instances: preflight, launch, adoption, health sum
   open `process_runs` row whose PID is alive and whose `/proc/<pid>/cmdline` matches the per-run
   launch snapshot (`launch-snapshot.ts`). An adopted runtime is controlled by PID — no child handle,
   exit detected by poll, `exitCode` unavailable, unexpected death ⇒ `error` — and its log tail
-  resumes from raw EOF. Unmatched live PIDs fall back to `stale` (`stale.ts`). Set
+  resumes from raw EOF. Unmatched live PIDs fall back to `stale` (`stale.ts`). A run interrupted
+  mid-stop resumes its persisted tree shutdown instead (`docs/STATUS_LAYERS.md` § L1). Set
   `ARRIERO_STOP_MANAGED_ON_EXIT=true` to stop children on manager exit instead.
+- Launch, restart and delete only through `managed-lifecycle.ts`: it holds the guards that keep a
+  deletion from racing a launch of the same instance.
 - The launch snapshot also powers config-drift detection: `InstanceHealthSummary.configDrift` flags a
   live process whose instance args/env/binary/`numa` changed since launch (the web shows a
   `config drift` badge).
