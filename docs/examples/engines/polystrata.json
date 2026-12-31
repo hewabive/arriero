@@ -11,6 +11,7 @@
     { "role": "weights", "label": "Model weights", "required": false }
   ],
   "concurrencyLimit": 1,
+  "shutdown": { "gracePeriodSeconds": 60 },
   "http": { "defaultPort": 8095 },
   "health": {
     "path": "/health",

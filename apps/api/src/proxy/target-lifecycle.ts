@@ -6,7 +6,6 @@ import { configuredPolicy } from "../process/runtime-endpoint.js";
 import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import {
   ProcessActionHttpError,
-  STOP_EXIT_TIMEOUT_MS,
   actionErrorProxyMessage,
   startOrRecoverManagedInstance,
   stopManagedInstance,
@@ -94,7 +93,7 @@ function runReadinessExecutor(
       try {
         await stopManagedInstance(instance.name, {
           reason: "eviction",
-          waitForExitMs: STOP_EXIT_TIMEOUT_MS,
+          waitForExit: true,
         });
       } catch (error) {
         if (error instanceof ProcessActionHttpError && error.status === 404) {

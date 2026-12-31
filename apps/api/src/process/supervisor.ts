@@ -22,6 +22,9 @@ import { probeRequestLogGrammar } from "./log-filter.js";
 import { runLogPaths } from "./log-paths.js";
 import {
   buildLaunchSnapshot,
+  launchStopGraceMs,
+  parseLaunchSnapshot,
+  type LaunchSnapshot,
   managedSlotSavePath,
   serializeLaunchSnapshot,
 } from "./launch-snapshot.js";
@@ -146,9 +149,11 @@ export class ProcessSupervisor extends EventEmitter {
     instanceName: string,
     kind: InstanceKind,
     cgroupDir: string | null,
+    snapshot: LaunchSnapshot | null,
   ) {
     return new SupervisedChild<ProcessStopReason>({
       logLabel: instanceName,
+      stopGraceMs: launchStopGraceMs(snapshot),
       logGrammar: probeRequestLogGrammar(kind),
       signalPid: (pid) => managedSignalPid(kind, pid),
       updateRun: updateProcessRun,
@@ -190,6 +195,7 @@ export class ProcessSupervisor extends EventEmitter {
       instance.name,
       instance.kind ?? "llama-server",
       launch.cgroupDir,
+      snapshot,
     );
     this.processes.set(instance.name, child);
     child.launch(
@@ -225,6 +231,7 @@ export class ProcessSupervisor extends EventEmitter {
       instance.name,
       instance.kind ?? "llama-server",
       cgroupDir,
+      parseLaunchSnapshot(run.launchSnapshot),
     );
     this.processes.set(instance.name, child);
     child.adopt({
@@ -241,7 +248,7 @@ export class ProcessSupervisor extends EventEmitter {
   stop(
     instanceId: string,
     reason: ProcessStopReason,
-    timeoutMs = 10_000,
+    timeoutMs?: number,
   ): ProcessState | null {
     const child = this.processes.get(instanceId);
     if (!child) {
@@ -251,9 +258,11 @@ export class ProcessSupervisor extends EventEmitter {
     return this.getState(instanceId)!;
   }
 
-  async waitForExit(instanceId: string, timeoutMs: number) {
+  async waitForExit(instanceId: string, timeoutMs?: number) {
     const child = this.processes.get(instanceId);
-    return !child || child.waitForExit(timeoutMs);
+    return (
+      !child || child.waitForExit(timeoutMs ?? child.stopGraceMs() + 2_500)
+    );
   }
 
   shutdownAll(timeoutMs = 10_000): Promise<SupervisedShutdownResult> {
@@ -271,8 +280,11 @@ export class ProcessSupervisor extends EventEmitter {
   ): Promise<ProcessState> {
     const child = this.processes.get(instance.name);
     if (child && !child.isTerminal()) {
-      child.requestStop(stopReason, 5_000);
-      await child.waitForExit(7_000);
+      const graceMs = child.requestStop(stopReason, 5_000);
+      if (!(await child.waitForExit(graceMs + 2_000)))
+        throw new Error(
+          "Timed out stopping " + instance.name + " before restart",
+        );
     }
     return this.start(instance, rpcArgs);
   }

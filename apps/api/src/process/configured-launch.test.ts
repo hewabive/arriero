@@ -87,6 +87,10 @@ test("a server definition cannot shadow managed flags, escape the endpoint or se
     { http: { portFlag: "--host" } },
     { health: { path: "//other.host/" } },
     { health: { readyValue: true } },
+    { shutdown: { gracePeriodSeconds: 0 } },
+    { shutdown: { gracePeriodSeconds: 1.5 } },
+    { shutdown: { gracePeriodSeconds: 301 } },
+    { shutdown: { gracePeriodSeconds: 60, url: "http://other.host" } },
     { launch: { prefix: ["--listen=42"] } },
     { model: { source: "argument", argument: "--bind" } },
     { options: [{ ...profile.options[0], default: 0 }] },
@@ -205,6 +209,7 @@ const fixtureScript = `
 import {createServer} from "node:http";
 const value=key=>process.argv[process.argv.indexOf(key)+1];
 let checks=0;
+process.on("SIGTERM",()=>setTimeout(()=>process.exit(0),150));
 createServer(async(req,res)=>{
   res.setHeader("content-type","application/json");
   if(req.url==="/status") return res.end(JSON.stringify({engine:{ready:++checks>1}}));
@@ -245,6 +250,7 @@ test(
     const configured = {
       ...profile,
       http: { ...profile.http, defaultPort: port },
+      shutdown: { gracePeriodSeconds: 2 },
     };
     assert.equal(listEngineDefinitions().length, 1);
     writeFileSync(path, JSON.stringify(configured));
@@ -297,6 +303,11 @@ test(
     writeFileSync(join(config.dataDir, "weights.gguf"), "fixture");
     assert.equal((await validateInstancePreflight(instance)).ok, true);
     const launch = buildLaunchSnapshot(instance);
+    assert.equal(
+      parseLaunchSnapshot(serializeLaunchSnapshot(launch))?.configured?.shutdown
+        ?.gracePeriodSeconds,
+      2,
+    );
     assert.deepEqual(launch.cliArgs, [
       "server.mjs",
       "--config",
@@ -356,6 +367,7 @@ test(
       JSON.stringify({
         ...configured,
         concurrencyLimit: 3,
+        shutdown: undefined,
         http: { ...profile.http, defaultPort: 18526 },
         health: { path: "/changed" },
       }),
@@ -454,6 +466,11 @@ test(
     );
     const stream = await waiting;
     assert.match(await stream.text(), /echo from-snapshot/);
+    const stopped = await supervisor.shutdownAll(20);
+    assert.equal(stopped.stopped, 1);
+    assert.equal(stopped.forced, 0);
+    if (process.platform !== "win32")
+      assert.equal(supervisor.getState(instance.name)?.exitCode, 0);
   },
 );
 

@@ -54,6 +54,7 @@ export function writeFixture(ignoreTerm = false) {
       name: "Fixture",
       launch: { prefix: ["server.mjs"] },
       concurrencyLimit: 1,
+      ...(ignoreTerm ? { shutdown: { gracePeriodSeconds: 1 } } : {}),
       health: { readyField: "loaded", startupTimeoutSeconds: 15 },
     }),
   );

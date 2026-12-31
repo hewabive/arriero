@@ -1,6 +1,7 @@
 import type { RuntimeState } from "@arriero/core";
 
 import { sleep } from "../utils/sleep.js";
+import { launchStopGraceMs, parseLaunchSnapshot } from "./launch-snapshot.js";
 import { isPidAlive, parsePidText } from "./pid.js";
 import {
   listOpenProcessRuns,
@@ -73,7 +74,8 @@ export async function stopStaleProcess(
 
   const stoppedAt = await escalateStaleStop({
     pid,
-    timeoutMs,
+    timeoutMs:
+      launchStopGraceMs(parseLaunchSnapshot(run.launchSnapshot)) ?? timeoutMs,
     markStopping: () =>
       updateProcessRun(run.id, { status: "stopping", stopReason: reason }),
     markStale: () =>

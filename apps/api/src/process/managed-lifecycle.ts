@@ -19,8 +19,6 @@ import type { ProcessStopReason } from "./runs-repository.js";
 import { liveStaleProcessRun, stopStaleProcess } from "./stale.js";
 import { supervisor } from "./supervisor.js";
 
-export const STOP_EXIT_TIMEOUT_MS = 12_500;
-
 function assertWorkerNotReferenced(instance: Instance, force: boolean): void {
   if (force || instance.kind !== "rpc-worker") {
     return;
@@ -164,7 +162,7 @@ export async function stopManagedInstance(
   options: {
     force?: boolean;
     reason: ProcessStopReason;
-    waitForExitMs?: number;
+    waitForExit?: boolean;
   },
 ): Promise<RuntimeState> {
   const instance = listInstances().find((item) => item.name === instanceId);
@@ -173,8 +171,8 @@ export async function stopManagedInstance(
   }
   const state = supervisor.stop(instanceId, options.reason);
   if (state) {
-    if (options.waitForExitMs === undefined) return state;
-    if (!(await supervisor.waitForExit(instanceId, options.waitForExitMs))) {
+    if (!options.waitForExit) return state;
+    if (!(await supervisor.waitForExit(instanceId))) {
       throw new ProcessActionHttpError("Timed out stopping " + instanceId, 409);
     }
     return supervisor.getState(instanceId) ?? state;

@@ -27,7 +27,6 @@ import { probeConfiguredHealth } from "../process/engine-probe.js";
 import {
   startManagedInstance,
   stopManagedInstance,
-  STOP_EXIT_TIMEOUT_MS,
 } from "../process/managed-lifecycle.js";
 import { isPidAlive } from "../process/pid.js";
 import { getRuntimeMemoryObservation } from "../process/runtime-memory.js";
@@ -112,7 +111,7 @@ async function stopAndCheck(pids: number[]) {
   const start = performance.now();
   const state = await stopManagedInstance(name, {
     reason: "operator",
-    waitForExitMs: STOP_EXIT_TIMEOUT_MS,
+    waitForExit: true,
   });
   for (let attempt = 0; attempt < 30 && pids.some(isPidAlive); attempt++)
     await pause(100);

@@ -15,7 +15,6 @@ import {
   changeSlot,
   confirmIdleForEviction,
 } from "./engine-lifecycle.js";
-import { STOP_EXIT_TIMEOUT_MS } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { residentMemory } from "../process/runtime-endpoint.js";
@@ -279,9 +278,7 @@ async function runApiProxyIdleMaintenancePass() {
         } else if (action.type === "stop-instance") {
           supervisor.stop(instance.name, "idle");
           logExecutedIdleAction(action);
-          if (
-            !(await supervisor.waitForExit(instance.name, STOP_EXIT_TIMEOUT_MS))
-          ) {
+          if (!(await supervisor.waitForExit(instance.name))) {
             logger.warn(
               { instanceId: instance.name },
               "instance is still running after an idle stop",

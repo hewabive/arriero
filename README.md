@@ -120,7 +120,7 @@ Pressing `Ctrl+C` in the `pnpm dev` terminal sends `SIGINT` to the API. The API 
 Relevant environment variables:
 
 - `ARRIERO_STOP_MANAGED_ON_EXIT=true`: stop supervised processes when the API exits instead of leaving them running. A child that does not exit before the shutdown timeout is force-killed.
-- `ARRIERO_SHUTDOWN_TIMEOUT_MS`: graceful stop timeout for managed processes, default `10000`.
+- `ARRIERO_SHUTDOWN_TIMEOUT_MS`: fallback graceful stop timeout for managed processes, default `10000`. A [configured server](docs/OPENAI_SERVER.md#definition-contract) can override it for its own process.
 
 ## NUMA placement (multi-socket hosts)
 

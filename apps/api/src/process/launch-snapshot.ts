@@ -130,6 +130,11 @@ function resolveLaunchSnapshot(instance: Instance): LaunchSnapshot | null {
   };
 }
 
+export function launchStopGraceMs(snapshot: LaunchSnapshot | null) {
+  const shutdown = snapshot?.configured?.shutdown;
+  return shutdown && shutdown.gracePeriodSeconds * 1000;
+}
+
 export function serializeLaunchSnapshot(snapshot: LaunchSnapshot): string {
   return JSON.stringify(snapshot);
 }

@@ -77,6 +77,10 @@ export function engineOptionProblem(
   }
 }
 
+export const EngineShutdownSchema = z.strictObject({
+  gracePeriodSeconds: z.int().min(1).max(300),
+});
+
 export const EngineHealthSchema = z
   .strictObject({
     path: httpPath.default("/health"),
@@ -157,6 +161,7 @@ export const EngineDefinitionSchema = z
       ])
       .default({ source: "none" }),
     health: EngineHealthSchema.prefault({}),
+    shutdown: EngineShutdownSchema.optional(),
     concurrencyLimit: z.int().positive().optional(),
     options: z.array(optionSchema).default([]),
   })

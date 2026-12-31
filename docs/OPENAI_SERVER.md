@@ -41,7 +41,9 @@ The [launcher](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a93660
 accepts these flags. The [health handler](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/http_handler.py#L1024-L1043)
 can return HTTP 200 with `loaded` false. Both profiles require `loaded` true. Keep lazy startup
 disabled for this policy. Model residency follows process lifetime. Arriero does not invoke
-PolyStrata's native load, unload or slot operations.
+PolyStrata's native load, unload or slot operations. The resident example allows 60 seconds
+for shutdown, including pending disk writes. Adjust this for the workload and storage.
+A clean process exit alone does not verify that every cached history was saved.
 
 ## Qualify a server
 
@@ -121,6 +123,7 @@ underscores or hyphens. The id `generic` belongs to the built-in definition.
 | `http` | `hostFlag`, `portFlag` and `defaultPort` default to `--host`, `--port` and 8000. Managed hosts use `127.0.0.1` |
 | `model` | `source` accepts `none` (default), `positional`, `argument` or `config-file`. The latter two require `argument`, e.g. `"--model"`. A config file must be readable relative to the working directory or by absolute path |
 | `health` | GET `path` defaults to `/health`. Optional dotted `readyField` must equal `readyValue` (default `true`) in a successful JSON response. `timeoutMs` defaults to 3000 per probe and `startupTimeoutSeconds` to 300 for proxy startup |
+| `shutdown` | Optional `gracePeriodSeconds` (integer 1–300) from SIGTERM to forced termination. Applies to stop, restart, deletion, idle and eviction stops and managed shutdown on manager exit. |
 | `concurrencyLimit` | Optional positive integer. The proxy queues excess requests across routes and Fusion branches on one instance, even without memory draws. This does not set a server CLI flag or limit direct clients. |
 | `inputs` | Optional array of distinct `role` names with a `label`, `required` (defaults to true) and optional `argument`. Each role maps to a list of local paths under `engineConfig.assets`. |
 | `options` | Each entry has a flag `key`, `label`, `type` and optional `default`. Types are `text`, `flag`, `integer` with optional `min` and `max`, or `select` with `values` |
@@ -136,6 +139,12 @@ Treat configuration and executables as trusted operator input. Avoid secrets in 
 versioned files. A definition can change what an interpreter runs. Arriero validates declared
 flags but cannot infer aliases or settings inside an engine-specific config file.
 
+Without an override Arriero keeps its usual grace periods (10 s for ordinary stops, 5 s
+for restart and 2 s for deletion). If `ARRIERO_STOP_MANAGED_ON_EXIT=true`, the definition
+overrides the manager's `ARRIERO_SHUTDOWN_TIMEOUT_MS` fallback for this instance. Allow
+extra time in any outer service manager for shutdown and cleanup. For example, the
+sample systemd unit has a 20 s stop timeout, shorter than the resident example's grace.
+
 Input paths are absolute or relative to the working directory. Preflight checks readability.
 For roles with an `argument`, the launcher repeats the flag with each absolute path. Other
 roles only track dependencies. The Hugging Face delete check uses both original and resolved
@@ -147,7 +156,7 @@ Set any required overrides explicitly in the instance environment. The child run
 manager's OS user and can still access that user's files.
 
 A running process keeps the launch-time host, port, served model, probe policy, concurrency
-limit and declared memory draws. Changes appear as configuration drift until restart.
+limit, shutdown grace period and declared memory draws. Changes appear as configuration drift until restart.
 File identity uses path, size and modification time.
 The config file is opaque. Changes to undeclared weights referenced inside it, or a Python package behind
 a module name, can require manually refreshing the measured baseline.

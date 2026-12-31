@@ -59,6 +59,7 @@ export type SupervisedChildEventType = "status" | "log" | "exit" | "error";
 
 export type SupervisedChildOptions<TReason extends string> = {
   logLabel: string;
+  stopGraceMs?: number | undefined;
   logGrammar: ProbeRequestLogGrammar;
   updateRun: (runId: string, patch: SupervisedRunPatch<TReason>) => void;
   signalPid?: (pid: number) => number;
@@ -292,14 +293,18 @@ export class SupervisedChild<TReason extends string> {
     this.emit("status", `adopted pid=${run.pid}`);
   }
 
-  requestStop(reason: TReason, timeoutMs: number): void {
-    const effectiveTimeoutMs =
-      Number.isFinite(timeoutMs) && timeoutMs > 0
-        ? timeoutMs
-        : DEFAULT_STOP_TIMEOUT_MS;
-    if (this.isTerminal()) {
-      return;
-    }
+  stopGraceMs(fallback = DEFAULT_STOP_TIMEOUT_MS): number {
+    return (
+      this.options.stopGraceMs ??
+      (Number.isFinite(fallback) && fallback > 0
+        ? fallback
+        : DEFAULT_STOP_TIMEOUT_MS)
+    );
+  }
+
+  requestStop(reason: TReason, timeoutMs?: number): number {
+    const effectiveTimeoutMs = this.stopGraceMs(timeoutMs);
+    if (this.isTerminal()) return effectiveTimeoutMs;
 
     if (this.status !== "stopping") {
       this.status = "stopping";
@@ -320,6 +325,7 @@ export class SupervisedChild<TReason extends string> {
       }, effectiveTimeoutMs);
       this.forceKillTimer.unref();
     }
+    return effectiveTimeoutMs;
   }
 
   forceKill(): void {
@@ -474,10 +480,6 @@ export async function shutdownSupervisedChildren<TReason extends string>(
   reason: TReason,
   timeoutMs: number,
 ): Promise<SupervisedShutdownResult> {
-  const effectiveTimeoutMs =
-    Number.isFinite(timeoutMs) && timeoutMs > 0
-      ? timeoutMs
-      : DEFAULT_STOP_TIMEOUT_MS;
   const result: SupervisedShutdownResult = {
     requested: 0,
     stopped: 0,
@@ -491,14 +493,13 @@ export async function shutdownSupervisedChildren<TReason extends string>(
         return;
       }
       result.requested += 1;
-      child.requestStop(reason, effectiveTimeoutMs);
-      if (await child.waitForExit(effectiveTimeoutMs)) {
-        result.stopped += 1;
-        return;
+      const graceMs = child.requestStop(reason, timeoutMs);
+      if (!(await child.waitForExit(graceMs))) {
+        child.forceKill();
+        await child.waitForExit(1_000);
       }
-      child.forceKill();
-      result.forced += 1;
-      await child.waitForExit(1_000);
+      if (child.state().escalated) result.forced += 1;
+      else result.stopped += 1;
     }),
   );
   return result;

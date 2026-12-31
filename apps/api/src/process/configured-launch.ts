@@ -1,5 +1,6 @@
 import {
   EngineHealthSchema,
+  EngineShutdownSchema,
   InstanceMemoryDrawSchema,
   type Instance,
   type InstanceArgs,
@@ -34,6 +35,7 @@ export const ConfiguredRunSchema = z.object({
   port: z.int().positive().max(65535),
   model: z.string().nullable(),
   health: EngineHealthSchema,
+  shutdown: EngineShutdownSchema.optional(),
   concurrencyLimit: z.int().positive().optional(),
 });
 
@@ -102,6 +104,7 @@ export function configuredLaunch(instance: Instance) {
       port,
       model: engine.servedModelName ?? null,
       health: definition.health,
+      ...(definition.shutdown ? { shutdown: definition.shutdown } : {}),
       ...(definition.concurrencyLimit
         ? { concurrencyLimit: definition.concurrencyLimit }
         : {}),
