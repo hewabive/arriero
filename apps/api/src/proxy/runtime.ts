@@ -150,6 +150,31 @@ type DerivedState = {
   detail: string | null;
 };
 
+function processStateFromHealth(health: InstanceHealthSummary): DerivedState {
+  const state = processRuntimeState(health);
+  return {
+    state,
+    activeRequests: activeRequestsFromSlots(health.probe.llama?.slots),
+    detail: state === "error" ? processErrorDetail(health) : null,
+  };
+}
+
+function configuredStateFromHealth(
+  health: InstanceHealthSummary,
+): DerivedState {
+  const derived = processStateFromHealth(health);
+  const notServing =
+    health.status === "stopping" ||
+    (derived.state === "ready" && !health.probe.health.ok);
+  return notServing
+    ? {
+        ...derived,
+        state: "loading",
+        detail: health.probe.health.error ?? health.reason,
+      }
+    : derived;
+}
+
 function stateFromHealth(
   target: ApiProxyTargetRecord,
   health: InstanceHealthSummary,
@@ -167,13 +192,7 @@ function stateFromHealth(
     };
   }
 
-  const activeRequests = activeRequestsFromSlots(health.probe.llama?.slots);
-  const state = processRuntimeState(health);
-  return {
-    state,
-    activeRequests,
-    detail: state === "error" ? processErrorDetail(health) : null,
-  };
+  return processStateFromHealth(health);
 }
 
 function baseState(input: {
@@ -196,21 +215,7 @@ function baseState(input: {
     return { state: "unknown", activeRequests: 0, detail: null };
   }
   if (input.instance.kind === "openai-server") {
-    const state = processRuntimeState(input.health);
-    if (
-      input.health.status === "stopping" ||
-      (state === "ready" && !input.health.probe.health.ok)
-    )
-      return {
-        state: "loading",
-        activeRequests: 0,
-        detail: input.health.probe.health.error ?? input.health.reason,
-      };
-    return {
-      state,
-      activeRequests: 0,
-      detail: state === "error" ? processErrorDetail(input.health) : null,
-    };
+    return configuredStateFromHealth(input.health);
   }
   return stateFromHealth(input.target, input.health);
 }

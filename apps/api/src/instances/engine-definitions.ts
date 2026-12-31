@@ -1,13 +1,16 @@
 import {
   EngineDefinitionSchema,
+  engineConfigProblem,
   genericOpenAiEngine,
-  engineOptionProblem,
   type EngineDefinition,
   type InstanceEngineConfig,
   type InstanceArgs,
 } from "@arriero/core";
+import { resolve } from "node:path";
+
 import { config } from "../config.js";
 import { createJsonDirectoryStore } from "../config-store/directory-store.js";
+import { instanceWorkingDirectory } from "./working-directory.js";
 
 export const StoredEngineDefinitionSchema = EngineDefinitionSchema.refine(
   (d) => d.id !== genericOpenAiEngine.id,
@@ -30,11 +33,16 @@ export function listEngineDefinitions() {
   ];
 }
 
-export function definitionFor(engine: InstanceEngineConfig | undefined) {
-  if (engine?.type !== "openai-server") return null;
-  return engine.definitionId === genericOpenAiEngine.id
+function definitionById(id: string): EngineDefinition | null {
+  return id === genericOpenAiEngine.id
     ? genericOpenAiEngine
-    : definitions.get(engine.definitionId);
+    : definitions.get(id);
+}
+
+export function definitionFor(engine: InstanceEngineConfig | undefined) {
+  return engine?.type === "openai-server"
+    ? definitionById(engine.definitionId)
+    : null;
 }
 
 export function withEnginePort<
@@ -56,66 +64,30 @@ export function definitionProblem(
     args?: InstanceArgs | undefined;
     positionalArgs?: string[] | undefined;
   },
-  resolveDefinition: (
-    engine: InstanceEngineConfig,
-  ) => EngineDefinition | null = definitionFor,
+  findDefinition: (
+    id: string,
+  ) => EngineDefinition | null | undefined = definitionById,
 ): string | null {
-  const engine = input.engineConfig;
-  if (engine?.type !== "openai-server") return null;
-  const d = resolveDefinition(engine);
-  if (!d) return "Unknown or invalid engine definition: " + engine.definitionId;
-  const args = input.args ?? {};
-  const host = args["--host"] ?? "127.0.0.1";
-  if (host !== "127.0.0.1")
-    return "Managed OpenAI servers must listen on 127.0.0.1";
-  const port = args["--port"];
-  if (
-    port !== undefined &&
-    ((typeof port !== "string" && typeof port !== "number") ||
-      !Number.isInteger(Number(port)) ||
-      Number(port) < 1 ||
-      Number(port) > 65535)
-  )
-    return "Invalid server port";
-  if (d.model.source !== "none" && !engine.model?.trim())
-    return "A model or configuration file is required";
-  if (d.model.source === "none" && engine.model !== undefined)
-    return "This definition has no model input";
-  for (const role of Object.keys(engine.assets ?? {})) {
-    if (!d.inputs?.some((input) => input.role === role))
-      return "Unknown input role: " + role;
-  }
-  for (const input of d.inputs ?? []) {
-    if (input.required && !engine.assets?.[input.role]?.length)
-      return "Missing engine input: " + input.label;
-  }
-  const reserved = new Set([
-    ...(d.inputs ?? []).flatMap((input) =>
-      input.argument ? [input.argument] : [],
+  const { engineConfig, args, positionalArgs } = input;
+  if (engineConfig?.type !== "openai-server") return null;
+  const definition = findDefinition(engineConfig.definitionId);
+  return definition
+    ? engineConfigProblem(definition, { engineConfig, args, positionalArgs })
+    : "Unknown or invalid engine definition: " + engineConfig.definitionId;
+}
+
+export function configuredPaths(source: {
+  engineConfig?: InstanceEngineConfig | undefined;
+  cwd?: string | undefined;
+  binaryPath: string;
+}): { assets: { role: string; path: string }[]; model: string | null } {
+  const engine = source.engineConfig;
+  if (engine?.type !== "openai-server") return { assets: [], model: null };
+  const cwd = instanceWorkingDirectory(source);
+  return {
+    assets: Object.entries(engine.assets ?? {}).flatMap(([role, paths]) =>
+      paths.map((path) => ({ role, path: resolve(cwd, path) })),
     ),
-    "--host",
-    "--port",
-    d.http.hostFlag,
-    d.http.portFlag,
-    ...("argument" in d.model ? [d.model.argument] : []),
-  ]);
-  for (const [key, value] of Object.entries(args)) {
-    if (key === "--host" || key === "--port") continue;
-    if (!/^--?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(key) || reserved.has(key))
-      return "Invalid or managed argument: " + key;
-    if ([value].flat().some((t) => typeof t === "string" && t.includes("\0")))
-      return "Invalid argument value: " + key;
-  }
-  for (const opt of d.options) {
-    const problem = engineOptionProblem(opt, args[opt.key]);
-    if (problem) return opt.key + ": " + problem;
-    reserved.add(opt.key);
-  }
-  if (
-    input.positionalArgs?.some(
-      (t) => t === "--" || t.includes("\0") || reserved.has(t.split("=")[0]!),
-    )
-  )
-    return "Positional arguments cannot override managed options";
-  return null;
+    model: engine.model ? resolve(cwd, engine.model) : null,
+  };
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ConfigDoctorReportSchema } from "./doctor.js";
+import { ENGINE_DEFINITION_ID_PATTERN } from "./engine-definition.js";
 
 export const ConfigGitFileStatusSchema = z.object({
   path: z.string(),
@@ -246,6 +247,9 @@ const configGitSingleFileKindByPath = new Map(
   ).map(([kind, path]) => [path, kind]),
 );
 
+const configGitEnginePathPattern = new RegExp(
+  `^engines/${ENGINE_DEFINITION_ID_PATTERN}\\.json$`,
+);
 const configGitInstancePathPattern = /^instances\/[A-Za-z0-9._-]+\.json$/;
 const configGitPresetPathPattern = /^presets\/[A-Za-z0-9._-]+\.ini$/;
 const configGitWebappPathPattern = /^webapps\/[A-Za-z0-9._-]+\.json$/;
@@ -260,7 +264,9 @@ export function classifyConfigGitPath(
   if (singleFileKind) {
     return singleFileKind;
   }
-  if (/^engines\/[a-z][a-z0-9_-]{0,63}\.json$/.test(path)) return "engine";
+  if (configGitEnginePathPattern.test(path)) {
+    return "engine";
+  }
   if (configGitInstancePathPattern.test(path)) {
     return "instance";
   }
@@ -282,13 +288,6 @@ export function configGitInstanceName(path: string): string | null {
     return null;
   }
   return path.slice("instances/".length, -".json".length);
-}
-
-export function configGitWebappName(path: string): string | null {
-  if (classifyConfigGitPath(path) !== "webapp") {
-    return null;
-  }
-  return path.slice("webapps/".length, -".json".length);
 }
 
 export function isPlainRelativeConfigGitPath(path: string): boolean {

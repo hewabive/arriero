@@ -4,8 +4,7 @@ import {
   type ApiProxyTargetRecord,
 } from "@arriero/core";
 import { getInstance } from "../instances/repository.js";
-import { activeLaunchSnapshot } from "../process/runtime-endpoint.js";
-import { definitionFor } from "../instances/engine-definitions.js";
+import { configuredPolicy } from "../process/runtime-endpoint.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { requestComputeDomains } from "./resource-domains.js";
 import {
@@ -27,13 +26,7 @@ export function requestAdmission(
   const domains = engine.requestLease
     ? requestComputeDomains(candidate?.draws ?? [], planRequest.pools)
     : [];
-  const limit =
-    instance?.kind === "openai-server"
-      ? (
-          activeLaunchSnapshot(instance.name)?.configured ??
-          definitionFor(instance.engineConfig)
-        )?.concurrencyLimit
-      : undefined;
+  const limit = instance && configuredPolicy(instance)?.concurrencyLimit;
   const slots =
     instance && limit ? { instance: instance.name, limit } : undefined;
   const preemptible =

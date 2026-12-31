@@ -5,18 +5,20 @@ import {
   type InstanceArgs,
 } from "@arriero/core";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { z } from "zod";
 
 import {
+  configuredPaths,
   definitionFor,
   definitionProblem,
 } from "../instances/engine-definitions.js";
+import { instanceWorkingDirectory } from "../instances/working-directory.js";
 import {
   fileIdentity,
   normalizedPath,
 } from "../memory-assessment/fingerprint.js";
 import { canonicalJsonDigest } from "../utils/canonical-json.js";
+import { sortedByKey } from "../utils/sort.js";
 import { engineArgvBuilder } from "./argv.js";
 
 export const ConfiguredRunSchema = z.object({
@@ -46,7 +48,8 @@ export function configuredLaunch(instance: Instance) {
     definitionProblem(instance)
   )
     return null;
-  const cwd = instance.cwd ?? dirname(instance.binaryPath);
+  const cwd = instanceWorkingDirectory(instance);
+  const paths = configuredPaths(instance);
   const { http, launch, model } = definition;
   const host = "127.0.0.1" as const;
   const port = Number(instance.args["--port"] ?? http.defaultPort);
@@ -61,24 +64,18 @@ export function configuredLaunch(instance: Instance) {
     if (model.source === "positional") tokens.push(engine.model);
     if ("argument" in model) args[model.argument] = engine.model;
   }
-  const inputs = Object.entries(engine.assets ?? {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .flatMap(([role, paths]) =>
-      paths.map((p) => {
-        const path = resolve(cwd, p);
-        return { role, path, resolved: normalizedPath(path) };
-      }),
-    );
+  const inputs = sortedByKey(paths.assets, (asset) => asset.role);
   for (const { role, argument } of definition.inputs ?? []) {
     if (argument)
       for (const item of inputs)
         if (item.role === role) tokens.push(argument, item.path);
   }
-  if (engine.model) {
-    const path = resolve(cwd, engine.model);
-    if (existsSync(path))
-      inputs.push({ role: "model", path, resolved: normalizedPath(path) });
-  }
+  if (paths.model && existsSync(paths.model))
+    inputs.push({ role: "model", path: paths.model });
+  const resolvedInputs = inputs.map((input) => ({
+    ...input,
+    resolved: normalizedPath(input.path),
+  }));
   return {
     binaryPath: instance.binaryPath,
     cwd,
@@ -95,12 +92,12 @@ export function configuredLaunch(instance: Instance) {
       fingerprint: canonicalJsonDigest({
         definition,
         memory: instance.memory,
-        inputs: inputs.map((i) => ({
+        inputs: resolvedInputs.map((i) => ({
           ...i,
           identity: fileIdentity(i.resolved),
         })),
       }),
-      ...(inputs.length ? { inputs } : {}),
+      ...(resolvedInputs.length ? { inputs: resolvedInputs } : {}),
       host,
       port,
       model: engine.servedModelName ?? null,

@@ -1,11 +1,18 @@
 import { z } from "zod";
 
+import type { InstanceArgs } from "./instance.js";
+
+export const ENGINE_DEFINITION_ID_PATTERN = "[a-z][a-z0-9_-]{0,63}";
+
 const token = z
   .string()
   .min(1)
   .regex(/^[^\0]+$/);
-const flag = z.string().regex(/^--?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
-const definitionId = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+const flagPattern = /^--?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+const flag = z.string().regex(flagPattern);
+const definitionId = z
+  .string()
+  .regex(new RegExp(`^${ENGINE_DEFINITION_ID_PATTERN}$`));
 const httpPath = z
   .string()
   .regex(/^\/(?:[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?)?$/);
@@ -86,6 +93,25 @@ export const EngineHealthSchema = z
     "readyValue requires readyField",
   );
 
+function managedFlags(d: {
+  http: { hostFlag: string; portFlag: string };
+  model: { source: string } | { argument: string };
+  inputs?: { argument?: string | undefined }[] | undefined;
+}): string[] {
+  return [
+    d.http.hostFlag,
+    d.http.portFlag,
+    ...("argument" in d.model ? [d.model.argument] : []),
+    ...(d.inputs ?? []).flatMap((input) =>
+      input.argument ? [input.argument] : [],
+    ),
+  ];
+}
+
+function overridesFlag(token: string, reserved: ReadonlySet<string>): boolean {
+  return token === "--" || reserved.has(token.split("=")[0]!);
+}
+
 export const EngineDefinitionSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
@@ -135,36 +161,24 @@ export const EngineDefinitionSchema = z
     options: z.array(optionSchema).default([]),
   })
   .superRefine((d, ctx) => {
-    const keys = [
-      d.http.hostFlag,
-      d.http.portFlag,
-      ...("argument" in d.model ? [d.model.argument] : []),
-      ...(d.inputs ?? []).flatMap((input) =>
-        input.argument ? [input.argument] : [],
-      ),
-      ...d.options.map((o) => o.key),
-    ];
+    const keys = [...managedFlags(d), ...d.options.map((o) => o.key)];
     if (
       d.inputs &&
       new Set(d.inputs.map((i) => i.role)).size !== d.inputs.length
     )
       ctx.addIssue({ code: "custom", message: "Input roles must be distinct" });
-    const reserved = new Set(["--host", "--port"]);
     if (
       new Set(keys).size !== keys.length ||
-      keys.slice(2).some((k) => reserved.has(k)) ||
-      d.http.hostFlag === "--port" ||
-      d.http.portFlag === "--host"
+      (d.http.hostFlag !== "--host" && keys.includes("--host")) ||
+      (d.http.portFlag !== "--port" && keys.includes("--port"))
     ) {
       ctx.addIssue({
         code: "custom",
         message: "Network, model and option flags must be distinct",
       });
     }
-    for (const key of keys) reserved.add(key);
-    if (
-      d.launch.prefix.some((t) => t === "--" || reserved.has(t.split("=")[0]!))
-    )
+    const reserved = new Set(["--host", "--port", ...keys]);
+    if (d.launch.prefix.some((t) => overridesFlag(t, reserved)))
       ctx.addIssue({
         code: "custom",
         message: "Launch prefix contains a managed flag",
@@ -206,3 +220,59 @@ export const OpenAiEngineConfigSchema = z.strictObject({
   assets: z.record(definitionId, z.array(token).min(1).max(256)).optional(),
   servedModelName: token.optional(),
 });
+
+export type OpenAiEngineConfig = z.infer<typeof OpenAiEngineConfigSchema>;
+
+export function engineConfigProblem(
+  definition: EngineDefinition,
+  input: {
+    engineConfig: OpenAiEngineConfig;
+    args?: InstanceArgs | undefined;
+    positionalArgs?: string[] | undefined;
+  },
+): string | null {
+  const { model, assets = {} } = input.engineConfig;
+  const inputs = definition.inputs ?? [];
+  const { "--host": host, "--port": port, ...args } = input.args ?? {};
+  if ((host ?? "127.0.0.1") !== "127.0.0.1")
+    return "Managed OpenAI servers must listen on 127.0.0.1";
+  if (
+    port !== undefined &&
+    ((typeof port !== "string" && typeof port !== "number") ||
+      !Number.isInteger(Number(port)) ||
+      Number(port) < 1 ||
+      Number(port) > 65535)
+  )
+    return "Invalid server port";
+  if (definition.model.source !== "none" && !model?.trim())
+    return "A model or configuration file is required";
+  if (definition.model.source === "none" && model !== undefined)
+    return "This definition has no model input";
+  for (const role of Object.keys(assets)) {
+    if (!inputs.some((item) => item.role === role))
+      return "Unknown input role: " + role;
+  }
+  for (const item of inputs) {
+    if (item.required && !assets[item.role]?.length)
+      return "Missing engine input: " + item.label;
+  }
+  const reserved = new Set(["--host", "--port", ...managedFlags(definition)]);
+  for (const [key, value] of Object.entries(args)) {
+    if (!flagPattern.test(key) || reserved.has(key))
+      return "Invalid or managed argument: " + key;
+    if ([value].flat().some((t) => typeof t === "string" && t.includes("\0")))
+      return "Invalid argument value: " + key;
+  }
+  for (const option of definition.options) {
+    const problem = engineOptionProblem(option, args[option.key]);
+    if (problem) return option.key + ": " + problem;
+    reserved.add(option.key);
+  }
+  if (
+    input.positionalArgs?.some(
+      (t) => t.includes("\0") || overridesFlag(t, reserved),
+    )
+  )
+    return "Positional arguments cannot override managed options";
+  return null;
+}

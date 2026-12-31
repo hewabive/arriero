@@ -16,9 +16,7 @@ import {
   ModelLibraryEntrySchema,
   WebappConfigRecordSchema,
   classifyConfigGitPath,
-  configGitInstanceName,
   configGitPortableFilePath,
-  configGitWebappName,
   engineDescriptor,
   instanceIdFromEndpointId,
   type ConfigGitPortableJsonKind,
@@ -28,7 +26,7 @@ import {
   type WebappConfigRecord,
 } from "@arriero/core";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import { z } from "zod";
 
 import { parseModelPresetIni } from "../presets/ini.js";
@@ -91,17 +89,17 @@ function readJson(
 }
 
 function nameMismatchIssue(
-  noun: "instance" | "webapp",
+  noun: "instance" | "webapp" | "engine definition",
   displayPath: string,
-  fileName: string,
-  record: InstanceConfigRecord | WebappConfigRecord,
+  name: string,
 ): ConfigGitValidationIssue | null {
-  if (record.name === fileName) {
+  const fileName = basename(displayPath, ".json");
+  if (name === fileName) {
     return null;
   }
   return {
     path: displayPath,
-    message: `${noun} name "${record.name}" does not match file name "${fileName}"`,
+    message: `${noun} name "${name}" does not match file name "${fileName}"`,
   };
 }
 
@@ -192,9 +190,8 @@ export function validateConfigBlob(
       InstanceConfigRecordSchema,
       issues,
     ) as InstanceConfigRecord | null;
-    const fileName = configGitInstanceName(path);
-    if (record && fileName !== null) {
-      const nameIssue = nameMismatchIssue("instance", path, fileName, record);
+    if (record) {
+      const nameIssue = nameMismatchIssue("instance", path, record.name);
       if (nameIssue) issues.push(nameIssue);
     }
     return issues;
@@ -206,9 +203,8 @@ export function validateConfigBlob(
       WebappConfigRecordSchema,
       issues,
     ) as WebappConfigRecord | null;
-    const fileName = configGitWebappName(path);
-    if (record && fileName !== null) {
-      const nameIssue = nameMismatchIssue("webapp", path, fileName, record);
+    if (record) {
+      const nameIssue = nameMismatchIssue("webapp", path, record.name);
       if (nameIssue) issues.push(nameIssue);
     }
     return issues;
@@ -238,6 +234,18 @@ function rejectSymlinks(
   }
 }
 
+function recordFiles(
+  root: string,
+  directory: string,
+  extension: ".json" | ".ini",
+): string[] {
+  const path = resolve(root, directory);
+  if (!existsSync(path)) return [];
+  return readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(extension))
+    .map((entry) => resolve(path, entry.name));
+}
+
 function parseDefinition(
   path: string,
   content: string,
@@ -249,11 +257,10 @@ function parseDefinition(
     StoredEngineDefinitionSchema,
     issues,
   ) as EngineDefinition | null;
-  if (record && path !== `engines/${record.id}.json`) {
-    issues.push({
-      path,
-      message: "File name must match the engine definition id",
-    });
+  if (!record) return null;
+  const nameIssue = nameMismatchIssue("engine definition", path, record.id);
+  if (nameIssue) {
+    issues.push(nameIssue);
     return null;
   }
   return record;
@@ -261,17 +268,13 @@ function parseDefinition(
 
 function validateDefinitions(root: string, issues: ConfigGitValidationIssue[]) {
   const definitions = new Map([[genericOpenAiEngine.id, genericOpenAiEngine]]);
-  const directory = resolve(root, "engines");
-  if (existsSync(directory)) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-      const record = parseDefinition(
-        "engines/" + entry.name,
-        readFileSync(resolve(directory, entry.name), "utf8"),
-        issues,
-      );
-      if (record) definitions.set(record.id, record);
-    }
+  for (const path of recordFiles(root, "engines", ".json")) {
+    const record = parseDefinition(
+      issuePath(root, path),
+      readFileSync(path, "utf8"),
+      issues,
+    );
+    if (record) definitions.set(record.id, record);
   }
   return definitions;
 }
@@ -280,12 +283,8 @@ function validateInstances(
   root: string,
   issues: ConfigGitValidationIssue[],
 ): InstanceConfigRecord[] {
-  const directory = resolve(root, "instances");
-  if (!existsSync(directory)) return [];
   const instances: InstanceConfigRecord[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-    const path = resolve(directory, entry.name);
+  for (const path of recordFiles(root, "instances", ".json")) {
     const record = readJson(
       root,
       path,
@@ -293,12 +292,10 @@ function validateInstances(
       issues,
     ) as InstanceConfigRecord | null;
     if (!record) continue;
-    const fileName = entry.name.slice(0, -".json".length);
     const nameIssue = nameMismatchIssue(
       "instance",
       issuePath(root, path),
-      fileName,
-      record,
+      record.name,
     );
     if (nameIssue) issues.push(nameIssue);
     instances.push(record);
@@ -310,12 +307,8 @@ function validateWebapps(
   root: string,
   issues: ConfigGitValidationIssue[],
 ): WebappConfigRecord[] {
-  const directory = resolve(root, "webapps");
-  if (!existsSync(directory)) return [];
   const webapps: WebappConfigRecord[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-    const path = resolve(directory, entry.name);
+  for (const path of recordFiles(root, "webapps", ".json")) {
     const record = readJson(
       root,
       path,
@@ -323,12 +316,10 @@ function validateWebapps(
       issues,
     ) as WebappConfigRecord | null;
     if (!record) continue;
-    const fileName = entry.name.slice(0, -".json".length);
     const nameIssue = nameMismatchIssue(
       "webapp",
       issuePath(root, path),
-      fileName,
-      record,
+      record.name,
     );
     if (nameIssue) issues.push(nameIssue);
     webapps.push(record);
@@ -337,11 +328,7 @@ function validateWebapps(
 }
 
 function validatePresets(root: string, issues: ConfigGitValidationIssue[]) {
-  const directory = resolve(root, "presets");
-  if (!existsSync(directory)) return;
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".ini")) continue;
-    const path = resolve(directory, entry.name);
+  for (const path of recordFiles(root, "presets", ".ini")) {
     issues.push(
       ...presetContentIssues(issuePath(root, path), readFileSync(path, "utf8")),
     );
@@ -413,11 +400,7 @@ export function validateConfigRoot(root: string): ConfigGitValidation {
 
   const resourceIds = new Set(resources.map((item) => item.id));
   for (const instance of instances) {
-    const problem = definitionProblem(instance, (engine) =>
-      engine.type === "openai-server"
-        ? (definitions.get(engine.definitionId) ?? null)
-        : null,
-    );
+    const problem = definitionProblem(instance, (id) => definitions.get(id));
     if (problem)
       issues.push({
         path: `instances/${instance.name}.json`,

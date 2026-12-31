@@ -77,6 +77,13 @@ import { InstanceReasoningPanel } from "./InstanceReasoningPanel";
 import { LlamaCapabilitiesPanel } from "./LlamaCapabilitiesPanel";
 import { useActiveNode, useActiveNodeHost } from "../NodeContext.js";
 
+function logReadinessLabel(ready: boolean | null | undefined): string {
+  if (ready === null) {
+    return "unknown";
+  }
+  return ready ? "ready" : "not ready";
+}
+
 export function InstanceDetails(props: {
   instance: Instance | null;
   health: InstanceHealthSummary | null | undefined;
@@ -664,7 +671,7 @@ export function InstanceDetails(props: {
                   color={statusSummary?.ready ? "green" : "gray"}
                   variant="light"
                 >
-                  {statusSummary?.ready ? "ready" : "not ready"}
+                  {logReadinessLabel(statusSummary?.ready)}
                 </Badge>
               </Group>
             </Accordion.Control>

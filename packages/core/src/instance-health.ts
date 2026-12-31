@@ -73,7 +73,7 @@ export const InstanceLogSummarySchema = z.object({
   contextSize: z.number().int().positive().nullable(),
   gpuLayers: z.string().nullable(),
   slots: z.number().int().positive().nullable(),
-  ready: z.boolean(),
+  ready: z.boolean().nullable(),
   warnings: z.array(z.string()),
   errors: z.array(z.string()),
   notices: z.array(z.string()),

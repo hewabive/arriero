@@ -1,4 +1,8 @@
-import type { Instance, InstanceResourceProfile } from "@arriero/core";
+import {
+  engineDescriptor,
+  type Instance,
+  type InstanceResourceProfile,
+} from "@arriero/core";
 import { Badge, Group, Stack, Tooltip } from "@mantine/core";
 
 import { hasConfiguredArg, launchModeFromArgs } from "./instance-form-helpers";
@@ -18,7 +22,11 @@ function instanceRole(instance: Instance): RoleBadge {
     return {
       label: definitionId,
       color: "cyan",
-      tooltip: ["OpenAI-compatible server", definitionId, servedModelName]
+      tooltip: [
+        engineDescriptor(instance.kind).displayName,
+        definitionId,
+        servedModelName,
+      ]
         .filter(Boolean)
         .join(" · "),
     };

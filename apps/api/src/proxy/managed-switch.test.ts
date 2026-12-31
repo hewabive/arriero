@@ -2,7 +2,6 @@ import { InstanceCreateSchema, instanceEndpointId } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
@@ -16,6 +15,7 @@ import {
   RESOURCES_FILE,
   resetResourcePoolsCache,
 } from "../resources/repository.js";
+import { unusedPort } from "../test/unused-port.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
 import { createApiProxyQuickRoute } from "./repository.js";
@@ -43,15 +43,6 @@ process.on("SIGTERM",()=>setTimeout(()=>{
   process.exit(0);
 },300));
 `;
-
-async function freePort() {
-  const socket = createServer();
-  await new Promise<void>((done) => socket.listen(0, "127.0.0.1", done));
-  const address = socket.address();
-  assert.ok(address && typeof address !== "string");
-  await new Promise<void>((done) => socket.close(() => done()));
-  return address.port;
-}
 
 for (const action of ["stop-instance", "unload-model"]) {
   test(
@@ -89,7 +80,7 @@ for (const action of ["stop-instance", "unload-model"]) {
         path,
       }).id;
       async function seed(name: string, router: boolean) {
-        const port = await freePort();
+        const port = await unusedPort();
         const instance = createInstance(
           InstanceCreateSchema.parse({
             name,

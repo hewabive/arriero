@@ -9,10 +9,9 @@ import type {
 import { statSync } from "node:fs";
 
 import {
-  emptyMemoryLayout,
+  emptyLogParseResult,
   engineLogParser,
   loadProgress,
-  pendingLoadProgress,
   type EngineLogParseResult,
 } from "./log-parsers/index.js";
 import { latestProcessRun, type ProcessRun } from "./runs-repository.js";
@@ -147,18 +146,7 @@ export async function summarizeInstanceLog(input: {
     return {
       instanceId: input.instanceId,
       logPath: null,
-      listeningUrl: null,
-      modelPath: null,
-      modelAlias: null,
-      contextSize: null,
-      gpuLayers: null,
-      slots: null,
-      ready: false,
-      warnings: [],
-      errors: [],
-      notices: [],
-      loadProgress: pendingLoadProgress(),
-      memoryLayout: emptyMemoryLayout(),
+      ...emptyLogParseResult(),
       updatedAt: nowIso(),
     };
   }
@@ -186,23 +174,14 @@ export async function summarizeInstanceLog(input: {
     return {
       instanceId: input.instanceId,
       logPath,
-      listeningUrl: null,
-      modelPath: null,
-      modelAlias: null,
-      contextSize: null,
-      gpuLayers: null,
-      slots: null,
-      ready: false,
-      warnings: [],
+      ...emptyLogParseResult(),
       errors: [`Unable to parse log file: ${(error as Error).message}`],
-      notices: [],
       loadProgress: loadProgress(
         "error",
         null,
         `Unable to parse log file: ${(error as Error).message}`,
         false,
       ),
-      memoryLayout: emptyMemoryLayout(),
       updatedAt: nowIso(),
     };
   }

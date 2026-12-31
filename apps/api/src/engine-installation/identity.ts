@@ -250,8 +250,7 @@ export async function identifyInstallation(
     kind === "sglang" || kind === "vllm" || kind === "ktransformers";
   const fingerprint = runtimeFingerprint(path, python);
   const base = unknown(kind, path, fingerprint);
-  if (!fingerprint || kind === "rpc-worker" || kind === "openai-server")
-    return base;
+  if (!fingerprint || (!python && kind !== "llama-server")) return base;
   try {
     if (python) return pythonIdentity(base);
     const record = buildRecord(path, fingerprint);

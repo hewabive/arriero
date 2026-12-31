@@ -12,7 +12,7 @@ import {
 } from "@arriero/core";
 
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
-import { activeLaunchSnapshot } from "../process/runtime-endpoint.js";
+import { configuredPolicy } from "../process/runtime-endpoint.js";
 import { openProcessRunForInstance } from "../process/runs-repository.js";
 import { listInstances } from "../instances/repository.js";
 import { apiEndpointAuthHeaders, getApiEndpointById } from "./endpoints.js";
@@ -31,11 +31,8 @@ import { resolveApiProxyTarget } from "./targets.js";
 import { shouldTranslateAnthropicMessages } from "./translation.js";
 
 function runtimeModelId(instance: Instance) {
-  const configured =
-    instance.kind === "openai-server"
-      ? activeLaunchSnapshot(instance.name)?.configured
-      : null;
-  return configured ? configured.model : impliedInstanceModelId(instance);
+  const policy = configuredPolicy(instance);
+  return policy ? policy.model : impliedInstanceModelId(instance);
 }
 
 export type ApiProxyUpstreamContext = {

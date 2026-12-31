@@ -12,6 +12,7 @@ import {
 import { dirname, resolve } from "node:path";
 
 import { config } from "../config.js";
+import { instanceWorkingDirectory } from "../instances/working-directory.js";
 import {
   configuredLaunch,
   ConfiguredRunSchema,
@@ -123,7 +124,7 @@ function resolveLaunchSnapshot(instance: Instance): LaunchSnapshot | null {
       ...(instance.positionalArgs ?? []),
     ]),
     env: { ...instance.env },
-    cwd: instance.cwd ?? dirname(instance.binaryPath),
+    cwd: instanceWorkingDirectory(instance),
     numa: instance.numa ?? null,
     rpcWorkers: instance.rpcWorkers,
   };

@@ -13,10 +13,7 @@ import {
 import { engineProbe } from "./engine-probe.js";
 import { evaluateInstanceMemoryAssessment } from "../memory-assessment/service.js";
 import { instanceReasoningTemplateIssue } from "../instances/reasoning-profile.js";
-import {
-  hasLaunchSnapshotDrift,
-  parseLaunchSnapshot,
-} from "./launch-snapshot.js";
+import { hasLaunchSnapshotDrift } from "./launch-snapshot.js";
 import {
   instanceCudaDevicesDisabled,
   summarizeInstanceLog,
@@ -27,6 +24,7 @@ import {
 } from "./preflight.js";
 import { promptCacheTracker } from "./prompt-cache-tracker.js";
 import { latestProcessRun, type ProcessRun } from "./runs-repository.js";
+import { activeLaunchSnapshot } from "./runtime-endpoint.js";
 import {
   getInstanceNumaPlacement,
   getInstanceSwapBytes,
@@ -89,13 +87,6 @@ function durableRuntime(
     adopted: latestRun?.adopted === "true",
   };
 }
-
-const driftCheckStatuses = new Set<Instance["status"]>([
-  "starting",
-  "running",
-  "stopping",
-  "stale",
-]);
 
 function actionsFor(
   runtime: RuntimeState,
@@ -360,21 +351,22 @@ export async function getInstanceHealthSummary(
     preflightWarnings,
     healthOk: probe.health.ok,
     healthStatus: probe.health.status,
-    logReady: logSummary.ready,
+    logReady: logSummary.ready === true,
     logErrors: logSummary.errors.length,
     logErrorTail: logSummary.errors,
     logWarnings: logSummary.warnings.length,
     swapBytes,
     numaPlacement,
   });
-  const launch = driftCheckStatuses.has(runtime.status)
-    ? parseLaunchSnapshot(latestRun?.launchSnapshot)
-    : null;
+  const launch = activeLaunchSnapshot(
+    instance.name,
+    latestRun && { ...latestRun, status: runtime.status },
+  );
   const configDrift =
     launch !== null && hasLaunchSnapshotDrift(instance, launch);
   const memoryAssessment = evaluateInstanceMemoryAssessment(instance, {
     ...(runtime.status === "running" &&
-    (instance.kind === "openai-server" ? probe.health.ok : logSummary.ready) &&
+    (logSummary.ready ?? probe.health.ok) &&
     !configDrift
       ? { layout: logSummary.memoryLayout }
       : {}),

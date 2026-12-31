@@ -22,7 +22,6 @@ import { externalEndpointTarget } from "./external-target.js";
 import { resolvePassthroughModel } from "./passthrough.js";
 import { requestAdmission } from "./request-admission.js";
 import { attachLeaseRelease, type DomainLease } from "./domain-coordinator.js";
-
 import { buildThinkForceAnswerTail } from "./force-answer.js";
 import { apiProxyForwardUrl, forwardApiProxyRequest } from "./forwarder.js";
 import {
@@ -133,7 +132,6 @@ import { deliverApiProxySseResponse } from "./stream-delivery.js";
 import { apiProxyStreamFailureDiagnostic } from "./stream-errors.js";
 import { inflightStreamObserver } from "./stream-observer.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
-
 import {
   resolveApiProxyUpstreamContext,
   type ApiProxyUpstreamContext,
@@ -1024,6 +1022,12 @@ export async function serveResolvedTarget(input: {
     }
   };
   const planRequest = planContext.request;
+  const resumableCodec =
+    operationSpec?.resumable &&
+    adapter.resumable &&
+    !requestBreaksStreamReconstruction(route.request.body)
+      ? adapter.resumable
+      : null;
   const {
     domains,
     preemptible: leasePreemptible,
@@ -1031,11 +1035,7 @@ export async function serveResolvedTarget(input: {
   } = requestAdmission(
     planRequest,
     decision.target,
-    operationSpec?.resumable &&
-      adapter.resumable &&
-      !requestBreaksStreamReconstruction(route.request.body)
-      ? "resumable"
-      : "plain",
+    resumableCodec ? "resumable" : "plain",
   );
   let lease: DomainLease | null;
   try {
@@ -1156,14 +1156,8 @@ export async function serveResolvedTarget(input: {
         ? resolveStreamUsageMeter(operation, adapter, route.request.body)
         : null;
     const bufferCodec: ApiProxyResumableCodec | null =
-      !route.request.stream &&
-      instanceId !== null &&
-      !translateAnthropic &&
-      adapter.resumable &&
-      operationSpec !== null &&
-      operationSpec.resumable &&
-      !requestBreaksStreamReconstruction(route.request.body)
-        ? adapter.resumable
+      !route.request.stream && instanceId !== null && !translateAnthropic
+        ? resumableCodec
         : null;
     const injectUsage = translateAnthropic
       ? route.request.stream
@@ -1751,16 +1745,13 @@ export async function serveResolvedTarget(input: {
 
   const heldLease = lease;
   const resumableUpstreamPath = adapter.upstreamPath(operation);
-  if (
-    leasePreemptible &&
-    adapter.resumable &&
-    operationSpec !== null &&
-    operationSpec.resumable &&
-    resumableUpstreamPath
-  ) {
-    const codec = adapter.resumable;
+  if (leasePreemptible && resumableCodec && resumableUpstreamPath) {
     try {
-      return await respondResumable(heldLease, resumableUpstreamPath, codec);
+      return await respondResumable(
+        heldLease,
+        resumableUpstreamPath,
+        resumableCodec,
+      );
     } finally {
       heldLease.release();
     }

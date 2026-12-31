@@ -140,9 +140,7 @@ async function attemptMeasured(
   const health = await getInstanceHealthSummary(instance, { peers });
   if (
     health.runtime.status !== "running" ||
-    !(instance.kind === "openai-server"
-      ? health.probe.health.ok
-      : health.logSummary.ready) ||
+    !(health.logSummary.ready ?? health.probe.health.ok) ||
     health.configDrift
   ) {
     return;

@@ -8,10 +8,14 @@ import {
   type MemoryEstimateArgs,
 } from "@arriero/core";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { definitionFor } from "../instances/engine-definitions.js";
+import { resolve } from "node:path";
 
 import { defaultBinaryPath } from "../arguments/binary-discovery.js";
+import {
+  configuredPaths,
+  definitionFor,
+} from "../instances/engine-definitions.js";
+import { instanceWorkingDirectory } from "../instances/working-directory.js";
 import {
   auxiliaryGgufPaths,
   poolsForEstimate,
@@ -91,15 +95,13 @@ export function telemetryToleranceBytes(expectedBytes: number): number {
   );
 }
 
-function configDigestFor(context: MemoryEstimateContext): string {
+function configDigestFor(
+  context: MemoryEstimateContext,
+  launchInputs: Record<string, unknown> = {},
+): string {
   return digest({
     kind: context.kind,
-    ...(context.kind === "openai-server"
-      ? {
-          definition: definitionFor(context.engineConfig),
-          cwd: context.cwd ?? dirname(context.binaryPath),
-        }
-      : {}),
+    ...launchInputs,
     args: context.args,
     positionalArgs: context.positionalArgs,
     env: context.env,
@@ -329,51 +331,58 @@ function pythonModelArtifacts(context: MemoryEstimateContext): FileIdentity[] {
   return uniqueByPath(candidates.flatMap((path) => artifactIdentities(path)));
 }
 
-function pythonEnvFingerprint(
+function serverFingerprint(
   context: MemoryEstimateContext,
+  configDigest: string,
+  identifyFiles: () => Pick<
+    MemoryAssessmentFingerprint,
+    "runtimeFiles" | "artifacts"
+  >,
 ): MemoryAssessmentFingerprint {
-  const configDigest = configDigestFor(context);
   return cachedFingerprint(
     `${context.kind}|${configDigest}|${context.binaryPath}`,
     () => ({
       configDigest,
       hardwareDigest: hardwareDigestFor(context.args, context.env),
       binary: fileIdentity(context.binaryPath),
-      runtimeFiles: runtimeFileIdentities(context.binaryPath, true),
-      artifacts: pythonModelArtifacts(context),
+      ...identifyFiles(),
       currentBinaryPath: "",
     }),
   );
 }
 
+function pythonEnvFingerprint(
+  context: MemoryEstimateContext,
+): MemoryAssessmentFingerprint {
+  return serverFingerprint(context, configDigestFor(context), () => ({
+    runtimeFiles: runtimeFileIdentities(context.binaryPath, true),
+    artifacts: pythonModelArtifacts(context),
+  }));
+}
+
 function configuredFingerprint(
   context: MemoryEstimateContext,
 ): MemoryAssessmentFingerprint {
-  const configDigest = configDigestFor(context);
-  const cwd = context.cwd ?? dirname(context.binaryPath);
-  const model =
-    context.engineConfig?.type === "openai-server"
-      ? context.engineConfig.model
-      : undefined;
-  const prefix = definitionFor(context.engineConfig)?.launch.prefix ?? [];
-  return cachedFingerprint(
-    `${context.kind}|${configDigest}|${context.binaryPath}`,
+  const cwd = instanceWorkingDirectory(context);
+  const definition = definitionFor(context.engineConfig);
+  const { assets, model } = configuredPaths(context);
+  const launchTokens = [
+    ...(definition?.launch.prefix ?? []),
+    ...context.positionalArgs,
+  ];
+  return serverFingerprint(
+    context,
+    configDigestFor(context, { definition, cwd }),
     () => ({
-      configDigest,
-      hardwareDigest: hardwareDigestFor(context.args, context.env),
-      binary: fileIdentity(context.binaryPath),
-      runtimeFiles: [...prefix, ...context.positionalArgs]
+      runtimeFiles: launchTokens
         .map((token) => fileIdentity(resolve(cwd, token)))
         .filter((file) => file !== null),
       artifacts: uniqueByPath(
         [
           ...(model ? [model] : []),
-          ...(context.engineConfig?.type === "openai-server"
-            ? Object.values(context.engineConfig.assets ?? {}).flat()
-            : []),
-        ].flatMap((p) => artifactIdentities(resolve(cwd, p))),
+          ...assets.map((asset) => asset.path),
+        ].flatMap((path) => artifactIdentities(path)),
       ),
-      currentBinaryPath: "",
     }),
   );
 }

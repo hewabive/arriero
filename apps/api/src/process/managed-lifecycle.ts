@@ -159,7 +159,11 @@ export async function startOrRecoverManagedInstance(
 
 export async function stopManagedInstance(
   instanceId: string,
-  options: { force?: boolean; reason: ProcessStopReason },
+  options: {
+    force?: boolean;
+    reason: ProcessStopReason;
+    waitForExitMs?: number;
+  },
 ): Promise<RuntimeState> {
   const instance = listInstances().find((item) => item.name === instanceId);
   if (instance) {
@@ -167,8 +171,8 @@ export async function stopManagedInstance(
   }
   const state = supervisor.stop(instanceId, options.reason);
   if (state) {
-    if (options.reason !== "eviction") return state;
-    if (!(await supervisor.waitForExit(instanceId, 12_500))) {
+    if (options.waitForExitMs === undefined) return state;
+    if (!(await supervisor.waitForExit(instanceId, options.waitForExitMs))) {
       throw new ProcessActionHttpError("Timed out stopping " + instanceId, 409);
     }
     return supervisor.getState(instanceId) ?? state;

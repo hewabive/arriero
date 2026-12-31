@@ -47,7 +47,7 @@ String ids select **api-side implementations** from `Record`-keyed registries, k
 | --- | --- | --- |
 | `EngineProbeId` | `apps/api/src/process/engine-probe.ts` | `llama-http`, `tcp-accept`, `openai-http`; every runner returns the engine-neutral `InstanceProbe` (`packages/core/src/instance-health.ts`): `baseUrl` + `health` always, `models` only for HTTP engines with a `/v1/models` surface (`null` for `tcp-accept`), and the llama-native `props`/`slots`/`modelDiagnostics` group under `llama` only from `llama-http` (`null` elsewhere — never a fabricated not-applicable stub) |
 | `EngineLogParserId` | `apps/api/src/process/log-parsers/index.ts` | `llama`, `vllm`, `sglang`. The Python parsers classify errors/warnings only at record start: vLLM records open with an optional `(name pid=N)` prefix plus a level token, SGLang's `[timestamp TPn]` prefix carries no level at all, so only anchored message shapes count (tracebacks, `X hit an exception`, `ExceptionName:` finals, `Warning`/`file.py:N: SomeWarning` starts). Request text logged inside INFO records (`Received request … prompt: '…'`, `Receive: obj=…`, `Finish: … out=…`) is repr-escaped onto one line, so anchoring is sufficient to keep prompt/response wording from flipping health to `degraded` |
-| `EnginePreflightId` | `ENGINE_PREFLIGHT_CHECKS` in `apps/api/src/process/preflight.ts` | `llama-server` → `preflight-llama.ts`; `sglang` → `preflight-sglang.ts` (`--model-path` presence/local-path/HF-id, CUDA/TP, help-catalog argument compatibility, loopback managed boundary, serving warnings); `ktransformers` → `preflight-ktransformers.ts` (strict platform, kt_kernel runtime probe, model/CPU-weights, CPU-method ISA, NUMA, GPU-expert placement, reservations) reusing the shared SGLang checks from `preflight-sglang.ts`; `none` → skip |
+| `EnginePreflightId` | `ENGINE_PREFLIGHT_CHECKS` in `apps/api/src/process/preflight.ts` | `llama-server` → `preflight-llama.ts`; `sglang` → `preflight-sglang.ts` (`--model-path` presence/local-path/HF-id, CUDA/TP, help-catalog argument compatibility, loopback managed boundary, serving warnings); `ktransformers` → `preflight-ktransformers.ts` (strict platform, kt_kernel runtime probe, model/CPU-weights, CPU-method ISA, NUMA, GPU-expert placement, reservations) reusing the shared SGLang checks from `preflight-sglang.ts`; `openai-server` → `preflight-openai-server.ts` (definition rules, readable inputs and configuration file); `none` → skip |
 | `EngineArgumentCatalogParserId` | `HELP_PARSERS` + `HELP_INVOCATIONS` in `apps/api/src/arguments/catalog.ts` | `llama-help`, `vllm-help`, `sglang-help`; SGLang help uses sibling `bin/python -m sglang.launch_server --help` to avoid unrelated umbrella-CLI imports. Route generation is async; cache rows/sidecars carry `parserId` |
 | `EngineArgvBuilderId` | `ENGINE_ARGV_BUILDERS` in `apps/api/src/process/argv.ts` | `flag-map` joins arrays as CSV; `argparse-flags` emits each array item as a separate token. Both put positionals first and sort flags deterministically |
 | `EngineEstimatorId` | dispatch in `apps/api/src/memory-estimate/service.ts` | `gguf` → tensor-aware llama estimate; `vllm-gpu-util` → one utilization-based draw per selected GPU |
@@ -101,9 +101,12 @@ Not everything generalizes; these stay llama-specific implementations behind opt
 
 ## Configured servers
 
-The definition store and reference checks live in `instances/engine-definitions.ts`.
+The definition schema and the rules an instance must satisfy against it (`engineConfigProblem`)
+live in `core/src/engine-definition.ts`, shared by the api, the config-git validation and the form.
+`instances/engine-definitions.ts` owns the store and resolves declared input paths.
 `process/configured-launch.ts` builds the argument vector, resolved endpoint, health policy,
-served model and fingerprint together. Probes, routing and benchmarks use the active snapshot.
+served model and fingerprint together. `configuredPolicy` in `process/runtime-endpoint.ts` answers
+what a server runs with: the active snapshot, or the current definition when nothing is running.
 `proxy/engine-lifecycle.ts` implements the optional native model and slot actions shared by
 request scheduling and idle maintenance. The configured server supports process start and stop.
 The generic parser leaves log readiness unknown and the configured HTTP probe decides readiness.

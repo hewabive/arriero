@@ -5,6 +5,8 @@ import {
 } from "@arriero/core";
 
 import { instanceBaseUrl, rpcWorkerEndpoint } from "../instances/endpoint.js";
+import { definitionFor } from "../instances/engine-definitions.js";
+import type { ConfiguredRun } from "./configured-launch.js";
 import { parseLaunchSnapshot, type LaunchSnapshot } from "./launch-snapshot.js";
 import { latestProcessRun } from "./runs-repository.js";
 
@@ -91,11 +93,29 @@ export function activeLaunchSnapshot(
   return parseLaunchSnapshot(run.launchSnapshot);
 }
 
-export function residentMemory(instance: Instance) {
-  if (instance.kind !== "openai-server") return instance.memory;
+type ConfiguredPolicy = Pick<
+  ConfiguredRun,
+  "memory" | "model" | "health" | "concurrencyLimit"
+>;
+
+export function configuredPolicy(instance: Instance): ConfiguredPolicy | null {
+  const engine = instance.engineConfig;
+  if (engine?.type !== "openai-server") return null;
+  const active = activeLaunchSnapshot(instance.name)?.configured;
+  if (active) return active;
+  const definition = definitionFor(engine);
   return (
-    activeLaunchSnapshot(instance.name)?.configured?.memory ?? instance.memory
+    definition && {
+      memory: instance.memory,
+      model: engine.servedModelName ?? null,
+      health: definition.health,
+      concurrencyLimit: definition.concurrencyLimit,
+    }
   );
+}
+
+export function residentMemory(instance: Instance) {
+  return configuredPolicy(instance)?.memory ?? instance.memory;
 }
 
 export function runtimeInstanceBaseUrl(

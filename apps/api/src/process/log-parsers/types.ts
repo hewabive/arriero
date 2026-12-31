@@ -72,6 +72,23 @@ export function pendingLoadProgress(): InstanceLoadProgress {
   return loadProgress("pending", null, "Waiting for model loading log lines.");
 }
 
+export function emptyLogParseResult(): EngineLogParseResult {
+  return {
+    listeningUrl: null,
+    modelPath: null,
+    modelAlias: null,
+    contextSize: null,
+    gpuLayers: null,
+    slots: null,
+    ready: false,
+    warnings: [],
+    errors: [],
+    notices: [],
+    loadProgress: pendingLoadProgress(),
+    memoryLayout: emptyMemoryLayout(),
+  };
+}
+
 export function emptyMemoryLayout(): InstanceMemoryLayout {
   return {
     source: "none",

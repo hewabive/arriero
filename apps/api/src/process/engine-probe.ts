@@ -14,9 +14,8 @@ import {
   probeRpcWorker,
 } from "../llama/probe.js";
 import { probeJson, requestJsonProbe } from "../instances/endpoint.js";
-import { definitionFor } from "../instances/engine-definitions.js";
 import {
-  activeLaunchSnapshot,
+  configuredPolicy,
   runtimeInstanceBaseUrl,
 } from "./runtime-endpoint.js";
 
@@ -25,7 +24,11 @@ export type EngineProbeRunner = {
   offline: (instance: Instance, error: string) => InstanceProbe;
 };
 
-function offlineOpenAiProbe(instance: Instance, error: string): InstanceProbe {
+function offlineOpenAiProbe(
+  instance: Instance,
+  error: string,
+  healthPath = "/health",
+): InstanceProbe {
   const baseUrl = runtimeInstanceBaseUrl(instance);
   const failed = (path: string) => ({
     ok: false,
@@ -36,7 +39,7 @@ function offlineOpenAiProbe(instance: Instance, error: string): InstanceProbe {
   });
   return {
     baseUrl,
-    health: failed("/health"),
+    health: failed(healthPath),
     models: failed("/v1/models"),
     llama: null,
   };
@@ -64,22 +67,16 @@ async function probeOpenAiHttp(instance: Instance): Promise<InstanceProbe> {
   };
 }
 
-export function configuredHealth(instance: Instance) {
-  return (
-    activeLaunchSnapshot(instance.name)?.configured?.health ??
-    definitionFor(instance.engineConfig)?.health
+function offlineConfigured(instance: Instance, error: string) {
+  return offlineOpenAiProbe(
+    instance,
+    error,
+    configuredPolicy(instance)?.health.path,
   );
 }
 
-function offlineConfigured(instance: Instance, error: string) {
-  const probe = offlineOpenAiProbe(instance, error);
-  const policy = configuredHealth(instance);
-  if (policy && probe.baseUrl) probe.health.url = probe.baseUrl + policy.path;
-  return probe;
-}
-
 async function probeConfigured(instance: Instance): Promise<InstanceProbe> {
-  const policy = configuredHealth(instance);
+  const policy = configuredPolicy(instance)?.health;
   const baseUrl = runtimeInstanceBaseUrl(instance);
   if (!policy || !baseUrl)
     return offlineConfigured(

@@ -5,9 +5,10 @@ import {
   type ProcessPreflightIssue,
 } from "@arriero/core";
 import { accessSync, constants, existsSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 import { environmentSpecForBinaryPath } from "../envs/repository.js";
+import { instanceWorkingDirectory } from "../instances/working-directory.js";
 import {
   nvidiaGpuAccelerators,
   pushCudaComputeCapabilityIssues,
@@ -24,7 +25,7 @@ function localModelPath(instance: Instance, model: string) {
     model.startsWith("./") ||
     model.startsWith("../")
   ) {
-    return resolve(instance.cwd ?? dirname(instance.binaryPath), model);
+    return resolve(instanceWorkingDirectory(instance), model);
   }
   return null;
 }

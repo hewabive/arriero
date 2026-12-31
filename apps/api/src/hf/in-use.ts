@@ -1,6 +1,7 @@
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { parseSplitInfo, splitShardNames } from "@arriero/core";
+import { isPathWithin } from "../path-utils.js";
 import { parseLaunchSnapshot } from "../process/launch-snapshot.js";
 import { listLiveOpenProcessRuns } from "../process/live-runs.js";
 
@@ -61,15 +62,11 @@ export function hfDeleteBlockers(
   };
   const blockers = new Set<string>();
   for (const process of processes) {
-    const pinned = process.inputs?.some((input) => {
-      const path = resolve(input);
-      return deletionPaths.some(
-        (target) =>
-          path === target ||
-          path.startsWith(target + sep) ||
-          target.startsWith(path + sep),
-      );
-    });
+    const pinned = process.inputs?.some((input) =>
+      deletionPaths.some(
+        (target) => isPathWithin(target, input) || isPathWithin(input, target),
+      ),
+    );
     if (pinned || process.cliArgs.some(references)) {
       blockers.add(process.instanceId);
     }

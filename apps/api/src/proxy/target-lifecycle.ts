@@ -1,8 +1,8 @@
 import type { ApiProxyTargetRecord } from "@arriero/core";
 
 import { getInstance } from "../instances/repository.js";
-import { configuredHealth } from "../process/engine-probe.js";
 import { getInstanceHealthSummary } from "../process/health-summary.js";
+import { configuredPolicy } from "../process/runtime-endpoint.js";
 import { changeModel, changeSlot } from "./engine-lifecycle.js";
 import {
   ProcessActionHttpError,
@@ -17,6 +17,8 @@ import {
   type ApiProxyPublicExecutorResult,
 } from "./public-executor.js";
 import { removeApiProxySavedSlotId } from "./repository.js";
+
+const EVICTION_EXIT_TIMEOUT_MS = 12_500;
 
 function requiresSwap(
   preview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
@@ -63,9 +65,8 @@ function runReadinessExecutor(
     ...(signal !== undefined ? { signal } : {}),
     getInstance,
     startupTimeoutMs: (instance) => {
-      if (instance.kind !== "openai-server") return undefined;
-      const health = configuredHealth(instance);
-      return health && health.startupTimeoutSeconds * 1000;
+      const policy = configuredPolicy(instance);
+      return policy ? policy.health.startupTimeoutSeconds * 1000 : undefined;
     },
     startInstance: async (instance) => {
       try {
@@ -80,7 +81,10 @@ function runReadinessExecutor(
     unloadModel: (instance, model) => changeModel(instance, "unload", model),
     stopInstance: async (instance) => {
       try {
-        await stopManagedInstance(instance.name, { reason: "eviction" });
+        await stopManagedInstance(instance.name, {
+          reason: "eviction",
+          waitForExitMs: EVICTION_EXIT_TIMEOUT_MS,
+        });
       } catch (error) {
         if (error instanceof ProcessActionHttpError && error.status === 404) {
           return;

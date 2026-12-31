@@ -71,11 +71,11 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
         400,
       );
     }
-    const parserId = engineDescriptor(kindParsed.data).preflight
-      .argumentCatalogParser;
-    if (parserId === "none") {
+    const kind = kindParsed.data;
+    const parserId = engineDescriptor(kind).preflight.argumentCatalogParser;
+    if (parserId === "none" || !hasEngineeringHelp(kind)) {
       return c.json(
-        { error: `no argument catalog for instance kind ${kindParsed.data}` },
+        { error: `no argument catalog for instance kind ${kind}` },
         400,
       );
     }
@@ -86,13 +86,7 @@ export function registerArgumentRoutes(app: Hono, help = new HelpRepository()) {
         docs: false,
       });
       return c.json({
-        data: hasEngineeringHelp(kindParsed.data)
-          ? await help.forInstallation(
-              catalog,
-              kindParsed.data,
-              c.req.query("refId"),
-            )
-          : catalog,
+        data: await help.forInstallation(catalog, kind, c.req.query("refId")),
       });
     } catch (error) {
       return helpError(c, error);

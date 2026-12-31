@@ -1,5 +1,5 @@
 import {
-  engineOptionProblem,
+  engineConfigProblem,
   genericOpenAiEngine,
   InstanceArgsSchema,
   type EngineDefinition,
@@ -66,8 +66,6 @@ export function useEngineDefinitionForm(
         .split("\n")
         .map((p) => p.trim())
         .filter(Boolean);
-      if (input.required && !paths.length)
-        throw new Error("Enter " + input.label);
       if (paths.length) assets[input.role] = paths;
     }
     return assets;
@@ -75,8 +73,6 @@ export function useEngineDefinitionForm(
   function serialize(network: InstanceArgs) {
     if (!definition) throw new Error("Missing engine definition " + draft.id);
     const model = draft.model.trim();
-    if (definition.model.source !== "none" && !model)
-      throw new Error("Enter a model or configuration file");
     const assets = inputAssets();
     const servedModelName = draft.servedModelName.trim();
     const positionalArgs: unknown = JSON.parse(draft.tokens.trim() || "[]");
@@ -85,11 +81,7 @@ export function useEngineDefinitionForm(
       !positionalArgs.every((item): item is string => typeof item === "string")
     )
       throw new Error("Extra arguments must be a JSON array of strings");
-    for (const opt of definition.options) {
-      const problem = engineOptionProblem(opt, draft.args[opt.key]);
-      if (problem) throw new Error(opt.label + " — " + problem);
-    }
-    return {
+    const serialized = {
       args: InstanceArgsSchema.parse({ ...draft.args, ...network }),
       positionalArgs,
       engineConfig: {
@@ -100,6 +92,9 @@ export function useEngineDefinitionForm(
         ...(servedModelName ? { servedModelName } : {}),
       },
     };
+    const problem = engineConfigProblem(definition, serialized);
+    if (problem) throw new Error(problem);
+    return serialized;
   }
   return {
     draft,

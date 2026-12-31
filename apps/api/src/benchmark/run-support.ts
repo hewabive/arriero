@@ -55,9 +55,10 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export type BenchmarkEndpointProbe = {
-  launch?: LaunchSnapshot | null;
-  baseUrl: string;
+export type BenchmarkEndpointProbe = Pick<
+  BenchmarkEndpoint,
+  "launch" | "baseUrl"
+> & {
   fetchImpl: typeof fetch;
   signal: AbortSignal;
 };

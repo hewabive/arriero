@@ -198,14 +198,11 @@ async function runApiProxyIdleMaintenancePass() {
     if (!instance) {
       continue;
     }
-    const domains = computeDomains(residentMemory(instance), pools);
-    if (instance.kind === "openai-server")
-      domains.push(instanceSlotDomain(instance.name));
-    const lease =
-      domains.length > 0
-        ? computeDomainCoordinator.tryAcquireMaintenance(domains)
-        : null;
-    if (domains.length > 0 && !lease) {
+    const lease = computeDomainCoordinator.tryAcquireMaintenance([
+      ...computeDomains(residentMemory(instance), pools),
+      instanceSlotDomain(instance.name),
+    ]);
+    if (!lease) {
       continue;
     }
     try {
@@ -222,7 +219,7 @@ async function runApiProxyIdleMaintenancePass() {
         }
       }
     } finally {
-      lease?.release();
+      lease.release();
     }
   }
 }

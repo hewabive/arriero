@@ -11,15 +11,12 @@ import {
 } from "@arriero/core";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, resolve } from "node:path";
 
 import { formatGib } from "../utils/format.js";
-import {
-  definitionFor,
-  definitionProblem,
-} from "../instances/engine-definitions.js";
+import { instanceWorkingDirectory } from "../instances/working-directory.js";
 import { validateLlamaServerPreflight } from "./preflight-llama.js";
 import { validateKTransformersPreflight } from "./preflight-ktransformers.js";
+import { validateOpenAiServerPreflight } from "./preflight-openai-server.js";
 import { validateSglangPreflight } from "./preflight-sglang.js";
 import { validateVllmPreflight } from "./preflight-vllm.js";
 import { validateRpcWorkerReadiness } from "./rpc-preflight.js";
@@ -47,63 +44,7 @@ const ENGINE_PREFLIGHT_CHECKS: Record<
   EnginePreflightId,
   EnginePreflightCheck | null
 > = {
-  "openai-server": (instance, issues) => {
-    const problem = definitionProblem(instance);
-    if (problem) {
-      issues.push({ level: "error", field: "engineConfig", message: problem });
-      return;
-    }
-    const engine = instance.engineConfig;
-    if (engine?.type === "openai-server") {
-      for (const [role, paths] of Object.entries(engine.assets ?? {}))
-        for (const p of paths) {
-          const path = resolve(instance.cwd ?? dirname(instance.binaryPath), p);
-          try {
-            const stat = statSync(path);
-            if (!stat.isDirectory() && !stat.isFile())
-              throw new Error("Expected a regular file or directory");
-            accessSync(
-              path,
-              constants.R_OK | (stat.isDirectory() ? constants.X_OK : 0),
-            );
-          } catch (error) {
-            issues.push({
-              level: "error",
-              field: "engineConfig.assets." + role,
-              message:
-                "Cannot read engine input " +
-                path +
-                ": " +
-                (error as Error).message,
-            });
-          }
-        }
-    }
-    if (
-      engine?.type === "openai-server" &&
-      engine.model &&
-      definitionFor(engine)?.model.source === "config-file"
-    ) {
-      const path = resolve(
-        instance.cwd ?? dirname(instance.binaryPath),
-        engine.model,
-      );
-      try {
-        if (!statSync(path).isFile()) throw new Error("Not a regular file");
-        accessSync(path, constants.R_OK);
-      } catch (error) {
-        issues.push({
-          level: "error",
-          field: "engineConfig.model",
-          message:
-            "Cannot read engine configuration " +
-            path +
-            ": " +
-            (error as Error).message,
-        });
-      }
-    }
-  },
+  "openai-server": validateOpenAiServerPreflight,
   "llama-server": validateLlamaServerPreflight,
   vllm: validateVllmPreflight,
   sglang: validateSglangPreflight,
@@ -180,7 +121,7 @@ function validateWorkingDirectory(
   instance: Instance,
   issues: ProcessPreflightIssue[],
 ) {
-  const cwd = instance.cwd ?? dirname(instance.binaryPath);
+  const cwd = instanceWorkingDirectory(instance);
   if (!existsSync(cwd)) {
     issues.push({
       level: "error",

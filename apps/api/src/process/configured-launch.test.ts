@@ -9,7 +9,6 @@ import {
 import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
@@ -36,6 +35,7 @@ import { registerOpenAiProxyRoutes } from "../proxy/protocol-routes.js";
 import { createApiProxyQuickRoute } from "../proxy/repository.js";
 import { registerConfigRoutes } from "../routes/config.routes.js";
 import { registerInstanceRoutes } from "../routes/instances.routes.js";
+import { unusedPort } from "../test/unused-port.js";
 import { getInstanceHealthSummary } from "./health-summary.js";
 import {
   buildLaunchSnapshot,
@@ -199,19 +199,6 @@ test("only configured servers restrict inherited credentials and retain explicit
     "private",
   );
 });
-
-async function unusedPort() {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) =>
-    server.once("error", reject).listen(0, "127.0.0.1", resolve),
-  );
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  await new Promise<void>((resolve, reject) =>
-    server.close((error) => (error ? reject(error) : resolve())),
-  );
-  return address.port;
-}
 
 const fixtureScript = `
 import {createServer} from "node:http";
