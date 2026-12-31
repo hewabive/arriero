@@ -53,10 +53,13 @@ before SIGTERM, and the server and its workers share one deadline. The run stays
 `stopping`, with its logs and declared assets protected, until the whole group is
 gone, even when the server exits first. The tree is persisted with the run, so a
 restarted manager resumes the original deadline. A tree it cannot verify keeps
-the run open instead of being guessed closed. If the instance file is quarantined
-at that boot, the stop is deferred and re-checked every second
-(`process/reconcile.ts:startDeferredShutdownLoop`): the run closes once the tree
-is gone and resumes its escalation once the file is fixed and reloaded.
+the run open instead of being guessed closed.
+
+A run whose instance file is quarantined at boot is deferred, not adopted.
+`process/reconcile.ts:startDeferredRunLoop` re-applies the boot rules to it every
+second: it closes once its processes are gone, and once the file is fixed and
+reloaded the manager takes over the running process or resumes the interrupted
+stop.
 
 Stopping a `stale` run (`process/stale.ts:stopStaleProcess`) signals a pid this
 manager does not own: SIGTERM → wait → SIGKILL. Both waits and the pid liveness

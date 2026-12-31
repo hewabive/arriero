@@ -21,94 +21,66 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-const DEFERRED_SHUTDOWN_INTERVAL_MS = 1_000;
+const DEFERRED_RUN_INTERVAL_MS = 1_000;
 
-type InterruptedShutdown = {
+type OpenRun = {
   run: ProcessRun;
-  pid: number;
-  tree: LinuxShutdownTree;
+  pid: number | null;
+  tree: LinuxShutdownTree | null;
 };
 
-const deferredShutdowns = new Map<string, InterruptedShutdown>();
+type RunOutcome = "adopted" | "stale" | "exited" | "deferred";
 
-function closeExitedRun(run: ProcessRun) {
-  updateProcessRun(run.id, {
-    pid: null,
-    shutdownTree: null,
-    status: "exited",
-    stoppedAt: nowIso(),
-    exitCode: null,
-    stopReason: run.stopReason ?? "crash",
-  });
+const deferredRuns = new Map<string, OpenRun>();
+
+function recoverOpenRun(run: ProcessRun): OpenRun {
+  const pid = parsePidText(run.pid);
+  if (!pid || !run.shutdownTree) return { run, pid, tree: null };
+  const tree = LinuxShutdownTree.restore(run.shutdownTree, pid);
+  return { run, pid: tree && pid, tree };
 }
 
-function settleShutdown(
-  shutdown: InterruptedShutdown,
-  instance: Instance | null | undefined,
-): "adopted" | "deferred" | "exited" {
-  const { run, pid, tree } = shutdown;
-  if (!tree.remaining()) {
-    closeExitedRun(run);
-    deferredShutdowns.delete(run.id);
+function settleRun(
+  { run, pid, tree }: OpenRun,
+  instances: Instance[],
+  quarantinedInstanceNames: Set<string>,
+): RunOutcome {
+  if (!pid || !(tree ? tree.remaining() : isPidAlive(pid))) {
+    updateProcessRun(run.id, {
+      pid: null,
+      shutdownTree: null,
+      status: "exited",
+      stoppedAt: nowIso(),
+      exitCode: null,
+      stopReason: run.stopReason ?? "crash",
+    });
     return "exited";
   }
-  if (!instance) {
-    deferredShutdowns.set(run.id, shutdown);
-    return "deferred";
-  }
-  supervisor.adopt(instance, run, pid, tree);
-  deferredShutdowns.delete(run.id);
-  return "adopted";
-}
 
-export function settleDeferredShutdowns(
-  findInstance: (name: string) => Instance | null,
-) {
-  for (const shutdown of deferredShutdowns.values()) {
-    const outcome = settleShutdown(
-      shutdown,
-      findInstance(shutdown.run.instanceId),
-    );
-    if (outcome === "exited") cleanupOrphanNumaCgroups();
+  const instance = instances.find((entry) => entry.name === run.instanceId);
+  if (tree) {
+    if (!instance) return "deferred";
+    supervisor.adopt(instance, run, pid, tree);
+    return "adopted";
   }
-}
 
-export function startDeferredShutdownLoop(options: {
-  findInstance: (name: string) => Instance | null;
-  onError: (error: unknown) => void;
-}): () => void {
-  return startAsyncIntervalLoop(
-    async () => settleDeferredShutdowns(options.findInstance),
-    {
-      intervalMs: DEFERRED_SHUTDOWN_INTERVAL_MS,
-      onError: options.onError,
-    },
-  );
-}
-
-function recoverShutdown(
-  run: ProcessRun,
-  pid: number,
-  shutdownTree: string,
-  instance: Instance | undefined,
-): "adopted" | "deferred" | "exited" {
-  try {
-    const tree = LinuxShutdownTree.restore(shutdownTree, pid);
-    if (tree) return settleShutdown({ run, pid, tree }, instance);
-    closeExitedRun(run);
-    return "exited";
-  } catch (error) {
-    logger.warn(
-      { err: error, runId: run.id },
-      "Could not verify stopping process tree",
-    );
-    return "deferred";
+  const binaryPath =
+    parseLaunchSnapshot(run.launchSnapshot)?.binaryPath ?? instance?.binaryPath;
+  if (binaryPath && processCommandMatchesBinary(pid, binaryPath)) {
+    if (quarantinedInstanceNames.has(run.instanceId)) return "deferred";
+    if (instance) {
+      supervisor.adopt(instance, run, pid);
+      return "adopted";
+    }
   }
+
+  updateProcessRun(run.id, { pid, status: "stale" });
+  return "stale";
 }
 
 export function reconcileProcessRuns(
   instances: Instance[],
-  quarantinedInstanceNames?: Set<string>,
+  quarantinedInstanceNames = new Set<string>(),
 ) {
   const runs = listOpenProcessRuns();
   const summary = {
@@ -120,46 +92,51 @@ export function reconcileProcessRuns(
   };
 
   for (const run of runs) {
-    const pid = parsePidText(run.pid);
-    const instance = instances.find((entry) => entry.name === run.instanceId);
-    if (pid && run.shutdownTree) {
-      summary[recoverShutdown(run, pid, run.shutdownTree, instance)] += 1;
-      continue;
-    }
-    if (!pid || !isPidAlive(pid)) {
-      closeExitedRun(run);
-      summary.exited += 1;
-      continue;
-    }
-
-    const snapshot = parseLaunchSnapshot(run.launchSnapshot);
-    if (
-      quarantinedInstanceNames?.has(run.instanceId) &&
-      snapshot?.binaryPath &&
-      processCommandMatchesBinary(pid, snapshot.binaryPath)
-    ) {
+    try {
+      const open = recoverOpenRun(run);
+      const outcome = settleRun(open, instances, quarantinedInstanceNames);
+      if (outcome === "deferred") deferredRuns.set(run.id, open);
+      summary[outcome] += 1;
+    } catch (error) {
+      if (!run.shutdownTree) throw error;
+      logger.warn(
+        { err: error, runId: run.id },
+        "Could not verify stopping process tree",
+      );
       summary.deferred += 1;
-      continue;
     }
-    const expectedBinary = snapshot?.binaryPath ?? instance?.binaryPath ?? null;
-    if (
-      instance &&
-      expectedBinary &&
-      processCommandMatchesBinary(pid, expectedBinary)
-    ) {
-      supervisor.adopt(instance, run, pid);
-      summary.adopted += 1;
-      continue;
-    }
-
-    updateProcessRun(run.id, {
-      pid,
-      status: "stale",
-    });
-    summary.stale += 1;
   }
 
   cleanupOrphanNumaCgroups();
 
   return summary;
+}
+
+export function settleDeferredRuns(
+  instances: Instance[],
+  quarantinedInstanceNames = new Set<string>(),
+) {
+  for (const [id, open] of deferredRuns) {
+    const outcome = settleRun(open, instances, quarantinedInstanceNames);
+    if (outcome === "deferred") continue;
+    deferredRuns.delete(id);
+    cleanupOrphanNumaCgroups();
+  }
+}
+
+export function startDeferredRunLoop(options: {
+  listInstances: () => Instance[];
+  listQuarantinedInstanceNames: () => string[];
+  onError: (error: unknown) => void;
+}): () => void {
+  return startAsyncIntervalLoop(
+    async () => {
+      if (deferredRuns.size === 0) return;
+      settleDeferredRuns(
+        options.listInstances(),
+        new Set(options.listQuarantinedInstanceNames()),
+      );
+    },
+    { intervalMs: DEFERRED_RUN_INTERVAL_MS, onError: options.onError },
+  );
 }
