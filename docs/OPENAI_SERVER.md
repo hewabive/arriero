@@ -114,10 +114,11 @@ receive a response. The `stops.beforeRestart` and `stops.afterRestart` records s
 observed PID cleanup from graceful exit and include elapsed milliseconds, exit code,
 signal and escalation. The exit code and signal describe the server process. On Linux, killing
 a remaining worker also sets `escalated` even if the server exited with code zero.
-Surviving processes prevent a restart. The command requires both
-cleanups and two zero exits without signals or escalation for `shutdownVerified` and
-a successful exit. A fresh completion does not establish cache recovery. Device memory comes
-from NVML and is null without a matching observation. These are single-run measurements.
+Surviving processes prevent a restart. The command requires both cleanups and two zero
+exits without signals or escalation for `shutdownVerified`. The top-level `passed` also
+requires every check and decides the exit code. A fresh completion does not establish cache
+recovery. Device memory comes from NVML and is null without a matching observation. These
+are single-run measurements.
 The two-client probe verifies reply routing. A separate integration test holds the
 first request, cancels a queued client and counts requests at a scripted upstream.
 The live cancellation probe checks client recovery only. Use the engine log to verify upstream cancellation.

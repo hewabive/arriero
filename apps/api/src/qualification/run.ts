@@ -229,7 +229,12 @@ export async function qualify(file: string, signal: AbortSignal) {
         ...((await observeMemory())?.processIds ?? []),
       ]);
     }
+    const shutdownVerified = [beforeRestart, afterRestart].every(
+      (stop) => stop !== null && stop.cleanedUp && stop.graceful,
+    );
     return {
+      passed:
+        shutdownVerified && Object.values(checks).every((check) => check.ok),
       definition: definition.id,
       version: spec.version,
       nativeVersion: spec.nativeVersion ?? null,
@@ -239,9 +244,7 @@ export async function qualify(file: string, signal: AbortSignal) {
       startupMs,
       restartAndChatMs,
       stops: { beforeRestart, afterRestart },
-      shutdownVerified: [beforeRestart, afterRestart].every(
-        (stop) => stop !== null && stop.cleanedUp && stop.graceful,
-      ),
+      shutdownVerified,
       checks,
       memory: memory && {
         anonBytes: memory.anonBytes,

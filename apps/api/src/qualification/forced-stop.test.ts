@@ -29,6 +29,7 @@ for (const target of ["server", "worker"] as const) {
       );
       assert.equal(result.status, 1, result.stderr);
       const report = JSON.parse(result.stdout);
+      assert.equal(report.passed, false);
       assert.equal(report.shutdownVerified, false);
       for (const outcome of [
         report.stops.beforeRestart,
