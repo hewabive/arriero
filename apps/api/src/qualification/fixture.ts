@@ -5,9 +5,17 @@ import { config } from "../config.js";
 
 const server = `
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+if (process.env.IGNORE_TERM === "worker") {
+  const worker = spawn(process.execPath, ["-e",
+    "process.on('SIGTERM', () => {}); setTimeout(() => process.exit(1), 15000); process.send('ready');"
+  ], { stdio: ["ignore","inherit","inherit","ipc"] });
+  await once(worker, "message");
+}
 const flag = key => process.argv[process.argv.indexOf(key) + 1];
 process.on("SIGTERM", () => {
-  if (!process.env.IGNORE_TERM) process.exit(0);
+  if (process.env.IGNORE_TERM !== "server") process.exit(0);
 });
 let loaded = false;
 createServer(async (req, res) => {
@@ -44,7 +52,7 @@ createServer(async (req, res) => {
 }).listen(Number(flag("--port")), flag("--host"));
 `;
 
-export function writeFixture(ignoreTerm = false) {
+export function writeFixture(ignoreTerm?: "server" | "worker") {
   writeFileSync(join(config.dataDir, "server.mjs"), server);
   writeFileSync(
     join(config.dataDir, "fixture.json"),
@@ -64,7 +72,7 @@ export function writeFixture(ignoreTerm = false) {
     JSON.stringify({
       version: "1",
       nativeVersion: "fixture-native-2",
-      env: ignoreTerm ? { IGNORE_TERM: "1" } : {},
+      env: ignoreTerm ? { IGNORE_TERM: ignoreTerm } : {},
       definition: "fixture.json",
       binary: process.execPath,
       cwd: ".",

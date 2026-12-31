@@ -19,7 +19,12 @@ import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import {
   restartManagedInstance,
   startManagedInstance,
+  stopManagedInstance,
 } from "../process/managed-lifecycle.js";
+import {
+  linuxProcess,
+  sameLiveProcess,
+} from "../process/linux-shutdown-tree.js";
 import { isPidAlive } from "../process/pid.js";
 import {
   createProcessRun,
@@ -33,9 +38,37 @@ import { unusedPort } from "../test/unused-port.js";
 import { registerInstanceActionRoutes } from "./instance-actions.routes.js";
 import { registerInstanceRoutes } from "./instances.routes.js";
 
+const worker = `
+import { existsSync, writeFileSync, readFileSync } from "node:fs";
+const mark = process.env.RELEASE;
+process.once("SIGTERM", () => {
+  writeFileSync(mark + ".ack", "");
+  const timer = setInterval(() => {
+    if (!existsSync(mark + ".read")) return;
+    clearInterval(timer);
+    writeFileSync(mark + ".used", readFileSync(process.env.WEIGHT));
+    setInterval(() => {
+      if (existsSync(mark + ".done")) {
+        console.log("worker drained");
+        process.exit(0);
+      }
+    }, 10);
+  }, 10);
+});
+setTimeout(() => process.exit(1), 30000);
+writeFileSync(mark + ".pid", String(process.pid));
+process.send("ready");
+`;
+
 const server = `
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+if (process.env.WEIGHT) {
+  const worker = spawn(process.execPath, ["worker.mjs"], { stdio: ["ignore","inherit","inherit","ipc"] });
+  await once(worker, "message");
+}
 process.on("SIGTERM", () => {
   writeFileSync(process.env.RELEASE + ".stopping", "");
   setInterval(() => {
@@ -60,19 +93,22 @@ let binaryPathRefId: string;
 
 before(async () => {
   writeFileSync(join(config.dataDir, "server.mjs"), server);
-  writeFileSync(
-    join(config.enginesDir, "fixture.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      id: "fixture",
-      name: "Fixture",
-      launch: { prefix: ["server.mjs"] },
-      inputs: [{ role: "weights", label: "Weights" }],
-      concurrencyLimit: 1,
-      shutdown: { gracePeriodSeconds: 6 },
-      health: { readyField: "loaded", startupTimeoutSeconds: 15 },
-    }),
-  );
+  writeFileSync(join(config.dataDir, "worker.mjs"), worker);
+  for (const id of ["fixture", "short"]) {
+    writeFileSync(
+      join(config.enginesDir, id + ".json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        id,
+        name: id,
+        launch: { prefix: ["server.mjs"] },
+        inputs: [{ role: "weights", label: "Weights" }],
+        concurrencyLimit: 1,
+        shutdown: { gracePeriodSeconds: id === "short" ? 1 : 6 },
+        health: { readyField: "loaded", startupTimeoutSeconds: 15 },
+      }),
+    );
+  }
   assert.ok((await applyConfigFromDisk()).applied);
   binaryPathRefId = createPathCatalogEntry({
     name: "fixture-node",
@@ -82,13 +118,17 @@ before(async () => {
   }).id;
 });
 
-async function fixture(t: TestContext, name: string) {
+async function fixture(t: TestContext, name: string, workerGrace?: 1 | 6) {
   const weight = join(config.dataDir, name + ".gguf");
   writeFileSync(weight, "synthetic");
   const marker = join(config.dataDir, name + ".release");
   const release = () => writeFileSync(marker, "");
   t.after(async () => {
     release();
+    if (workerGrace) {
+      writeFileSync(marker + ".read", "");
+      writeFileSync(marker + ".done", "");
+    }
     await supervisor.shutdownAll();
   });
   const instance = createInstance(
@@ -98,10 +138,10 @@ async function fixture(t: TestContext, name: string) {
       cwd: config.dataDir,
       binaryPathRefId,
       args: { "--host": "127.0.0.1", "--port": await unusedPort() },
-      env: { RELEASE: marker },
+      env: { RELEASE: marker, ...(workerGrace ? { WEIGHT: weight } : {}) },
       engineConfig: {
         type: "openai-server",
-        definitionId: "fixture",
+        definitionId: workerGrace === 1 ? "short" : "fixture",
         servedModelName: "fixture",
         assets: { weights: [weight] },
       },
@@ -119,11 +159,11 @@ async function fixture(t: TestContext, name: string) {
     for (let i = 0; i < 200 && !existsSync(file); i++) await pause(10);
     assert.ok(existsSync(file), "server did not receive SIGTERM");
   };
-  return { instance, url, weight, remove, release, stopping, blockers };
+  return { instance, url, weight, remove, release, stopping, blockers, marker };
 }
 
-async function serving(t: TestContext, name: string) {
-  const setup = await fixture(t, name);
+async function serving(t: TestContext, name: string, workerGrace?: 1 | 6) {
+  const setup = await fixture(t, name, workerGrace);
   createApiProxyQuickRoute({
     targetName: name,
     modelId: name,
@@ -149,11 +189,11 @@ async function serving(t: TestContext, name: string) {
   const run = latestProcessRun(name);
   assert.ok(run);
   assert.deepEqual(setup.blockers(), [name]);
-  const assertProtected = () => {
-    assert.ok(isPidAlive(pid));
+  const assertProtected = (owner = pid, reason = "delete") => {
+    assert.ok(isPidAlive(owner));
     assert.equal(getInstance(name)?.status, "stopping");
     assert.equal(latestProcessRun(name)?.id, run.id);
-    assert.equal(latestProcessRun(name)?.stopReason, "delete");
+    assert.equal(latestProcessRun(name)?.stopReason, reason);
     assert.ok(existsSync(rawLogPath) && existsSync(logPath));
     assert.deepEqual(setup.blockers(), [name]);
   };
@@ -317,3 +357,140 @@ test("DELETE retains a live unmanaged run while stopping and still handles stale
   assert.equal(isPidAlive(child.pid), false);
   assert.equal(latestProcessRun(name), null);
 });
+
+const linux = { skip: process.platform !== "linux" };
+
+async function until(predicate: () => boolean) {
+  const deadline = Date.now() + 4000;
+  while (!predicate() && Date.now() < deadline) await pause(10);
+  assert.ok(predicate());
+}
+
+async function withWorker(t: TestContext, name: string, grace: 1 | 6) {
+  const server = await serving(t, name, grace);
+  const marker = server.marker;
+  const worker = linuxProcess(Number(readFileSync(marker + ".pid", "utf8")));
+  assert.ok(worker);
+  assert.equal(worker.parent, server.pid);
+  assert.equal(worker.group, server.pid);
+  assert.equal(worker.session, server.pid);
+  const waitForWorker = async (reason = "delete") => {
+    await server.stopping();
+    server.release();
+    await until(() => !isPidAlive(server.pid) && existsSync(marker + ".ack"));
+    server.assertProtected(worker.pid, reason);
+    writeFileSync(marker + ".read", "");
+    await until(
+      () =>
+        existsSync(marker + ".used") &&
+        readFileSync(marker + ".used", "utf8").length > 0,
+    );
+    assert.equal(readFileSync(marker + ".used", "utf8"), "synthetic");
+    server.assertProtected(worker.pid, reason);
+    assert.ok(latestProcessRun(name)?.shutdownTree);
+  };
+  const finish = () => writeFileSync(marker + ".done", "");
+  return { ...server, worker, waitForWorker, finish };
+}
+
+test(
+  "DELETE keeps the launch and logs while an orphaned worker reads its weight",
+  linux,
+  async (t) => {
+    const server = await withWorker(t, "drain", 6);
+    const removing = server.remove();
+    await server.waitForWorker();
+    assert.equal(
+      (await app.request(server.url + "/start", { method: "POST" })).status,
+      409,
+    );
+    server.finish();
+    assert.equal((await removing).status, 200);
+    assert.equal(sameLiveProcess(server.worker), false);
+    assert.equal(latestProcessRun("drain"), null);
+    assert.deepEqual(server.blockers(), []);
+    assert.ok(!existsSync(server.rawLogPath) && !existsSync(server.logPath));
+  },
+);
+
+test(
+  "DELETE keeps protection beyond the deadline on failed escalation and retries",
+  linux,
+  async (t) => {
+    const server = await withWorker(t, "retry-tree", 1);
+    const kill = process.kill.bind(process);
+    let attempts = 0;
+    const signals = t.mock.method(
+      process,
+      "kill",
+      (pid: number, signal?: NodeJS.Signals | number) => {
+        if (pid === -server.pid && signal === "SIGKILL") {
+          attempts++;
+          throw Object.assign(new Error("denied"), { code: "EPERM" });
+        }
+        return kill(pid, signal);
+      },
+    );
+    const removing = server.remove();
+    await server.waitForWorker();
+    assert.equal((await removing).status, 409);
+    assert.ok(attempts > 0);
+    server.assertProtected(server.worker.pid);
+    signals.mock.restore();
+    assert.equal((await server.remove()).status, 200);
+    assert.equal(sameLiveProcess(server.worker), false);
+    assert.deepEqual(server.blockers(), []);
+  },
+);
+
+test(
+  "ordinary stop preserves the parent exit code and drains the worker log",
+  linux,
+  async (t) => {
+    const name = "worker-stop";
+    const server = await withWorker(t, name, 6);
+    const stopping = stopManagedInstance(name, {
+      reason: "operator",
+      waitForExit: true,
+    });
+    await server.waitForWorker("operator");
+    server.finish();
+    const state = await stopping;
+    assert.equal(state.exitCode, 0);
+    assert.equal(state.escalated, false);
+    assert.equal(sameLiveProcess(server.worker), false);
+    assert.equal(latestProcessRun(name)?.shutdownTree, null);
+    assert.match(readFileSync(server.logPath, "utf8"), /worker drained/);
+    assert.deepEqual(server.blockers(), []);
+    assert.equal((await server.remove()).status, 200);
+  },
+);
+
+test("restart waits for the entire previous tree", linux, async (t) => {
+  const server = await withWorker(t, "worker-restart", 6);
+  const restarting = restartManagedInstance(server.instance);
+  await server.waitForWorker("operator");
+  server.finish();
+  const state = await restarting;
+  assert.ok(state.pid && state.pid !== server.pid);
+  assert.equal(sameLiveProcess(server.worker), false);
+  assert.equal((await server.remove()).status, 200);
+});
+
+test(
+  "DELETE enforces the launch grace period after the group leader exits",
+  linux,
+  async (t) => {
+    const name = "worker-deadline";
+    const server = await withWorker(t, name, 1);
+    const start = performance.now();
+    const removing = server.remove();
+    await server.waitForWorker();
+    assert.equal((await removing).status, 200);
+    assert.ok(performance.now() - start >= 900);
+    assert.equal(sameLiveProcess(server.worker), false);
+    assert.equal(latestProcessRun(name), null);
+    assert.equal(getInstance(name), null);
+    assert.deepEqual(server.blockers(), []);
+  },
+);

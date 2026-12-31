@@ -2,13 +2,23 @@ import type { Instance } from "@arriero/core";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { serializeLaunchSnapshot } from "./launch-snapshot.js";
 import { reconcileProcessRuns } from "./reconcile.js";
-import { createProcessRun, latestProcessRun } from "./runs-repository.js";
+import {
+  LinuxShutdownTree,
+  linuxProcess,
+  sameLiveProcess,
+} from "./linux-shutdown-tree.js";
+import {
+  createProcessRun,
+  latestProcessRun,
+  updateProcessRun,
+} from "./runs-repository.js";
 import { supervisor } from "./supervisor.js";
 
 function makeInstance(name: string, binaryPath: string): Instance {
@@ -251,6 +261,132 @@ test("reconcile adopts a KTransformers bin/sglang root process", async () => {
     } catch {
       void 0;
     }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const linux = { skip: process.platform !== "linux" };
+
+test(
+  "reconcile resumes the original deadline after the group leader exits",
+  linux,
+  async (t) => {
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        `
+    const worker = require("node:child_process").spawn(process.execPath, ["-e",
+      "process.on('SIGTERM', () => {}); setTimeout(() => process.exit(1), 15000); process.send('ready');"
+    ], { stdio: ["ignore","ignore","ignore","ipc"] });
+    process.once("SIGTERM", () => process.exit(0));
+    worker.once("message", () => process.send(worker.pid));
+  `,
+      ],
+      { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"] },
+    );
+    const pid = child.pid;
+    assert.ok(pid);
+    const [workerPid] = await once(child, "message");
+    const worker = linuxProcess(workerPid);
+    assert.ok(worker);
+    assert.equal(worker.group, pid);
+    t.after(() => {
+      if (child.exitCode === null) child.kill("SIGKILL");
+      if (sameLiveProcess(worker)) process.kill(worker.pid, "SIGKILL");
+    });
+    const name = "tree-recovery";
+    const instance = {
+      ...makeInstance(name, process.execPath),
+      kind: "openai-server" as const,
+    };
+    const runId = seedOpenRun({
+      instanceId: name,
+      pid,
+      snapshotBinaryPath: process.execPath,
+    });
+    const tree = LinuxShutdownTree.track(pid);
+    tree.begin(1500);
+    updateProcessRun(runId, {
+      status: "stopping",
+      stopReason: "delete",
+      shutdownTree: tree.serialize(),
+    });
+    const exited = once(child, "exit");
+    assert.ok(tree.signal("SIGTERM"));
+    await exited;
+    assert.ok(sameLiveProcess(worker));
+    reconcileProcessRuns([instance]);
+    const state = supervisor.getState(name);
+    assert.equal(state?.status, "stopping");
+    assert.equal(state?.adopted, true);
+    assert.ok(await supervisor.waitForExit(name, 4000));
+    assert.ok(Date.now() >= tree.deadline - 10);
+    assert.equal(supervisor.getState(name)?.escalated, true);
+    assert.equal(sameLiveProcess(worker), false);
+    assert.equal(latestProcessRun(name)?.shutdownTree, null);
+    assert.equal(latestProcessRun(name)?.stopReason, "delete");
+  },
+);
+
+test(
+  "a reused PID or a previous boot cannot authorize signalling another process",
+  linux,
+  async (t) => {
+    const pid = await spawnSleep();
+    const original = linuxProcess(pid);
+    assert.ok(original);
+    t.after(() => {
+      if (sameLiveProcess(original)) process.kill(pid, "SIGKILL");
+    });
+    const tree = LinuxShutdownTree.track(pid);
+    tree.begin(1000);
+    const saved = JSON.parse(tree.serialize());
+    assert.equal(
+      LinuxShutdownTree.restore(
+        JSON.stringify({ ...saved, boot: "old-boot" }),
+        pid,
+      ),
+      null,
+    );
+    saved.root.start = "0";
+    const restored = LinuxShutdownTree.restore(JSON.stringify(saved), pid);
+    assert.ok(restored);
+    assert.equal(restored.remaining(), false);
+    assert.equal(restored.signal("SIGKILL"), false);
+    assert.ok(sameLiveProcess(original));
+  },
+);
+
+test("a zombie group leader does not hold a shutdown open", linux, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "reconcile-zombie-"));
+  const release = join(dir, "release");
+  const parent = spawn(
+    process.execPath,
+    [
+      "-e",
+      `
+    const { existsSync } = require("node:fs");
+    const child = require("node:child_process").spawn(process.execPath, ["-e", ""], {detached:true, stdio:"ignore"});
+    process.send(child.pid);
+    const buffer = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + 10000;
+    while (!existsSync(process.argv[1]) && Date.now() < deadline) Atomics.wait(buffer,0,0,20);
+  `,
+      release,
+    ],
+    { stdio: ["ignore", "ignore", "ignore", "ipc"] },
+  );
+  const exit = once(parent, "exit");
+  try {
+    const [pid] = await once(parent, "message");
+    const tree = LinuxShutdownTree.track(pid);
+    assert.ok(await waitFor(() => linuxProcess(pid)?.state === "Z"));
+    assert.equal(tree.remaining(), false);
+    assert.equal(tree.signal("SIGKILL"), false);
+  } finally {
+    writeFileSync(release, "");
+    await exit;
     rmSync(dir, { recursive: true, force: true });
   }
 });
