@@ -4,13 +4,15 @@ import {
   InstanceStartRequestSchema,
   type InstanceBulkActionItem,
   type ProcessEvent,
-  type ResourceAdmission,
 } from "@arriero/core";
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 
 import { getInstance, listInstances } from "../instances/repository.js";
-import { admitInstanceDraw } from "../resources/ledger.js";
+import {
+  admitInstanceDraw,
+  formatAdmissionError,
+} from "../resources/ledger.js";
 import { getInstanceHealthSummary } from "../process/health-summary.js";
 import {
   actionAllowed,
@@ -22,16 +24,7 @@ import {
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
-import { formatGib } from "../utils/format.js";
 import { parseJsonBody } from "./validation.js";
-
-function formatAdmissionError(admission: ResourceAdmission): string {
-  const parts = admission.shortfalls.map(
-    (shortfall) =>
-      `${shortfall.poolId} needs ${formatGib(shortfall.deficitBytes)} more (${formatGib(shortfall.availableBytes)} free)`,
-  );
-  return `Not enough memory to start: ${parts.join("; ")}`;
-}
 
 export function registerInstanceActionRoutes(app: Hono) {
   app.post("/api/instances/actions", async (c) => {

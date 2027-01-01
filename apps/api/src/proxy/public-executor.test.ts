@@ -421,3 +421,46 @@ test("executeApiProxyPublicMvpPlan stops waiting on a blocked plan when the clie
     "arriero_proxy_plan_blocked",
   );
 });
+
+test("executeApiProxyPublicMvpPlan reports the actions it executed", async () => {
+  const result = await executeApiProxyPublicMvpPlan(
+    executorDefaults({
+      initialPreview: preview([
+        action("start-instance"),
+        action("route-request"),
+      ]),
+      previews: [preview([action("restore-slot", 0)]), readyPreview],
+      restoreSlot: async () => undefined,
+    }),
+  );
+
+  assert.ok(result.ok);
+  assert.deepEqual(result.executed, ["start-instance", "restore-slot"]);
+});
+
+test("executeApiProxyPublicMvpPlan rethrows a rejected plan unchanged at any pass", async () => {
+  class PlanRejected extends Error {}
+  for (const acceptedPlans of [0, 1, 2]) {
+    let accepted = 0;
+    let starts = 0;
+    await assert.rejects(
+      executeApiProxyPublicMvpPlan({
+        ...executorDefaults({
+          initialPreview: preview([action("start-instance")]),
+          previews: [
+            preview([action("wait-instance-ready")]),
+            preview([action("wait-instance-ready")]),
+          ],
+          startInstance: () => {
+            starts++;
+          },
+        }),
+        assertPlan: () => {
+          if (accepted++ === acceptedPlans) throw new PlanRejected();
+        },
+      }),
+      PlanRejected,
+    );
+    assert.equal(starts, acceptedPlans ? 1 : 0);
+  }
+});

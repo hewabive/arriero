@@ -1,6 +1,7 @@
 import type {
   ApiProxyPlanPreview,
   ApiProxySchedulerAction,
+  ApiProxySchedulerPlan,
   ApiProxyTargetRecord,
   Instance,
 } from "@arriero/core";
@@ -41,6 +42,7 @@ export type ApiProxyPublicExecutorResult =
   | {
       ok: true;
       preview: ApiProxyPlanPreview;
+      executed: ApiProxySchedulerAction["type"][];
     }
   | {
       ok: false;
@@ -77,6 +79,7 @@ export type ApiProxyPublicExecutorInput = {
       ) => void | Promise<void>)
     | undefined;
   getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>;
+  assertPlan?: ((plan: ApiProxySchedulerPlan) => void) | undefined;
   sleep?: ((ms: number) => Promise<void>) | undefined;
   signal?: AbortSignal | undefined;
   options?: Partial<typeof defaultOptions> | undefined;
@@ -173,7 +176,10 @@ async function waitForPlanChange(input: {
   pollIntervalMs: number;
   sleep: (ms: number) => Promise<void>;
   getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>;
-}): Promise<ApiProxyPublicExecutorResult> {
+}): Promise<
+  | { ok: true; preview: ApiProxyPlanPreview }
+  | { ok: false; diagnostic: ApiProxyProtocolDiagnostic }
+> {
   const startedAt = Date.now();
 
   while (Date.now() - startedAt <= input.timeoutMs) {
@@ -227,8 +233,21 @@ export async function executeApiProxyPublicMvpPlan(
 ): Promise<ApiProxyPublicExecutorResult> {
   const options = { ...defaultOptions, ...input.options };
   const sleep = input.sleep ?? defaultSleep;
-  let preview = input.initialPreview;
+  let rejection: { error: unknown } | undefined;
+  const acceptPlan = (next: ApiProxyPlanPreview) => {
+    try {
+      input.assertPlan?.(next.plan);
+    } catch (error) {
+      rejection = { error };
+      throw error;
+    }
+    return next;
+  };
+  const getPlanPreview = async (targetId: string) =>
+    acceptPlan(await input.getPlanPreview(targetId));
+  let preview = acceptPlan(input.initialPreview);
   const startedInstanceIds = new Set<string>();
+  const executed: ApiProxySchedulerAction["type"][] = [];
 
   for (let pass = 0; pass < options.maxPasses; pass += 1) {
     if (!preview.plan.ok) {
@@ -239,7 +258,7 @@ export async function executeApiProxyPublicMvpPlan(
         pollIntervalMs: options.pollIntervalMs,
         sleep,
         signal: input.signal,
-        getPlanPreview: input.getPlanPreview,
+        getPlanPreview,
       });
       if (!preview.plan.ok) {
         return { ok: false, diagnostic: blockedDiagnostic(preview) };
@@ -248,7 +267,7 @@ export async function executeApiProxyPublicMvpPlan(
 
     const action = firstReadinessAction(preview);
     if (!action) {
-      return { ok: true, preview };
+      return { ok: true, preview, executed };
     }
 
     if (!supportedActionTypes.has(action.type)) {
@@ -264,6 +283,7 @@ export async function executeApiProxyPublicMvpPlan(
       return { ok: false, diagnostic: missingInstanceDiagnostic(action) };
     }
 
+    executed.push(action.type);
     try {
       switch (action.type) {
         case "start-instance": {
@@ -282,7 +302,7 @@ export async function executeApiProxyPublicMvpPlan(
           }
           startedInstanceIds.add(action.instanceId);
           await input.startInstance(instance);
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         }
         case "wait-instance-ready": {
@@ -295,7 +315,7 @@ export async function executeApiProxyPublicMvpPlan(
               options.instanceReadyTimeoutMs,
             pollIntervalMs: options.pollIntervalMs,
             sleep,
-            getPlanPreview: input.getPlanPreview,
+            getPlanPreview,
           });
           if (!waited.ok) return waited;
           preview = waited.preview;
@@ -306,28 +326,28 @@ export async function executeApiProxyPublicMvpPlan(
             return { ok: false, diagnostic: unsupportedDiagnostic(action) };
           }
           await input.loadModel(instance, action.model);
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         case "unload-model":
           if (!input.unloadModel || !action.model) {
             return { ok: false, diagnostic: unsupportedDiagnostic(action) };
           }
           await input.unloadModel(instance, action.model);
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         case "stop-instance":
           if (!input.stopInstance) {
             return { ok: false, diagnostic: unsupportedDiagnostic(action) };
           }
           await input.stopInstance(instance);
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         case "save-slot":
           if (!input.saveSlot || action.slotId === null) {
             return { ok: false, diagnostic: unsupportedDiagnostic(action) };
           }
           await input.saveSlot(instance, action.slotId, action.targetId);
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         case "restore-slot": {
           if (!input.restoreSlot || action.slotId === null) {
@@ -343,7 +363,7 @@ export async function executeApiProxyPublicMvpPlan(
               (error as Error).message,
             );
           }
-          preview = await input.getPlanPreview(input.target.id);
+          preview = await getPlanPreview(input.target.id);
           break;
         }
         case "wait-model-ready": {
@@ -355,7 +375,7 @@ export async function executeApiProxyPublicMvpPlan(
               input.startupTimeoutMs?.(instance) ?? options.modelReadyTimeoutMs,
             pollIntervalMs: options.pollIntervalMs,
             sleep,
-            getPlanPreview: input.getPlanPreview,
+            getPlanPreview,
           });
           if (!waited.ok) return waited;
           preview = waited.preview;
@@ -363,6 +383,7 @@ export async function executeApiProxyPublicMvpPlan(
         }
       }
     } catch (error) {
+      if (rejection) throw rejection.error;
       return {
         ok: false,
         diagnostic: upstreamDiagnostic(input.target, (error as Error).message),

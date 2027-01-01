@@ -8,7 +8,10 @@ import {
 import { getInstance, listInstances } from "../instances/repository.js";
 import { residentMemory } from "../process/runtime-endpoint.js";
 import { latestProcessRun } from "../process/runs-repository.js";
-import { admitInstanceDraw } from "../resources/ledger.js";
+import {
+  admitInstanceDraw,
+  formatAdmissionError,
+} from "../resources/ledger.js";
 import { listMemoryPools } from "../resources/repository.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
@@ -19,6 +22,7 @@ import {
   type ApiProxyRunReservation,
   type ReservationEntry,
 } from "./reservation-state.js";
+import { blockedPlanReason } from "./scheduler.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import { computeDomains } from "./resource-domains.js";
 import {
@@ -149,10 +153,7 @@ export function assertReplayCapacity(instance: Instance) {
   });
   if (!fit.ok) {
     throw new ApiProxyReservationError(
-      "insufficient memory to start " +
-        instance.name +
-        " for replay on " +
-        fit.shortfalls.map((item) => item.poolId).join(", "),
+      `${instance.name}: ${formatAdmissionError(fit)}`,
     );
   }
 }
@@ -194,18 +195,15 @@ async function restoreReplayTarget(
     requestedTargetId: target.id,
     forExecution: true,
   });
-  let freshProcess = false;
   const result = await executeApiProxyTargetReadiness(
     target,
     preview,
     {
       domains: scope.domains,
-      updatePlan(plan) {
+      assertPlan(plan) {
         signal?.throwIfAborted();
         if (!plan.ok)
-          throw new ApiProxyReservationError(
-            plan.blockingReason ?? "benchmark instance cannot fit",
-          );
+          throw new ApiProxyReservationError(blockedPlanReason(plan));
         for (const action of plan.actions) {
           if (
             action.instanceId &&
@@ -217,16 +215,17 @@ async function restoreReplayTarget(
         }
         if (plan.actions[0]?.type === "start-instance") {
           assertReplayCapacity(instance);
-          freshProcess = true;
         }
-        if (plan.actions[0]?.type === "restore-slot") freshProcess = false;
       },
     },
     undefined,
     signal,
   );
   if (!result.ok) throw new ApiProxyReservationError(result.diagnostic.message);
-  return freshProcess;
+  return (
+    result.executed.includes("start-instance") &&
+    !result.executed.includes("restore-slot")
+  );
 }
 
 export async function reserveApiProxyInstances(input: {

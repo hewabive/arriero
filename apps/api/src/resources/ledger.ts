@@ -10,6 +10,7 @@ import {
 
 import { residentMemory } from "../process/runtime-endpoint.js";
 import { listInstances } from "../instances/repository.js";
+import { formatGib } from "../utils/format.js";
 import { listMemoryPools } from "./repository.js";
 
 const RESIDENT_STATUSES = new Set<string>(["starting", "running"]);
@@ -39,6 +40,14 @@ export function admitInstanceDraw(
   options: { excludeInstanceId?: string } = {},
 ): ResourceAdmission {
   return checkDrawAdmission(currentResourceLedger(options), draws);
+}
+
+export function formatAdmissionError(admission: ResourceAdmission): string {
+  const parts = admission.shortfalls.map(
+    (shortfall) =>
+      `${shortfall.poolId} needs ${formatGib(shortfall.deficitBytes)} more (${formatGib(shortfall.availableBytes)} free)`,
+  );
+  return `Not enough memory to start: ${parts.join("; ")}`;
 }
 
 export function computeSchedulerPoolInputs(
