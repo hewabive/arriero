@@ -480,6 +480,46 @@ test("a cold waiter cannot use the fit it saw while a higher priority model was 
   waiting.value.release();
 });
 
+test("a model that yields after a cold start discards older probes", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const refreshes: string[] = [];
+  const memory = (instanceId: string): DomainLeaseMemory => ({
+    instanceId,
+    residency: "cold",
+    displacedInstances: new Set(),
+    watch: () => ({
+      refresh: (discard) => refreshes.push(`${instanceId}:${discard}`),
+      stop: () => undefined,
+    }),
+  });
+  const started = memory("a");
+  const lease = await coord.acquire({
+    ...req({
+      targetId: "a",
+      priority: 10,
+      preemptible: true,
+      decide: alwaysAdmit,
+    }),
+    memory: started,
+  });
+  const abort = new AbortController();
+  const waiting = coord.acquire({
+    ...req({
+      targetId: "b",
+      priority: 100,
+      decide: alwaysAdmit,
+      signal: abort.signal,
+    }),
+    memory: { ...memory("b"), residency: "stale" },
+  });
+  void lease.yield();
+  assert.deepEqual(refreshes, ["b:true", "a:true"]);
+  assert.equal(started.residency, "stale");
+  lease.release();
+  abort.abort();
+  await assert.rejects(waiting, ResourceLeaseAbortedError);
+});
+
 test("waiters refresh when an instance goes idle or maintenance ends", async () => {
   const coord = new ComputeDomainCoordinator();
   const resident = (domains = ["gpu0"]) =>

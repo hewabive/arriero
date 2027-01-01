@@ -35,6 +35,27 @@ function overlayHolderState(
   };
 }
 
+function runsOnInstance(
+  holder: DomainHolderView,
+  instanceId: string | null | undefined,
+): boolean {
+  return (
+    holder.running &&
+    holder.instanceId !== undefined &&
+    holder.instanceId === instanceId
+  );
+}
+
+function withHolderPriority(
+  target: ApiProxyTargetPlanInput,
+  holders: DomainHolderView[],
+): ApiProxyTargetPlanInput {
+  const priorities = holders
+    .filter((holder) => runsOnInstance(holder, target.instanceId))
+    .map((holder) => holder.priority);
+  return { ...target, priority: Math.max(target.priority, ...priorities) };
+}
+
 /** @deprecated Use the descriptor-driven parseInstanceConcurrencyLimit. */
 export function parseInstanceParallelLimit(
   args: Instance["args"],
@@ -50,6 +71,9 @@ export function buildDomainAdmissionDecider(input: {
 }): (context: DomainAdmissionContext) => DomainAdmissionDecision {
   const { candidateTargetId, candidatePriority, planRequest, parallelLimit } =
     input;
+  const targetsById = new Map(
+    planRequest.targets.map((target) => [target.id, target]),
+  );
 
   return (context) => {
     if (parallelLimit !== undefined) {
@@ -69,15 +93,26 @@ export function buildDomainAdmissionDecider(input: {
       return { type: "wait" };
     }
 
+    const holders = context.holders.map((holder) => {
+      const target = targetsById.get(holder.targetId);
+      return {
+        ...holder,
+        instanceId: holder.instanceId ?? target?.instanceId ?? undefined,
+        model: holder.model ?? target?.model,
+      };
+    });
     const holderByTarget = new Map(
-      context.holders.map((holder) => [holder.targetId, holder]),
+      holders.map((holder) => [holder.targetId, holder]),
     );
     const targets = planRequest.targets.map((target) => {
       if (target.id === candidateTargetId) {
         return target;
       }
       const holder = holderByTarget.get(target.id);
-      return holder ? overlayHolderState(target, holder) : target;
+      return withHolderPriority(
+        holder ? overlayHolderState(target, holder) : target,
+        holders,
+      );
     });
 
     const plan = planApiProxyRequest(
@@ -92,24 +127,19 @@ export function buildDomainAdmissionDecider(input: {
       return { type: "admit" };
     }
 
-    const targetsById = new Map(targets.map((target) => [target.id, target]));
     const victims = displacingActions(plan).filter((action) =>
       plan.preemptTargetIds.includes(action.targetId),
     );
-    const leaseIds = context.holders
-      .filter((holder) => {
-        if (!holder.running) return false;
-        const target = targetsById.get(holder.targetId);
-        const instanceId = holder.instanceId ?? target?.instanceId;
-        return victims.some(
+    const leaseIds = holders
+      .filter((holder) =>
+        victims.some(
           (victim) =>
-            victim.targetId === holder.targetId ||
-            (instanceId &&
-              victim.instanceId === instanceId &&
+            (holder.running && victim.targetId === holder.targetId) ||
+            (runsOnInstance(holder, victim.instanceId) &&
               (victim.type === "stop-instance" ||
-                victim.model === target?.model)),
-        );
-      })
+                victim.model === holder.model)),
+        ),
+      )
       .map((holder) => holder.leaseId);
     if (leaseIds.length === 0) {
       return { type: "wait" };

@@ -675,6 +675,34 @@ test(
     });
 
     await t.test(
+      "Fusion leaves a delegated stream of equal priority running",
+      async (t) => {
+        await reset();
+        const low = await seedLlama("shared", "preemptible");
+        updateApiProxyTarget(low, { priority: 10 });
+        const cancel = new AbortController();
+        t.after(() => {
+          cancel.abort();
+          release();
+        });
+        const stream = delegated("shared", "first").then((r) => r.text());
+        await until(() => readFileSync(arrivals, "utf8") === "first\n");
+        const branch = fusion(
+          AbortSignal.any([cancel.signal, AbortSignal.timeout(10000)]),
+        );
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        await pause(1200);
+        assert.ok(
+          computeDomainCoordinator.busyTargetIds().has(serveTargetId("shared")),
+        );
+        release();
+        assert.match(await stream, /first[\s\S]*\[DONE\]/);
+        const result = await branch;
+        assert.ok(result.ok, JSON.stringify(result));
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nfusion\n");
+      },
+    );
+    await t.test(
       "Fusion preempts through a second alias and the stream resumes after idle unload",
       async (t) => {
         await reset();

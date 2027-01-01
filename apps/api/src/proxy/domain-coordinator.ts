@@ -7,6 +7,7 @@ export type DomainHolderView = {
   leaseId: string;
   targetId: string;
   instanceId?: string | undefined;
+  model?: string | null | undefined;
   priority: number;
   preemptible: boolean;
   running: boolean;
@@ -29,6 +30,7 @@ export type MemoryWatcher = {
 
 export type DomainLeaseMemory = {
   instanceId: string;
+  model?: string | null | undefined;
   residency: "resident" | "cold" | "stale";
   displacedInstances: ReadonlySet<string>;
   watch: () => MemoryWatcher;
@@ -367,6 +369,7 @@ export class ComputeDomainCoordinator {
                   leaseId: holder.id,
                   targetId: holder.targetId,
                   instanceId: holder.memory?.instanceId,
+                  model: holder.memory?.model,
                   priority: holder.priority,
                   preemptible: holder.preemptible,
                   running: holder.status === "holding",
@@ -454,10 +457,7 @@ export class ComputeDomainCoordinator {
     this.holders = this.holders.filter((lease) => lease !== internal);
     this.recordRelease(internal);
     internal.status = "suspended";
-    if (internal.memory) {
-      internal.memory.residency = "stale";
-      internal.watcher = internal.memory.watch();
-    }
+    internal.watcher = internal.memory?.watch();
     this.waiters.push(internal);
 
     const promise = new Promise<void>((resolve, reject) => {
@@ -466,6 +466,7 @@ export class ComputeDomainCoordinator {
     });
 
     this.refreshWaiters(internal);
+    if (internal.memory) internal.memory.residency = "stale";
     this.scheduleAdmission();
     return promise;
   }

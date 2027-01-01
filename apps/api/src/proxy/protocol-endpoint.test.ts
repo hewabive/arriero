@@ -968,7 +968,7 @@ for (const stream of [false, true]) {
       assert.equal(trace.status, 499);
       assert.equal(trace.ok, false);
       assert.equal(trace.errorCode, apiProxyClientAbortErrorCode);
-      assert.match(trace.errorMessage ?? "", /^Client closed the request/);
+      assert.match(trace.errorMessage ?? "", /^Operator canceled request/);
       assert.ok(
         trace.schedulerActions.some(
           (action) => action.type === "wait-model-ready",

@@ -125,6 +125,10 @@ export function applyTraceDiagnostic(
   trace.errorMessage = diagnostic.message;
 }
 
+export function operatorCancelMessage(modelId: string): string {
+  return `Operator canceled request for model ${modelId}`;
+}
+
 export function markTraceClientAbort(
   trace: ProxyTraceAccumulator,
   message: string,
@@ -241,7 +245,10 @@ export function bufferedSseFailureResponse(input: {
   if (outcome.type === "consumer-gone" || outcome.type === "cancelled") {
     return clientAbortResponse({
       trace,
-      message: input.clientAbortMessage,
+      message:
+        outcome.type === "cancelled"
+          ? operatorCancelMessage(input.request.modelId)
+          : input.clientAbortMessage,
       responsePlan,
       partialBody,
     });

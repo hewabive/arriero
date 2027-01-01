@@ -236,8 +236,10 @@ admission plan, so it reflects the *planned* displacement.
 The fairness window governs dispatch order. It sets no deadline on a running
 generation and cannot override priority, pins or eviction policy. Unlike an
 ordinary request, a blocked Fusion branch can signal lower-priority preemptible
-holders across the affected instance's aliases. For a router model unload, only
-aliases of that model are affected. The swap waits for holders to yield or finish.
+holders across the affected instance's aliases. A request delegated by another
+node counts with its own priority and router model, even when the local target of
+that instance ranks lower. For a router model unload, only holders of that model
+are signaled. The swap waits for holders to yield or finish.
 A suspended stream rejoins the memory queue and needs a fresh fit before regaining
 its lease. If its own draw now exceeds the budget, the proxy reports HTTP 503
 with `arriero_proxy_plan_blocked`, just as it would on initial admission.

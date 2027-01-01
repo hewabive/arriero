@@ -269,6 +269,103 @@ test("preemption follows aliases of the victim without interrupting another rout
   });
 });
 
+test("a delegated holder keeps its own priority on the instance it shares with a local target", () => {
+  const peer = (id: string) =>
+    target({
+      id,
+      instanceId: id,
+      priority: 10,
+      state: "ready",
+      bytes: 45,
+      activeRequests: 1,
+    });
+  const decide = buildDomainAdmissionDecider({
+    candidateTargetId: "cand",
+    candidatePriority: 100,
+    planRequest: planRequest({
+      requestedTargetId: "cand",
+      targets: [
+        target({
+          id: "cand",
+          instanceId: "ic",
+          priority: 100,
+          state: "unloaded",
+          bytes: 50,
+        }),
+        peer("shared"),
+        peer("zlocal"),
+      ],
+    }),
+  });
+  const local = holder({ targetId: "zlocal", priority: 10, running: true });
+  const delegated = (priority: number) => ({
+    ...holder({ targetId: "serve:shared", priority, running: true }),
+    instanceId: "shared",
+    model: "shared",
+  });
+  const withDelegated = (priority: number) =>
+    decide({ domains: ["gpu0"], holders: [delegated(priority), local] });
+  assert.deepEqual(withDelegated(100), {
+    type: "preempt",
+    leaseIds: ["lease-zlocal"],
+  });
+  assert.deepEqual(withDelegated(5), {
+    type: "preempt",
+    leaseIds: ["lease-serve:shared"],
+  });
+  assert.deepEqual(
+    decide({
+      domains: ["gpu0"],
+      holders: [delegated(100), { ...local, priority: 100 }],
+    }),
+    { type: "wait" },
+  );
+});
+
+test("a delegated holder yields only the router model it runs", () => {
+  const decide = buildDomainAdmissionDecider({
+    candidateTargetId: "cand",
+    candidatePriority: 100,
+    planRequest: planRequest({
+      requestedTargetId: "cand",
+      targets: [
+        target({
+          id: "cand",
+          instanceId: "ic",
+          priority: 100,
+          state: "unloaded",
+          bytes: 50,
+        }),
+        target({
+          id: "small",
+          instanceId: "router",
+          priority: 10,
+          state: "ready",
+          bytes: 70,
+          activeRequests: 1,
+        }),
+      ],
+    }),
+  });
+  const delegated = (model: string | null) =>
+    decide({
+      domains: ["gpu0"],
+      holders: [
+        {
+          ...holder({ targetId: "serve:router", priority: 10, running: true }),
+          instanceId: "router",
+          model,
+        },
+      ],
+    });
+  assert.deepEqual(delegated("small"), {
+    type: "preempt",
+    leaseIds: ["lease-serve:router"],
+  });
+  assert.deepEqual(delegated("large"), { type: "wait" });
+  assert.deepEqual(delegated(null), { type: "wait" });
+});
+
 test("admits once the preempted holder is suspended (memory freed)", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",

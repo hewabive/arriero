@@ -139,6 +139,7 @@ function admissionMemory(
   );
   return {
     instanceId,
+    model: candidate?.model,
     residency: candidate?.runtime?.state === "ready" ? "resident" : "cold",
     displacedInstances: displacedInstances(idlePlan),
   };

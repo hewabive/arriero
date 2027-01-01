@@ -76,6 +76,7 @@ import {
   errorBodyMessage,
   clientAbortResponse,
   markTraceClientAbort,
+  operatorCancelMessage,
   recordTraceWithDeferredTiming,
   recordUpstreamErrorBody,
   resumableTraceUsage,
@@ -1037,7 +1038,7 @@ export async function serveResolvedTarget(input: {
     if (queueCancelSignal.aborted) {
       return clientAbortResponse({
         trace,
-        message: `Operator canceled request for model ${route.request.modelId} while queued`,
+        message: `${operatorCancelMessage(route.request.modelId)} while queued`,
         responsePlan,
         partialBody: null,
       });
@@ -1109,7 +1110,10 @@ export async function serveResolvedTarget(input: {
   };
 
   const clientAbortMessage = `Client closed the request before target ${decision.target.name} finished responding`;
-  const markClientAbort = () => markTraceClientAbort(trace, clientAbortMessage);
+  const abortMessage = (cancelSignal: AbortSignal) =>
+    cancelSignal.aborted
+      ? operatorCancelMessage(route.request.modelId)
+      : clientAbortMessage;
 
   const respond = async (): Promise<Response> => {
     const cancelSignal = inflight.controlSignal("cancel");
@@ -1129,7 +1133,7 @@ export async function serveResolvedTarget(input: {
     if (discardSignal.aborted) {
       return clientAbortResponse({
         trace,
-        message: clientAbortMessage,
+        message: abortMessage(cancelSignal),
         responsePlan,
         partialBody: null,
       });
@@ -1523,7 +1527,7 @@ export async function serveResolvedTarget(input: {
       return metered;
     } catch (error) {
       if (discardSignal.aborted) {
-        markClientAbort();
+        markTraceClientAbort(trace, abortMessage(cancelSignal));
         return new Response(null, { status: CLIENT_ABORT_STATUS });
       }
       return diagnose(forwardFailure(describeFetchError(error)));
@@ -1722,9 +1726,7 @@ export async function serveResolvedTarget(input: {
         task,
         response: clientAbortResponse({
           trace,
-          message: cancelSignal.aborted
-            ? `Operator canceled request for model ${route.request.modelId}`
-            : clientAbortMessage,
+          message: abortMessage(cancelSignal),
           responsePlan,
           partialBody,
         }),
