@@ -176,6 +176,13 @@ function configuredStateFromHealth(
     : derived;
 }
 
+function modelListPending(health: InstanceHealthSummary): boolean {
+  return (
+    health.probe.models?.ok === false &&
+    ["loading", "ready"].includes(processRuntimeState(health))
+  );
+}
+
 function stateFromHealth(
   target: ApiProxyTargetRecord,
   health: InstanceHealthSummary,
@@ -183,9 +190,11 @@ function stateFromHealth(
   if (target.model) {
     const slots = modelScopedSlots(health, target.model);
     const activeRequests = activeRequestsFromSlots(slots);
-    const state = modelRuntimeState(
-      modelStatusFromProbe(health.probe.models, target.model),
-    );
+    const state = modelListPending(health)
+      ? "loading"
+      : modelRuntimeState(
+          modelStatusFromProbe(health.probe.models, target.model),
+        );
     return {
       state,
       activeRequests,

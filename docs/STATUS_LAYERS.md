@@ -115,7 +115,9 @@ of their own — assumed `ready`). Distinctions the scheduler actually acts on:
 - `stopped`/`unknown` → `start-instance` (process is down or unprobed)
 - `unloaded` → `load-model` (router process is up, model not in memory) — this
   is why `unloaded` is **not** collapsed into `stopped`
-- `loading` → `wait-model-ready`
+- `loading` → `wait-model-ready`. A target that names a model also reports
+  `loading` while its process is up but the model list has not answered yet, so
+  a cold router is waited for instead of started twice
 - `ready` → routable (evictable if not busy)
 - `error` → block the request
 
