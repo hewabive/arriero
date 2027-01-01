@@ -6,6 +6,10 @@ start it on demand through a proxy route. The engine and its weights must alread
 on the serving node. Keep the local HTTP interface accessible without credentials and put public
 authentication at the Arriero proxy.
 
+See the [operator guide](ENGINE_INSTALLATION.md) for installation, HTTP registration and
+maintenance. To adapt an installed server, choose an [example](#example-profiles)
+or use the [definition contract](#definition-contract).
+
 ## Add a server
 
 1. Register the executable in **Path catalog** as a binary tagged `openai-server`. For a Python
@@ -26,108 +30,89 @@ authentication at the Arriero proxy.
    Check **Instances** for logs and health. Use declared memory draws or capture and apply a
    measured baseline once the model is resident. There is no analytical VRAM estimate.
 
-## PolyStrata
+## Example profiles
 
-Copy [polystrata.json](examples/engines/polystrata.json) for a resident engine or
-[polystrata-mock.json](examples/engines/polystrata-mock.json) for a scripted smoke test.
-Use the PolyStrata Python environment and set the working directory to the checkout's
-`terminal` directory. For the resident engine, enter the run JSON produced by PolyStrata
-setup in **Configuration file**. This file is separate from the Arriero definition.
-In **Model weights**, list the local files or directories the run JSON references, one per line.
-This optional list lets Arriero protect those weights from deletion and track their identity.
-Use **Native executable** for the actual executable selected by the run JSON and **Tokenizer
-files** for its tokenizer assets. These roles have no launch argument. A directory works
-for memory assessment. List individual files for live launch drift detection as well.
-After replacing either component, reload the server, repeat qualification and capture a
-fresh measured memory baseline. The final resident snapshot does not measure peak usage
-during a long prefill or parking.
-The mock profile needs no weights. Check `GET /v1/models` on the local server for its model ID.
+Choose by launch contract. The **definition** describes how Arriero launches and probes a
+server. The **qualification input** supplies one installation's executable, settings and
+assets. Only the definition belongs in the node's `engines/` directory.
 
-The [launcher](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/launcher.py)
-accepts these flags. The [health handler](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/http_handler.py#L1024-L1043)
-can return HTTP 200 with `loaded` false. Both profiles require `loaded` true. Keep lazy startup
-disabled for this policy. Model residency follows process lifetime. Arriero does not invoke
-PolyStrata's native load, unload or slot operations. The resident example allows 60 seconds
-for shutdown, including pending disk writes. Adjust this for the workload and storage.
-A clean process exit alone does not verify that every cached history was saved.
+| Launch pattern | Definition | Qualification input |
+| --- | --- | --- |
+| Python module reading a native run file | [PolyStrata](examples/engines/polystrata.json) | [Config file and tracked dependencies](examples/qualification/qualify-polystrata.json) |
+| Positional model plus a separate input flag | [NInfer-all](examples/engines/ninfer.json) | [Weights and n-gram table](examples/qualification/qualify-ninfer.json) |
+| Local Hugging Face directory with a relative model ID | [Transformers Serve](examples/engines/transformers-serve.json) | [Shards, config and tokenizer](examples/qualification/qualify-transformers-serve.json) |
+
+- **Opaque run files.** PolyStrata runs from `terminal/` with its own run JSON. Declare the
+  selected native executable, weights and tokenizer under `engineConfig.assets`. Its
+  [health endpoint](https://github.com/simplexai-labs/PolyStrata/blob/f64d85030a9366096f6313e72b9dd3d8bf01fc81/terminal/serve/server_parts/http_handler.py#L1024-L1043)
+  can return HTTP 200 before `loaded` is true. The example waits for that field, so disable
+  lazy loading. Arriero controls residency by starting and stopping the process.
+- **Flag ownership.** NInfer receives the base file once as a positional argument. The
+  `weights` role checks the same path. The `ngram` role emits `--ngram-table`. Supplying that
+  flag again in `args` conflicts with the definition.
+- **Public responses.** Some servers echo the native model ID in chat responses and SSE
+  chunks, even behind an alias. Check both for absolute paths. Where supported, point
+  `cwd` at the models directory and use a relative ID such as `Qwen/Qwen3-1.7B` for both
+  `model` and `servedModelName`. Keep the local assets declared.
 
 ## Qualify a server
 
-Run the developer command from the checkout with a trusted local JSON file. The command
-starts the executable twice. It uses a temporary Arriero database and config, two loopback
-ports and a managed instance with eviction disabled. The engine still has the operator's
-normal filesystem and device access.
-Stop other GPU workloads first if the model needs the device.
+Copy `docs/examples/` to a private workspace, preserving the sibling `engines/` and
+`qualification/` directories. Adapt the input to the installed build, files, hardware
+and model. The runner resolves `definition`, `binary` and `cwd` from the input file.
+Local model and asset paths resolve from `cwd`. Set `version` to the actual server
+revision. Set optional `nativeVersion` to the loaded backend revision or checksum,
+which may differ from the server. Both labels come from the operator.
+
+From the checkout, run the command below with an absolute path to your edited input.
+It uses a temporary database and config, two loopback ports and a managed instance
+with eviction disabled. It starts the engine twice. Reserve the required devices first.
 
 ```sh
-pnpm --silent --filter @arriero/api engine:qualify "$PWD/qualification.json" > report.json
+umask 077
+profile=/absolute/path/to/examples/qualification/qualify-ninfer.json
+out=$(mktemp -d "$(dirname "$profile")/qualification.XXXXXXXX") || exit 1
+printf '%s\n' "$out"
+pnpm --silent --filter @arriero/api engine:qualify "$profile" > "$out/report.json" 2> "$out/diagnostics.log"
 ```
 
-For the scripted PolyStrata check, copy [mock.json](examples/qualification/mock.json) and
-[polystrata-scripted.json](examples/qualification/polystrata-scripted.json) next to the
-`polystrata/` checkout. Pass the absolute path to the copied `mock.json`. The scripts follow
-the probe order, including the cancelled turn and its follow-up. The mock exercises the
-upstream HTTP implementation without loading weights.
+The runner supplies host and port. Optional `args`, `positionalArgs` and `env` apply to
+the instance. Set `engineConfig.servedModelName` to an ID in the native `/v1/models`
+response when it lists multiple models. With an explicit ID the runner publishes
+`qualification`. Otherwise it uses the single discovered ID as the public name.
 
-For inference, copy [polystrata.json](examples/engines/polystrata.json) alongside this example
-and substitute your actual checkout, version, run config and weight filenames.
+For an HTTP smoke test without weights, place [mock.json](examples/qualification/mock.json)
+and [polystrata-scripted.json](examples/qualification/polystrata-scripted.json) beside the
+`polystrata/` checkout and pass the absolute path to `mock.json`. The separate
+[UI mock](examples/engines/polystrata-mock.json) supplies one fixed reply.
+Only a real model run can establish inference.
 
-```json
-{
-  "version": "27396a3a191454fe846e31178908fb5c61aeceeb",
-  "nativeVersion": "27396a3a191454fe846e31178908fb5c61aeceeb",
-  "definition": "polystrata.json",
-  "binary": "polystrata/terminal/.venv/bin/python",
-  "cwd": "polystrata/terminal",
-  "engineConfig": {
-    "servedModelName": "qwen4-35b-a3b-ud-q3_k_xl",
-    "model": "strata-qwen4-ud-q3_k_xl.json",
-    "assets": {
-      "weights": ["/models/part-1.gguf", "/models/part-2.gguf"],
-      "native": ["engine-poly/strata-poly"],
-      "tokenizer": ["/models/pack/tokenizer"]
-    }
-  },
-  "reasoningEffort": "none"
-}
-```
+### Interpret the report
 
-Both labels are operator-supplied. Set `version` to the server revision and optional
-`nativeVersion` to the actual native build revision or binary checksum. The values can
-differ for prebuilt engines. Omit the latter if unknown and the report will show null.
+The runner verifies readiness, model discovery and config reload, then exercises the proxy.
+`passed` requires every check and `shutdownVerified`. An unsupported capability also fails
+the command. For example, the Transformers input disables reasoning, so chat can work
+while the separate reasoning check fails. Record individual outcomes alongside the verdict.
+Setup or lifecycle errors can leave an empty report. Keep stderr private because it can
+contain prompts or paths.
 
-The definition, binary and working directory resolve from the input file. Model and
-asset paths resolve from the working directory.
-Additional instance `args`, `positionalArgs` and `env` are optional. Arriero supplies the host
-and port. Set `engineConfig.servedModelName` if upstream `/v1/models` advertises more than
-one model. With an explicit served ID, the runner publishes the alias `qualification`.
-Otherwise it uses the single discovered ID as the public name. The runner verifies
-readiness, model discovery and config reload, then sends chat requests
-through the Arriero proxy. The checks cover a short answer, SSE, two clients requesting distinct
-replies under the configured limit, client cancellation followed by another answer, separate
-reasoning with a numeric answer and a structured tool call. The reasoning probe requests
-`low` regardless of `reasoningEffort`. No tool is executed.
+| Observation | Interpretation |
+| --- | --- |
+| Chat, SSE and two distinct replies | Verifies response routing. A single slot may serialize the clients. |
+| Cancellation and recovery | A later request succeeded. Check native logs for cancellation of the original generation. |
+| Reasoning and tools | The reasoning probe always requests `low` and requires separate reasoning and a correct final answer. The tool probe checks a structured call without executing it. |
+| Resident memory | A process-tree snapshot. Device memory is null without a matching NVML observation. Measure peaks separately under the intended workload. |
+| Cold restart | A new process answered. Verify disk cache persistence separately by replaying the same histories and checking cached token counts. |
 
-The JSON report includes startup time, per-check outcomes, a resident memory snapshot
-from the process tree and the time for a new request to restart the stopped instance and
-receive a response. The `stops.beforeRestart` and `stops.afterRestart` records separate
-observed PID cleanup from graceful exit and include elapsed milliseconds, exit code,
-signal and escalation. The exit code and signal describe the server process. On Linux, killing
-a remaining worker also sets `escalated` even if the server exited with code zero.
-Surviving processes prevent a restart. The command requires both cleanups and two zero
-exits without signals or escalation for `shutdownVerified`. The top-level `passed` also
-requires every check and decides the exit code. A fresh completion does not establish cache
-recovery. Device memory comes from NVML and is null without a matching observation. These
-are single-run measurements.
-The two-client probe verifies reply routing. A separate integration test holds the
-first request, cancels a queued client and counts requests at a scripted upstream.
-The live cancellation probe checks client recovery only. Use the engine log to verify upstream cancellation.
-The command exits nonzero for any failed check, including unsupported capabilities. Setup,
-discovery and lifecycle errors can prevent a complete report. Diagnostics and engine logs
-go to stderr and may include private paths or prompts.
+Inspect `stops.beforeRestart` and `stops.afterRestart`. The runner skips restart if observed
+processes survive. Both stops must show cleanup and exit code zero without signal or
+escalation for `shutdownVerified`. Exit code and signal describe the root process. On Linux
+a forced worker kill also sets `escalated`. Some Uvicorn versions re-raise SIGTERM after
+HTTP shutdown. This can yield `cleanedUp: true` and `graceful: false` without escalation.
 
-See the [PolyStrata qualification run](qualification/polystrata/27396a3a-2026-12-31.md) for one
-tested configuration, including cancellation and shutdown observations.
+If immediate restart fails, check the preflight error and listening sockets. Even after
+all workers exit, sockets in `TIME_WAIT` can prevent Arriero's port check from binding.
+Check the server's address reuse policy and retry preflight once the port clears.
 
 ## Definition contract
 
@@ -163,15 +148,17 @@ Without an override Arriero keeps its [usual grace periods](STATUS_LAYERS.md#l1-
 If `ARRIERO_STOP_MANAGED_ON_EXIT=true`, the definition overrides the manager's
 `ARRIERO_SHUTDOWN_TIMEOUT_MS` fallback for this instance. Allow extra time in any outer
 service manager for shutdown and cleanup. For example, the sample systemd unit has a 20 s
-stop timeout, shorter than the resident example's grace.
+stop timeout, shorter than the PolyStrata example's 60 s grace. Allow time for pending disk writes.
 
 On Linux the same deadline covers the server and its workers. Keep workers in the detached
 process group so the supervisor can identify them even if their parent exits unexpectedly.
 
-Input paths are absolute or relative to the working directory. Preflight checks readability.
-For roles with an `argument`, the launcher repeats the flag with each absolute path. Other
-roles only track dependencies. The Hugging Face delete check uses both original and resolved
-paths from the live launch, even after the instance is edited.
+Preflight checks readability of configuration files and declared assets. Positional and
+argument models can be opaque IDs. To require a local file, also list it under a required
+input role without an `argument`. Keep the two paths identical. Arriero tracks such roles
+without adding tokens to the command. For roles with an `argument`, the launcher repeats
+the flag with each absolute path. The Hugging Face delete check uses both original and
+resolved paths from the live launch, even after the instance is edited.
 
 Configured servers inherit common system paths, locale, GPU selection, thread settings and
 model cache paths. Manager credentials, tokens and proxy variables are excluded by default.
@@ -181,5 +168,6 @@ manager's OS user and can still access that user's files.
 A running process keeps the launch-time host, port, served model, probe policy, concurrency
 limit, shutdown grace period and declared memory draws. Changes appear as configuration drift until restart.
 File identity uses path, size and modification time.
-The config file is opaque. Changes to undeclared weights referenced inside it, or a Python package behind
-a module name, can require manually refreshing the measured baseline.
+List individual files for live drift detection, since overwriting a file may leave its
+directory's identity unchanged. After changing the native engine, packages, assets or
+launch settings, restart, repeat qualification and refresh the measured memory baseline.

@@ -64,6 +64,9 @@ and every `ARRIERO_*` variable: `docs/RUNTIME_LAYOUT.md`.
 ## Conventions
 
 - **Reply to the user in Russian.** Code, identifiers, commit messages and docs stay in English.
+- **External inference engines.** Follow the [integration and documentation policy](docs/ENGINE_INSTALLATION.md).
+  Start or update the private installation record before changing the node, include failed
+  attempts and give the operator its path at handoff. Keep installation logs and trial data out of Git.
 - **Never create git branches unless asked** — commit to the current branch (on `main`, commit to
   `main`).
 - **No code comments — categorical.** Do not write comments in source code (no `//`, `/* */`, JSDoc,

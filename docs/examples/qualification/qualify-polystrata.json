@@ -1,0 +1,17 @@
+{
+  "version": "27396a3a191454fe846e31178908fb5c61aeceeb",
+  "nativeVersion": "27396a3a191454fe846e31178908fb5c61aeceeb",
+  "definition": "../engines/polystrata.json",
+  "binary": "/opt/polystrata/terminal/.venv/bin/python",
+  "cwd": "/opt/polystrata/terminal",
+  "engineConfig": {
+    "servedModelName": "qwen4-35b-a3b-ud-q3_k_xl",
+    "model": "strata-qwen4-ud-q3_k_xl.json",
+    "assets": {
+      "weights": ["/models/part-1.gguf", "/models/part-2.gguf"],
+      "native": ["engine-poly/strata-poly"],
+      "tokenizer": ["/models/pack/tokenizer"]
+    }
+  },
+  "reasoningEffort": "none"
+}

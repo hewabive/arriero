@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "ninfer",
+  "name": "NInfer-all with an external n-gram table",
+  "adapter": "openai-server",
+  "model": {
+    "source": "positional"
+  },
+  "inputs": [
+    {
+      "role": "weights",
+      "label": "Primary weights (same path as model)"
+    },
+    {
+      "role": "ngram",
+      "label": "N-gram table",
+      "argument": "--ngram-table"
+    }
+  ],
+  "concurrencyLimit": 1,
+  "health": {
+    "path": "/health",
+    "readyField": "status",
+    "readyValue": "ok",
+    "startupTimeoutSeconds": 300
+  },
+  "shutdown": {
+    "gracePeriodSeconds": 60
+  }
+}

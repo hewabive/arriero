@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "transformers-serve",
+  "name": "Transformers Serve",
+  "adapter": "openai-server",
+  "launch": {
+    "prefix": ["serve"]
+  },
+  "model": {
+    "source": "positional"
+  },
+  "inputs": [
+    {
+      "role": "weights",
+      "label": "Model shards"
+    },
+    {
+      "role": "config",
+      "label": "Model configuration, generation defaults and index"
+    },
+    {
+      "role": "tokenizer",
+      "label": "Tokenizer assets"
+    }
+  ],
+  "concurrencyLimit": 1,
+  "health": {
+    "path": "/health",
+    "readyField": "status",
+    "readyValue": "ok",
+    "startupTimeoutSeconds": 240
+  },
+  "shutdown": {
+    "gracePeriodSeconds": 45
+  }
+}

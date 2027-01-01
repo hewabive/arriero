@@ -22,6 +22,9 @@ configuration is a separate tree — `docs/CONFIG_FILES.md`.
 
 Other entries under `data/`:
 
+- `data/engine-installations/<id>/INSTALL.md` — private [installation records](ENGINE_INSTALLATION.md#installation-record)
+  maintained by the operator or agent for external engines. Include them in node backups.
+  Arriero does not create, validate or rotate them.
 - `.update-state.json` — local [self-update receipt](SELF_UPDATE.md#pinned-updates-and-manual-adoption) for a verified compiled API boot. Keep it with the node state. A copied receipt alone never proves a successful restore.
 
 - `data/config/` (= `ARRIERO_CONFIG_DIR`) — the portable config tree.

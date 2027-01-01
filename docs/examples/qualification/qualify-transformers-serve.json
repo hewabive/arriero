@@ -1,0 +1,37 @@
+{
+  "version": "transformers v5.27.1",
+  "nativeVersion": "PyTorch 2.16.0+cpu",
+  "definition": "../engines/transformers-serve.json",
+  "binary": "/opt/transformers/bin/transformers",
+  "cwd": "/models",
+  "engineConfig": {
+    "servedModelName": "Qwen/Qwen3-1.7B",
+    "model": "Qwen/Qwen3-1.7B",
+    "assets": {
+      "weights": [
+        "Qwen/Qwen3-1.7B/model-00001-of-00002.safetensors",
+        "Qwen/Qwen3-1.7B/model-00002-of-00002.safetensors"
+      ],
+      "config": [
+        "Qwen/Qwen3-1.7B/config.json",
+        "Qwen/Qwen3-1.7B/generation_config.json",
+        "Qwen/Qwen3-1.7B/model.safetensors.index.json"
+      ],
+      "tokenizer": [
+        "Qwen/Qwen3-1.7B/merges.txt",
+        "Qwen/Qwen3-1.7B/tokenizer.json",
+        "Qwen/Qwen3-1.7B/tokenizer_config.json",
+        "Qwen/Qwen3-1.7B/vocab.json"
+      ]
+    }
+  },
+  "args": {
+    "--device": "cpu",
+    "--dtype": "float32",
+    "--max-model-len": 2048,
+    "--reasoning": "off"
+  },
+  "env": {
+    "HF_HUB_OFFLINE": "1"
+  }
+}

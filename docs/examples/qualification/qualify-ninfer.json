@@ -1,0 +1,20 @@
+{
+  "version": "2027-01-01.4+b2102b3",
+  "definition": "../engines/ninfer.json",
+  "binary": "/opt/ninfer/ninfer-serve",
+  "cwd": "/opt/ninfer",
+  "engineConfig": {
+    "servedModelName": "qwen4-ninfer",
+    "model": "/models/base.ninfer",
+    "assets": {
+      "weights": ["/models/base.ninfer"],
+      "ngram": ["/models/table.ninfer"]
+    }
+  },
+  "args": {
+    "--model-id": "qwen4-ninfer",
+    "--max-concurrency": 1,
+    "--max-context": 8192
+  },
+  "reasoningEffort": "none"
+}
