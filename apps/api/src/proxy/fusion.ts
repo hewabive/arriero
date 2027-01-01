@@ -8,11 +8,11 @@ import type {
 } from "@arriero/core";
 
 import { adapterForProtocol } from "./protocol-adapters.js";
+import { requestAdmission } from "./request-admission.js";
 import {
   MemoryPlanBlockedError,
-  requestAdmission,
-} from "./request-admission.js";
-import type { DomainLease } from "./domain-coordinator.js";
+  type DomainLease,
+} from "./domain-coordinator.js";
 import { apiProxyForwardUrl } from "./forwarder.js";
 import {
   buildApiProxyPlanContext,

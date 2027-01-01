@@ -230,6 +230,45 @@ test("preempts a busy lower-priority holder that blocks the fit", () => {
   );
 });
 
+test("preemption follows aliases of the victim without interrupting another router model", () => {
+  const peer = (id: string, model: string) => ({
+    ...target({
+      id,
+      instanceId: "router",
+      priority: 10,
+      state: "ready",
+      bytes: 70,
+    }),
+    model,
+  });
+  const decide = buildDomainAdmissionDecider({
+    candidateTargetId: "cand",
+    candidatePriority: 100,
+    planRequest: planRequest({
+      requestedTargetId: "cand",
+      targets: [
+        target({
+          id: "cand",
+          instanceId: "ic",
+          priority: 100,
+          state: "unloaded",
+          bytes: 50,
+        }),
+        peer("representative", "small"),
+        peer("alias", "small"),
+        peer("other", "large"),
+      ],
+    }),
+  });
+  const holders = ["alias", "other"].map((targetId) =>
+    holder({ targetId, priority: 10, running: true }),
+  );
+  assert.deepEqual(decide({ domains: ["gpu0"], holders }), {
+    type: "preempt",
+    leaseIds: ["lease-alias"],
+  });
+});
+
 test("admits once the preempted holder is suspended (memory freed)", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",

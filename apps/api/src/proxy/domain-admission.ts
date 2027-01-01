@@ -10,7 +10,7 @@ import type {
   DomainAdmissionDecision,
   DomainHolderView,
 } from "./domain-coordinator.js";
-import { planApiProxyRequest } from "./scheduler.js";
+import { displacingActions, planApiProxyRequest } from "./scheduler.js";
 
 function overlayHolderState(
   target: ApiProxyTargetPlanInput,
@@ -92,11 +92,24 @@ export function buildDomainAdmissionDecider(input: {
       return { type: "admit" };
     }
 
+    const targetsById = new Map(targets.map((target) => [target.id, target]));
+    const victims = displacingActions(plan).filter((action) =>
+      plan.preemptTargetIds.includes(action.targetId),
+    );
     const leaseIds = context.holders
-      .filter(
-        (holder) =>
-          holder.running && plan.preemptTargetIds.includes(holder.targetId),
-      )
+      .filter((holder) => {
+        if (!holder.running) return false;
+        const target = targetsById.get(holder.targetId);
+        const instanceId = holder.instanceId ?? target?.instanceId;
+        return victims.some(
+          (victim) =>
+            victim.targetId === holder.targetId ||
+            (instanceId &&
+              victim.instanceId === instanceId &&
+              (victim.type === "stop-instance" ||
+                victim.model === target?.model)),
+        );
+      })
       .map((holder) => holder.leaseId);
     if (leaseIds.length === 0) {
       return { type: "wait" };

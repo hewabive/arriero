@@ -15,6 +15,7 @@ import {
 } from "../utils/interval-loop.js";
 import {
   computeDomainCoordinator,
+  MemoryPlanBlockedError,
   type DomainLeaseMemory,
   type MemoryWatcher,
 } from "./domain-coordinator.js";
@@ -42,10 +43,21 @@ type RefreshWaiter = (
 type MemoryWaiter = {
   refresh: RefreshWaiter;
   extraTarget: ApiProxyTargetRecord | undefined;
+  invalidated: boolean;
 };
 
 const memoryWaiters = new Set<MemoryWaiter>();
 let refreshLoop: AsyncIntervalLoop | undefined;
+let refreshScheduled = false;
+
+function requestRefresh() {
+  if (refreshScheduled) return;
+  refreshScheduled = true;
+  queueMicrotask(() => {
+    refreshScheduled = false;
+    refreshLoop?.runNow();
+  });
+}
 
 function waitersByExtraTarget(): MemoryWaiter[][] {
   const groups = new Map<string | undefined, MemoryWaiter[]>();
@@ -61,13 +73,15 @@ function waitersByExtraTarget(): MemoryWaiter[][] {
 async function refreshMemoryWaiters() {
   await Promise.all(
     waitersByExtraTarget().map(async (waiters) => {
+      for (const waiter of waiters) waiter.invalidated = false;
       const snapshot = await buildApiProxyPlanRequest({
         mode: "request",
         residency: "prompt",
         extraTarget: waiters[0]?.extraTarget,
       });
       for (const waiter of waiters) {
-        if (memoryWaiters.has(waiter)) waiter.refresh(snapshot);
+        if (!waiter.invalidated && memoryWaiters.has(waiter))
+          waiter.refresh(snapshot);
       }
       computeDomainCoordinator.scheduleAdmission();
     }),
@@ -78,7 +92,7 @@ function watchMemory(
   extraTarget: ApiProxyTargetRecord | undefined,
   refresh: RefreshWaiter,
 ): MemoryWatcher {
-  const waiter = { refresh, extraTarget };
+  const waiter = { refresh, extraTarget, invalidated: false };
   memoryWaiters.add(waiter);
   refreshLoop ??= createAsyncIntervalLoop(refreshMemoryWaiters, {
     intervalMs: 500,
@@ -86,7 +100,10 @@ function watchMemory(
     onError: (err) => logger.warn({ err }, "memory queue refresh failed"),
   });
   return {
-    refresh: () => refreshLoop?.runNow(),
+    refresh: (discardPendingRead) => {
+      if (discardPendingRead) waiter.invalidated = true;
+      requestRefresh();
+    },
     stop: () => {
       memoryWaiters.delete(waiter);
       if (!memoryWaiters.size) {
@@ -132,8 +149,6 @@ function displacedInstances(plan: ApiProxySchedulerPlan) {
     displacingActions(plan).flatMap((action) => action.instanceId ?? []),
   );
 }
-
-export class MemoryPlanBlockedError extends Error {}
 
 export function requestAdmission(
   context: Awaited<ReturnType<typeof buildApiProxyPlanContext>>,
@@ -234,28 +249,23 @@ export function requestAdmission(
       throw new MemoryPlanBlockedError(blockedPlanReason(preview.plan));
     }
     if (!slots && !domains.length) return null;
-    try {
-      return await computeDomainCoordinator.acquire({
-        domains,
-        slots,
-        requestId,
-        memory,
-        targetId: target.id,
-        priority: target.priority,
-        preemptible,
-        continuation,
-        signal: signal
-          ? AbortSignal.any([signal, invalid.signal])
-          : invalid.signal,
-        decide: (state) => {
-          if (!preview.plan.ok && mode !== "fusion") return { type: "wait" };
-          return decide(state);
-        },
-      });
-    } catch (error) {
-      invalid.signal.throwIfAborted();
-      throw error;
-    }
+    return computeDomainCoordinator.acquire({
+      domains,
+      slots,
+      requestId,
+      memory,
+      targetId: target.id,
+      priority: target.priority,
+      preemptible,
+      continuation,
+      signal: signal
+        ? AbortSignal.any([signal, invalid.signal])
+        : invalid.signal,
+      decide: (state) => {
+        if (!preview.plan.ok && mode !== "fusion") return { type: "wait" };
+        return decide(state);
+      },
+    });
   }
   return { domains, updatePlan, preemptible, acquire, preview: () => preview };
 }

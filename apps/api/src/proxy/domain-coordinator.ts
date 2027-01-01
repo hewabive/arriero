@@ -6,6 +6,7 @@ import { newId } from "../utils/id.js";
 export type DomainHolderView = {
   leaseId: string;
   targetId: string;
+  instanceId?: string | undefined;
   priority: number;
   preemptible: boolean;
   running: boolean;
@@ -21,7 +22,10 @@ export type DomainAdmissionDecision =
   | { type: "preempt"; leaseIds: string[] }
   | { type: "wait" };
 
-export type MemoryWatcher = { refresh: () => void; stop: () => void };
+export type MemoryWatcher = {
+  refresh: (discardPendingRead: boolean) => void;
+  stop: () => void;
+};
 
 export type DomainLeaseMemory = {
   instanceId: string;
@@ -59,6 +63,8 @@ export class ResourceLeaseAbortedError extends Error {
     this.name = "ResourceLeaseAbortedError";
   }
 }
+
+export class MemoryPlanBlockedError extends Error {}
 
 export function instanceSlotDomain(instance: string) {
   return "slots/" + instance;
@@ -330,14 +336,9 @@ export class ComputeDomainCoordinator {
       for (const candidate of candidates) {
         const overlapping = this.holdersOnDomains(candidate.domains);
         const memory = candidate.memory;
-        if (memory) {
-          if (memory.residency === "stale" || draining.has(memory.instanceId))
-            continue;
-          if (residencyOutdated(candidate, memory, overlapping)) {
-            memory.residency = "stale";
-            continue;
-          }
-        }
+        if (memory && draining.has(memory.instanceId)) continue;
+        if (memory && residencyOutdated(candidate, memory, overlapping))
+          memory.residency = "stale";
         if (
           overlapping.some((holder) => holder.targetId === MAINTENANCE_TARGET)
         ) {
@@ -357,16 +358,20 @@ export class ComputeDomainCoordinator {
             lease !== candidate &&
             domainsOverlap(lease.domains, candidate.domains),
         );
-        const decision = candidate.decide({
-          domains: candidate.domains,
-          holders: [...yielded, ...overlapping].map((holder) => ({
-            leaseId: holder.id,
-            targetId: holder.targetId,
-            priority: holder.priority,
-            preemptible: holder.preemptible,
-            running: holder.status === "holding",
-          })),
-        });
+        const decision: DomainAdmissionDecision =
+          memory?.residency === "stale"
+            ? { type: "wait" }
+            : candidate.decide({
+                domains: candidate.domains,
+                holders: [...yielded, ...overlapping].map((holder) => ({
+                  leaseId: holder.id,
+                  targetId: holder.targetId,
+                  instanceId: holder.memory?.instanceId,
+                  priority: holder.priority,
+                  preemptible: holder.preemptible,
+                  running: holder.status === "holding",
+                })),
+              });
 
         if (decision.type === "admit") {
           this.promote(candidate);
@@ -412,10 +417,16 @@ export class ComputeDomainCoordinator {
     if (memory) this.releases.set(memory.instanceId, performance.now());
   }
 
-  private refreshWaiters({ memory, domains }: InternalDomainLease) {
+  private refreshWaiters({ memory, domains, targetId }: InternalDomainLease) {
     if (memory && this.busyInstanceIds().has(memory.instanceId)) return;
+    const maintenance = targetId === MAINTENANCE_TARGET;
+    const residencyMayHaveChanged = maintenance || memory?.residency === "cold";
     for (const waiter of this.waiters) {
-      if (domainsOverlap(waiter.domains, domains)) waiter.watcher?.refresh();
+      if (!waiter.memory || !domainsOverlap(waiter.domains, domains)) continue;
+      if (maintenance || (memory && waiter.memory.residency === "cold")) {
+        waiter.memory.residency = "stale";
+      }
+      waiter.watcher?.refresh(residencyMayHaveChanged);
     }
   }
 
@@ -454,8 +465,8 @@ export class ComputeDomainCoordinator {
       internal.fail = (error) => reject(error);
     });
 
-    this.scheduleAdmission();
     this.refreshWaiters(internal);
+    this.scheduleAdmission();
     return promise;
   }
 
@@ -468,8 +479,8 @@ export class ComputeDomainCoordinator {
     this.holders = this.holders.filter((lease) => lease !== internal);
     this.waiters = this.waiters.filter((lease) => lease !== internal);
     this.detachListeners(internal);
-    this.scheduleAdmission();
     this.refreshWaiters(internal);
+    this.scheduleAdmission();
   }
 
   private wireAbort(internal: InternalDomainLease) {
@@ -509,7 +520,12 @@ export class ComputeDomainCoordinator {
     internal.admit = null;
     internal.fail = null;
     this.detachListeners(internal);
-    fail?.(new ResourceLeaseAbortedError(internal.id));
+    const reason = internal.signal?.reason;
+    fail?.(
+      reason instanceof MemoryPlanBlockedError
+        ? reason
+        : new ResourceLeaseAbortedError(internal.id),
+    );
     this.scheduleAdmission();
   }
 }

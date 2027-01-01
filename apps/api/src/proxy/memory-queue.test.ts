@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 
 import { config } from "../config.js";
@@ -192,18 +192,21 @@ test(
     await t.test(
       "cancel on admission releases the lease before model startup",
       async (t) => {
-        const maintenance = computeDomainCoordinator.tryAcquireMaintenance([
-          "host",
-        ]);
-        assert.ok(maintenance);
-        t.after(() => maintenance.release());
+        const holder = await computeDomainCoordinator.acquire({
+          targetId: "active",
+          domains: ["host"],
+          priority: 150,
+          preemptible: false,
+          decide: () => ({ type: "admit" }),
+        });
+        t.after(() => holder.release());
         const pending = chat("first", "canceled-on-admission");
         await until(() =>
           computeDomainCoordinator.wantedTargetIds().has(first),
         );
         const entry = apiProxyInflight.snapshotByModel().get("first")?.[0];
         assert.ok(entry);
-        maintenance.release();
+        holder.release();
         assert.ok(computeDomainCoordinator.busyTargetIds().has(first));
         const control = await apiProxyInflight.requestControl(
           entry.id,
@@ -447,6 +450,33 @@ test(
     }
 
     await t.test(
+      "a budget reduction just before release keeps the cold waiter off the idle lease",
+      async (t) => {
+        await reset();
+        updateMemoryPool("host", { capacityBytes: 180 });
+        updateApiProxyTarget(next, { priority: 150, idleUnloadMs: 350 });
+        const cancel = new AbortController();
+        t.after(() => {
+          release();
+          cancel.abort();
+          updateApiProxyTarget(next, { priority: 100, idleUnloadMs: null });
+        });
+        const stream = (await chat("next", "first")).text();
+        const waiting = chat("peer", "after-release", cancel.signal);
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        updateMemoryPool("host", { capacityBytes: 100 });
+        release();
+        await stream;
+        assert.ok(!computeDomainCoordinator.busyTargetIds().has(peer));
+        t.after(startApiProxyIdleMaintenanceLoop({ intervalMs: 50 }));
+        await until(() => getInstance("next")?.status === "exited");
+        const result = await waiting;
+        assert.equal(result.status, 200);
+        assert.match(await result.text(), /after-release/);
+      },
+    );
+
+    await t.test(
       "an idle timeout can free a protected resident for a waiting peer",
       async (t) => {
         await reset();
@@ -595,11 +625,67 @@ test(
       });
     }
 
+    async function suspendStream(t: TestContext, modelId: string) {
+      await reset();
+      const low = await seedLlama(modelId, "preemptible");
+      updateApiProxyTarget(low, { priority: 10 });
+      const cancel = new AbortController();
+      t.after(() => {
+        cancel.abort();
+        release();
+      });
+      const pending = chat(modelId, "first", cancel.signal);
+      await until(() => readFileSync(arrivals, "utf8") === "first\n");
+      const branch = await fusion(AbortSignal.timeout(8500));
+      assert.ok(branch.ok, JSON.stringify(branch));
+      assert.ok(computeDomainCoordinator.wantedTargetIds().has(low));
+      assert.ok(!computeDomainCoordinator.busyTargetIds().has(low));
+      return { low, pending };
+    }
+
     await t.test(
-      "a preempted stream waits without a lease until the higher priority Fusion model idles out",
+      "a suspended stream reports a newly impossible memory plan without blaming the client",
+      async (t) => {
+        const { low, pending } = await suspendStream(t, "suspended");
+        updateMemoryPool("host", { capacityBytes: 60 });
+        await until(() => !computeDomainCoordinator.wantedTargetIds().has(low));
+        const result = await pending;
+        assert.equal(result.status, 503);
+        assert.match(await result.text(), /arriero_proxy_plan_blocked/);
+        const trace = listApiProxyTraces({ modelId: "suspended" })[0];
+        assert.equal(trace?.errorCode, "arriero_proxy_plan_blocked");
+        assert.match(trace?.errorMessage ?? "", /does not fit/);
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nfusion\n");
+      },
+    );
+    await t.test("an operator can cancel a suspended stream", async (t) => {
+      const modelId = "cancel-suspended";
+      const { low, pending } = await suspendStream(t, modelId);
+      const entry = apiProxyInflight.snapshotByModel().get(modelId)?.[0];
+      assert.ok(entry);
+      const control = await apiProxyInflight.requestControl(entry.id, "cancel");
+      assert.equal(control.status, "ok");
+      const result = await pending;
+      assert.equal(result.status, 499);
+      assert.equal(await result.text(), "");
+      const trace = listApiProxyTraces({ modelId })[0];
+      assert.equal(trace?.errorCode, apiProxyClientAbortErrorCode);
+      assert.match(trace?.errorMessage ?? "", /Operator canceled/);
+      assert.ok(!computeDomainCoordinator.wantedTargetIds().has(low));
+    });
+
+    await t.test(
+      "Fusion preempts through a second alias and the stream resumes after idle unload",
       async (t) => {
         await reset();
         const low = await seedLlama("background", "preemptible");
+        const alias = createApiProxyQuickRoute({
+          modelId: "aa",
+          targetName: "aa",
+          endpointId: instanceEndpointId("background"),
+          model: null,
+        }).target.id;
+        updateApiProxyTarget(alias, { priority: 10 });
         updateApiProxyTarget(low, { priority: 10 });
         updateApiProxyTarget(peer, { idleUnloadMs: 800 });
         const cancel = new AbortController();

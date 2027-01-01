@@ -20,11 +20,12 @@ import {
 import { getApiEndpointById } from "./endpoints.js";
 import { externalEndpointTarget } from "./external-target.js";
 import { resolvePassthroughModel } from "./passthrough.js";
+import { requestAdmission } from "./request-admission.js";
 import {
+  attachLeaseRelease,
   MemoryPlanBlockedError,
-  requestAdmission,
-} from "./request-admission.js";
-import { attachLeaseRelease, type DomainLease } from "./domain-coordinator.js";
+  type DomainLease,
+} from "./domain-coordinator.js";
 import { buildThinkForceAnswerTail } from "./force-answer.js";
 import { apiProxyForwardUrl, forwardApiProxyRequest } from "./forwarder.js";
 import {
@@ -1604,6 +1605,15 @@ export async function serveResolvedTarget(input: {
     const finishSignal = inflight.controlSignal("finish");
     const operatorStop = AbortSignal.any([cancelSignal, finishSignal]);
     const readinessSignal = AbortSignal.any([c.req.raw.signal, operatorStop]);
+    const readinessFailure = (diagnostic: ApiProxyProtocolDiagnostic) => {
+      if (!operatorStop.aborted) applyTraceDiagnostic(trace, diagnostic);
+      const response = adapter.diagnosticError(route.request, diagnostic);
+      return {
+        status: response.status,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(response.body),
+      };
+    };
     let readyFromPlanContext = true;
     const final = await runResumableForward({
       makeReady: async () => {
@@ -1618,21 +1628,7 @@ export async function serveResolvedTarget(input: {
         if (execution.ok) {
           return { ok: true };
         }
-        if (!operatorStop.aborted) {
-          applyTraceDiagnostic(trace, execution.diagnostic);
-        }
-        const response = adapter.diagnosticError(
-          route.request,
-          execution.diagnostic,
-        );
-        return {
-          ok: false,
-          final: {
-            status: response.status,
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(response.body),
-          },
-        };
+        return { ok: false, final: readinessFailure(execution.diagnostic) };
       },
       attempt: (tail) => {
         markDispatched();
@@ -1691,6 +1687,11 @@ export async function serveResolvedTarget(input: {
           body: JSON.stringify(response.body),
         };
       },
+    }).catch((error: unknown) => {
+      if (!(error instanceof MemoryPlanBlockedError)) throw error;
+      return readinessFailure(
+        planBlockedDiagnostic(route.request.modelId, error.message),
+      );
     });
 
     trace.usage = resumableTraceUsage(
@@ -1721,7 +1722,9 @@ export async function serveResolvedTarget(input: {
         task,
         response: clientAbortResponse({
           trace,
-          message: clientAbortMessage,
+          message: cancelSignal.aborted
+            ? `Operator canceled request for model ${route.request.modelId}`
+            : clientAbortMessage,
           responsePlan,
           partialBody,
         }),

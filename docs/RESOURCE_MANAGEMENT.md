@@ -122,9 +122,12 @@ For a blocked request the proxy checks whether the target would fit by itself
 in every pool, after reserves. A missing target, an error state or a draw above
 that budget fails immediately with HTTP 503. If only other residents prevent
 the fit, the request waits without holding a slot. Its priority and enqueue time
-survive plan refreshes. The queue refreshes as soon as an instance finishes its
-last leased request or maintenance ends. A shared refresh every 500 ms also picks
-up changes in usage and budgets made outside the proxy. A protected resident with no
+survive plan refreshes. When an instance finishes its last leased request, queued
+loads must recheck the fit before taking a lease. A cold start or maintenance
+can change residency, so the queue discards probes that began before either
+finished. Short requests to an already resident model can share an ongoing probe.
+A shared refresh every 500 ms also picks up changes in usage and budgets made
+outside the proxy. A protected resident with no
 idle timeout can block a request until an operator frees memory or changes the
 budget. The client can disconnect while waiting.
 An operator can also use **Cancel** on the queued request. The proxy records
@@ -232,10 +235,12 @@ admission plan, so it reflects the *planned* displacement.
 
 The fairness window governs dispatch order. It sets no deadline on a running
 generation and cannot override priority, pins or eviction policy. Unlike an
-ordinary request, a blocked Fusion branch can signal a lower-priority preemptible
-holder when the memory plan requires it. The swap waits for the holder to yield or
-finish. A suspended stream rejoins the memory queue and needs a fresh fit before
-regaining its lease.
+ordinary request, a blocked Fusion branch can signal lower-priority preemptible
+holders across the affected instance's aliases. For a router model unload, only
+aliases of that model are affected. The swap waits for holders to yield or finish.
+A suspended stream rejoins the memory queue and needs a fresh fit before regaining
+its lease. If its own draw now exceeds the budget, the proxy reports HTTP 503
+with `arriero_proxy_plan_blocked`, just as it would on initial admission.
 
 ## How it was built (and what the seams are)
 

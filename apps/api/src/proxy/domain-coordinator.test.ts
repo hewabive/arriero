@@ -428,6 +428,58 @@ test("only idle unload can pass a waiter and it still excludes live leases", asy
 
 const unwatched = () => ({ refresh: () => undefined, stop: () => undefined });
 
+test("a cold waiter cannot use the fit it saw while a higher priority model was loading", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const loading = await coord.acquire({
+    ...req({ targetId: "a", priority: 150, decide: alwaysAdmit }),
+    memory: {
+      instanceId: "a",
+      residency: "cold",
+      displacedInstances: new Set(),
+      watch: unwatched,
+    },
+  });
+  const refreshes: boolean[] = [];
+  const memory: DomainLeaseMemory = {
+    instanceId: "b",
+    residency: "cold",
+    displacedInstances: new Set(),
+    watch: () => ({
+      refresh: (discard) => refreshes.push(discard),
+      stop: () => undefined,
+    }),
+  };
+  let fits = true;
+  const waiting = track(
+    coord.acquire({
+      ...req({
+        targetId: "b",
+        priority: 100,
+        decide: (context) =>
+          fits ? admitIfNoRunning(context) : { type: "wait" },
+      }),
+      memory,
+    }),
+  );
+  loading.release();
+  await flush();
+  assert.deepEqual(refreshes, [true]);
+  assert.equal(waiting.done, false);
+  assert.equal(memory.residency, "stale");
+  fits = false;
+  memory.residency = "cold";
+  coord.scheduleAdmission();
+  const idle = coord.tryAcquireMaintenance(["gpu0"], { ignoreWaiters: true });
+  assert.ok(idle);
+  idle.release();
+  fits = true;
+  memory.residency = "cold";
+  coord.scheduleAdmission();
+  await flush();
+  assert.ok(waiting.value);
+  waiting.value.release();
+});
+
 test("waiters refresh when an instance goes idle or maintenance ends", async () => {
   const coord = new ComputeDomainCoordinator();
   const resident = (domains = ["gpu0"]) =>
@@ -440,7 +492,7 @@ test("waiters refresh when an instance goes idle or maintenance ends", async () 
         watch: unwatched,
       },
     });
-  let refreshes = 0;
+  const refreshes: boolean[] = [];
   const abort = new AbortController();
   assert.equal(coord.releasedAt("a"), -Infinity);
   const first = await resident();
@@ -457,23 +509,21 @@ test("waiters refresh when an instance goes idle or maintenance ends", async () 
       residency: "cold",
       displacedInstances: new Set(["a"]),
       watch: () => ({
-        refresh: () => {
-          refreshes++;
-        },
+        refresh: (discard) => refreshes.push(discard),
         stop: () => undefined,
       }),
     },
   });
   first.release();
-  assert.equal(refreshes, 0);
+  assert.deepEqual(refreshes, []);
   const before = performance.now();
   second.release();
-  assert.equal(refreshes, 1);
+  assert.deepEqual(refreshes, [false]);
   assert.ok(coord.releasedAt("a") >= before);
   (await resident(["gpu1"])).release();
-  assert.equal(refreshes, 1);
+  assert.deepEqual(refreshes, [false]);
   coord.tryAcquireMaintenance(["gpu0"], { ignoreWaiters: true })?.release();
-  assert.equal(refreshes, 2);
+  assert.deepEqual(refreshes, [false, true]);
   abort.abort();
   await assert.rejects(waiting, ResourceLeaseAbortedError);
 });
