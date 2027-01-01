@@ -8,11 +8,14 @@ import type {
 } from "@arriero/core";
 
 import { adapterForProtocol } from "./protocol-adapters.js";
-import { requestAdmission } from "./request-admission.js";
+import {
+  MemoryPlanBlockedError,
+  requestAdmission,
+} from "./request-admission.js";
 import type { DomainLease } from "./domain-coordinator.js";
 import { apiProxyForwardUrl } from "./forwarder.js";
 import {
-  buildApiProxyPlanRequest,
+  buildApiProxyPlanContext,
   getApiProxyPlanPreview,
 } from "./idle-maintenance.js";
 import { apiProxyInflight } from "./inflight.js";
@@ -127,18 +130,25 @@ async function runModelSubRequest(
     return fail(apiProxyReservationDiagnostic(reservation));
   }
 
-  const { request: planRequest } = await buildApiProxyPlanRequest({
+  const planContext = await buildApiProxyPlanContext({
     mode: "request",
     requestedTargetId: target.id,
   });
-  const { domains, acquire } = requestAdmission(planRequest, target, "fusion");
+  const { domains, acquire } = requestAdmission(planContext, target, "fusion");
   let lease: DomainLease | null;
   try {
     lease = await acquire(
       isToolContinuation(input.operation, input.body),
       input.signal,
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof MemoryPlanBlockedError) {
+      return fail({
+        status: 503,
+        code: "arriero_proxy_plan_blocked",
+        message: error.message,
+      });
+    }
     return fail({
       status: 503,
       code: "arriero_proxy_upstream_error",

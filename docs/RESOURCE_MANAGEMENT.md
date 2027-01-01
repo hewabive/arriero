@@ -116,9 +116,15 @@ planning (evict the preemptible tier).
 
 Truly-external usage (a game, a foreign process — not a arriero instance)
 never enters the ledger; the static `reservedBytes` is the only buffer against it
-in v1 (live NVML subtraction is a v2 concern). When a request cannot fit
-and the obstacle is immovable/protected, it queues and waits rather than 503-ing;
-the wait is bounded only by the request's own timeout/abort.
+in v1 (live NVML subtraction is a v2 concern).
+
+For a blocked request the proxy checks whether the target would fit by itself
+in every pool, after reserves. A missing target, an error state or a draw above
+that budget fails immediately with HTTP 503. If only other residents prevent
+the fit, the request keeps its place in the domain queue without holding a slot.
+One shared refresh checks the waiting requests against current usage and budgets,
+including changes outside the proxy. The client can cancel while waiting.
+The proxy records the plan at admission and verifies the swap again before eviction.
 
 ## How the axes drive the proxy
 
@@ -203,10 +209,9 @@ and `queueMs`, surfaced in the Stats traces tooltip, so a failed battle is diagn
 admission plan, so it reflects the *planned* displacement.
 
 **Deferred (await a real signal, not intuition):**
-- The gateway 503s pre-lease on a blocked initial preview (`gateway.ts`), computed
-  without `allowBusyEviction`; a busy-saturation request the coordinator *could* resolve
-  by preemption never reaches the queue. Idle eviction (the symptom above) passes the
-  gate, so this only bites when every resident is busy.
+- If all possible victims are busy on arrival, `request-admission.ts` queues
+  the request until a plan fits with idle eviction alone. Allowing this wait
+  to interrupt an active generation is a separate policy decision.
 - True time-slicing across N>capacity hot models: the affinity-fairness ordering exists,
   but a starved swap waiter still can't evict a wanted resident (layer 1 protects it),
   so genuine over-subscription does not round-robin yet.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  fitsWithoutOtherResidents,
   planApiProxyIdleMaintenance,
   planApiProxyRequest,
 } from "./scheduler.js";
@@ -495,6 +496,47 @@ test("planApiProxyRequest evicts across split pools (memory)", () => {
     ["unload-model", "load-model", "wait-model-ready", "route-request"],
   );
   assert.equal(plan.actions[0]?.targetId, "batch");
+});
+
+test("only a valid target that fits each empty pool can wait for memory", () => {
+  const request = planRequest({
+    mode: "request",
+    requestedTargetId: "chat",
+    now: "2026-05-30T10:00:00.000Z",
+    pools: [
+      { poolId: "gpu0", kind: "gpu", budgetBytes: 100, usedByOthersBytes: 90 },
+      { poolId: "host", kind: "host", budgetBytes: 50, usedByOthersBytes: 50 },
+    ],
+    targets: [
+      target({
+        id: "chat",
+        name: "Chat",
+        instanceId: "instance",
+        model: "model",
+        priority: 100,
+        state: "stopped",
+        draws: [
+          { poolId: "gpu0", bytes: 90 },
+          { poolId: "host", bytes: 30 },
+          { poolId: "host", bytes: 20 },
+        ],
+      }),
+    ],
+  });
+  assert.equal(planApiProxyRequest(request).ok, false);
+  assert.equal(fitsWithoutOtherResidents(request), true);
+  assert.equal(fitsWithoutOtherResidents({ ...request, targets: [] }), false);
+  assert.equal(
+    fitsWithoutOtherResidents({ ...request, pools: request.pools.slice(0, 1) }),
+    false,
+  );
+  const [candidate] = request.targets;
+  assert.ok(candidate?.runtime);
+  candidate.runtime.state = "error";
+  assert.equal(fitsWithoutOtherResidents(request), false);
+  candidate.runtime.state = "stopped";
+  candidate.draws.push({ poolId: "host", bytes: 1 });
+  assert.equal(fitsWithoutOtherResidents(request), false);
 });
 
 test("planApiProxyRequest queues when immovable usage leaves no room (memory)", () => {

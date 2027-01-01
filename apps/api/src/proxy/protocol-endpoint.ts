@@ -20,7 +20,10 @@ import {
 import { getApiEndpointById } from "./endpoints.js";
 import { externalEndpointTarget } from "./external-target.js";
 import { resolvePassthroughModel } from "./passthrough.js";
-import { requestAdmission } from "./request-admission.js";
+import {
+  MemoryPlanBlockedError,
+  requestAdmission,
+} from "./request-admission.js";
 import { attachLeaseRelease, type DomainLease } from "./domain-coordinator.js";
 import { buildThinkForceAnswerTail } from "./force-answer.js";
 import { apiProxyForwardUrl, forwardApiProxyRequest } from "./forwarder.js";
@@ -989,6 +992,7 @@ export async function serveResolvedTarget(input: {
     getTarget,
     getPlanPreview: () => Promise.resolve(planContext.preview),
     allowReadinessActions: true,
+    allowMemoryWait: planContext.canWaitForMemory,
     targetIdOverride: route.targetId,
   });
   if (!decision.ok) {
@@ -1000,10 +1004,55 @@ export async function serveResolvedTarget(input: {
     );
   trace.targetId = decision.target.id;
   trace.targetName = decision.target.name;
-  trace.schedulerActions = [...decision.preview.plan.actions];
+  inflight.setTarget(decision.target.id);
+
+  const queueStart = performance.now();
+  const markQueueResolved = () => {
+    if (trace.queueMs === null) {
+      trace.queueMs = Math.round(performance.now() - queueStart);
+    }
+  };
+  const resumableCodec =
+    operationSpec?.resumable &&
+    adapter.resumable &&
+    !requestBreaksStreamReconstruction(route.request.body)
+      ? adapter.resumable
+      : null;
+  const admission = requestAdmission(
+    planContext,
+    decision.target,
+    resumableCodec ? "resumable" : "plain",
+  );
+  const { domains, preemptible: leasePreemptible } = admission;
+  let lease: DomainLease | null;
+  try {
+    lease = await admission.acquire(
+      inflight.isContinuation(),
+      c.req.raw.signal,
+    );
+  } catch (error) {
+    markQueueResolved();
+    if (error instanceof MemoryPlanBlockedError) {
+      return diagnose({
+        status: 503,
+        code: "arriero_proxy_plan_blocked",
+        param: "model",
+        message: `Cannot route model ${route.request.modelId}: ${error.message}.`,
+      });
+    }
+    return diagnose({
+      status: 503,
+      code: "arriero_proxy_upstream_unavailable",
+      param: "model",
+      message: `Request for model ${route.request.modelId} was aborted while queued.`,
+    });
+  }
+  markQueueResolved();
+  const admittedPreview = admission.preview();
+  trace.schedulerActions = [...admittedPreview.plan.actions];
   trace.displacedTargetIds = [
     ...new Set(
-      decision.preview.plan.actions
+      admittedPreview.plan.actions
         .filter(
           (action) =>
             (action.type === "unload-model" ||
@@ -1013,42 +1062,6 @@ export async function serveResolvedTarget(input: {
         .map((action) => action.targetId),
     ),
   ];
-  inflight.setTarget(decision.target.id);
-
-  const queueStart = performance.now();
-  const markQueueResolved = () => {
-    if (trace.queueMs === null) {
-      trace.queueMs = Math.round(performance.now() - queueStart);
-    }
-  };
-  const planRequest = planContext.request;
-  const resumableCodec =
-    operationSpec?.resumable &&
-    adapter.resumable &&
-    !requestBreaksStreamReconstruction(route.request.body)
-      ? adapter.resumable
-      : null;
-  const {
-    domains,
-    preemptible: leasePreemptible,
-    acquire,
-  } = requestAdmission(
-    planRequest,
-    decision.target,
-    resumableCodec ? "resumable" : "plain",
-  );
-  let lease: DomainLease | null;
-  try {
-    lease = await acquire(inflight.isContinuation(), c.req.raw.signal);
-  } catch {
-    return diagnose({
-      status: 503,
-      code: "arriero_proxy_upstream_unavailable",
-      param: "model",
-      message: `Request for model ${route.request.modelId} was aborted while queued.`,
-    });
-  }
-  markQueueResolved();
 
   let dispatchedAt: number | null = null;
   const markDispatched = () => {
@@ -1110,7 +1123,7 @@ export async function serveResolvedTarget(input: {
       return c.json(response.body, response.status);
     }
 
-    const execution = await makeTargetReady(decision.preview, discardSignal);
+    const execution = await makeTargetReady(admittedPreview, discardSignal);
     if (discardSignal.aborted) {
       return clientAbortResponse({
         trace,
@@ -1594,7 +1607,7 @@ export async function serveResolvedTarget(input: {
     const final = await runResumableForward({
       makeReady: async () => {
         const initialPreview = readyFromPlanContext
-          ? planContext.preview
+          ? admittedPreview
           : await freshRequestPreview();
         readyFromPlanContext = false;
         const execution = await makeTargetReady(

@@ -318,6 +318,21 @@ export type PlanRequestOptions = {
   allowBusyEviction?: boolean;
 };
 
+export function fitsWithoutOtherResidents(
+  request: ApiProxySchedulerPlanRequest,
+): boolean {
+  const target = request.targets.find(
+    (t) => t.id === request.requestedTargetId,
+  );
+  if (!target?.instanceId || !target.draws.length || !request.pools.length)
+    return false;
+  return planApiProxyRequest({
+    ...request,
+    targets: [target],
+    pools: request.pools.map((pool) => ({ ...pool, usedByOthersBytes: 0 })),
+  }).ok;
+}
+
 export function planApiProxyRequest(
   request: ApiProxySchedulerPlanRequest,
   options: PlanRequestOptions = {},

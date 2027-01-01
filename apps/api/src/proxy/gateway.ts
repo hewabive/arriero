@@ -31,6 +31,7 @@ export async function prepareApiProxyProtocolGatewayRequest(input: {
   getTarget: (targetId: string) => ApiProxyTargetRecord | null;
   getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>;
   allowReadinessActions?: boolean | undefined;
+  allowMemoryWait?: boolean;
   targetIdOverride?: string | null | undefined;
 }): Promise<ApiProxyProtocolGatewayDecision> {
   const targetId = input.targetIdOverride ?? input.request.model.targetId;
@@ -60,7 +61,7 @@ export async function prepareApiProxyProtocolGatewayRequest(input: {
   }
 
   const preview = await input.getPlanPreview(target.id);
-  if (!preview.plan.ok) {
+  if (!preview.plan.ok && !input.allowMemoryWait) {
     return {
       ok: false,
       diagnostic: {

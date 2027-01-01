@@ -26,6 +26,7 @@ import {
   proxyEngineGates,
   schedulerTargetPreemptible,
 } from "./engine-capabilities.js";
+import type { ResidencyFreshness } from "./instance-health-cache.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
 import {
   activeInstanceRequests,
@@ -34,6 +35,7 @@ import {
 import { computeDomains } from "./resource-domains.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
 import {
+  fitsWithoutOtherResidents,
   planApiProxyIdleMaintenance,
   planApiProxyRequest,
 } from "./scheduler.js";
@@ -55,7 +57,7 @@ type PlanInput = {
   requestedTargetId?: string | undefined;
   preferredTargetId?: string | undefined;
   extraTarget?: ApiProxyTargetRecord | undefined;
-  residency?: "cached" | "live" | undefined;
+  residency?: ResidencyFreshness | undefined;
   forExecution?: boolean;
 };
 
@@ -180,6 +182,8 @@ export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   preview: ApiProxyPlanPreview;
+  canWaitForMemory: boolean;
+  extraTarget: ApiProxyTargetRecord | undefined;
 }> {
   const { request, runtime } = await buildApiProxyPlanRequest(input);
   const plan =
@@ -194,7 +198,15 @@ export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
     runtime: runtime.snapshot,
     plan,
   };
-  return { request, runtime, preview };
+  const canWaitForMemory =
+    input.mode === "request" && !plan.ok && fitsWithoutOtherResidents(request);
+  return {
+    request,
+    runtime,
+    preview,
+    canWaitForMemory,
+    extraTarget: input.extraTarget,
+  };
 }
 
 export async function getApiProxyPlanPreview(input: PlanInput) {

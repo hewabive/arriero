@@ -224,7 +224,7 @@ export class ComputeDomainCoordinator {
     );
   }
 
-  private scheduleAdmission() {
+  scheduleAdmission() {
     let progressed = true;
     while (progressed) {
       progressed = false;
