@@ -122,8 +122,9 @@ For a blocked request the proxy checks whether the target would fit by itself
 in every pool, after reserves. A missing target, an error state or a draw above
 that budget fails immediately with HTTP 503. If only other residents prevent
 the fit, the request waits without holding a slot. Its priority and enqueue time
-survive plan refreshes. A shared refresh every 500 ms picks up changes in usage
-and budgets, including changes outside the proxy. A protected resident with no
+survive plan refreshes. The queue refreshes as soon as an instance finishes its
+last leased request or maintenance ends. A shared refresh every 500 ms also picks
+up changes in usage and budgets made outside the proxy. A protected resident with no
 idle timeout can block a request until an operator frees memory or changes the
 budget. The client can disconnect while waiting.
 An operator can also use **Cancel** on the queued request. The proxy records
@@ -133,7 +134,10 @@ The lease tracks only the evictions still pending. Once a displaced instance rel
 alongside the stream, its requests can run without waiting for that stream to end.
 
 Queued and suspended requests count as demand. Only live holders, other active
-requests and engine probes establish that a resident is busy. A configured idle
+requests and engine probes establish that a resident is busy. An engine can still
+report a slot as busy when its probe began before the lease ended or within 500 ms
+after. The queue attributes that slot to the finished request, so a starved swap
+keeps its place ahead of refills. A configured idle
 timeout can unload a resident even if another model is waiting for the pool.
 Idle maintenance still checks for live leases and requests across aliases.
 During release activation, queue refreshes and idle timeouts on pools with

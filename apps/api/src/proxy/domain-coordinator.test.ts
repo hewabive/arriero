@@ -194,8 +194,11 @@ test("a yielded memory lease rechecks residency after the preemptor leaves and d
     displacedInstances: new Set(),
     watch() {
       watching++;
-      return () => {
-        watching--;
+      return {
+        refresh: () => undefined,
+        stop: () => {
+          watching--;
+        },
       };
     },
   };
@@ -423,7 +426,57 @@ test("only idle unload can pass a waiter and it still excludes live leases", asy
   pending.value.release();
 });
 
-const unwatched = () => () => undefined;
+const unwatched = () => ({ refresh: () => undefined, stop: () => undefined });
+
+test("waiters refresh when an instance goes idle or maintenance ends", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const resident = (domains = ["gpu0"]) =>
+    coord.acquire({
+      ...req({ domains, targetId: "a", priority: 100, decide: alwaysAdmit }),
+      memory: {
+        instanceId: "a",
+        residency: "resident",
+        displacedInstances: new Set(),
+        watch: unwatched,
+      },
+    });
+  let refreshes = 0;
+  const abort = new AbortController();
+  assert.equal(coord.releasedAt("a"), -Infinity);
+  const first = await resident();
+  const second = await resident();
+  const waiting = coord.acquire({
+    ...req({
+      targetId: "b",
+      priority: 100,
+      decide: () => ({ type: "wait" }),
+      signal: abort.signal,
+    }),
+    memory: {
+      instanceId: "b",
+      residency: "cold",
+      displacedInstances: new Set(["a"]),
+      watch: () => ({
+        refresh: () => {
+          refreshes++;
+        },
+        stop: () => undefined,
+      }),
+    },
+  });
+  first.release();
+  assert.equal(refreshes, 0);
+  const before = performance.now();
+  second.release();
+  assert.equal(refreshes, 1);
+  assert.ok(coord.releasedAt("a") >= before);
+  (await resident(["gpu1"])).release();
+  assert.equal(refreshes, 1);
+  coord.tryAcquireMaintenance(["gpu0"], { ignoreWaiters: true })?.release();
+  assert.equal(refreshes, 2);
+  abort.abort();
+  await assert.rejects(waiting, ResourceLeaseAbortedError);
+});
 
 test("a starved switch drains only its victims and cancellation unblocks their aliases", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });

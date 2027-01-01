@@ -9,10 +9,14 @@ import {
 import { getInstance } from "../instances/repository.js";
 import { logger } from "../logger.js";
 import { configuredPolicy } from "../process/runtime-endpoint.js";
-import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
+import {
+  createAsyncIntervalLoop,
+  type AsyncIntervalLoop,
+} from "../utils/interval-loop.js";
 import {
   computeDomainCoordinator,
   type DomainLeaseMemory,
+  type MemoryWatcher,
 } from "./domain-coordinator.js";
 import { requestComputeDomains } from "./resource-domains.js";
 import {
@@ -35,53 +39,61 @@ type RefreshWaiter = (
   snapshot: Awaited<ReturnType<typeof buildApiProxyPlanRequest>>,
 ) => void;
 
-const memoryWaiters = new Set<{
+type MemoryWaiter = {
   refresh: RefreshWaiter;
   extraTarget: ApiProxyTargetRecord | undefined;
-}>();
-let stopRefresh: (() => void) | undefined;
+};
+
+const memoryWaiters = new Set<MemoryWaiter>();
+let refreshLoop: AsyncIntervalLoop | undefined;
+
+function waitersByExtraTarget(): MemoryWaiter[][] {
+  const groups = new Map<string | undefined, MemoryWaiter[]>();
+  for (const waiter of memoryWaiters) {
+    const key = waiter.extraTarget && JSON.stringify(waiter.extraTarget);
+    const group = groups.get(key);
+    if (group) group.push(waiter);
+    else groups.set(key, [waiter]);
+  }
+  return [...groups.values()];
+}
 
 async function refreshMemoryWaiters() {
-  const snapshots = new Map<
-    string | undefined,
-    ReturnType<typeof buildApiProxyPlanRequest>
-  >();
   await Promise.all(
-    [...memoryWaiters].map(async (waiter) => {
-      const { refresh, extraTarget } = waiter;
-      const key = extraTarget && JSON.stringify(extraTarget);
-      const snapshot =
-        snapshots.get(key) ??
-        buildApiProxyPlanRequest({
-          mode: "request",
-          residency: "prompt",
-          extraTarget,
-        });
-      snapshots.set(key, snapshot);
-      const current = await snapshot;
-      if (memoryWaiters.has(waiter)) refresh(current);
+    waitersByExtraTarget().map(async (waiters) => {
+      const snapshot = await buildApiProxyPlanRequest({
+        mode: "request",
+        residency: "prompt",
+        extraTarget: waiters[0]?.extraTarget,
+      });
+      for (const waiter of waiters) {
+        if (memoryWaiters.has(waiter)) waiter.refresh(snapshot);
+      }
+      computeDomainCoordinator.scheduleAdmission();
     }),
   );
-  computeDomainCoordinator.scheduleAdmission();
 }
 
 function watchMemory(
   extraTarget: ApiProxyTargetRecord | undefined,
   refresh: RefreshWaiter,
-) {
+): MemoryWatcher {
   const waiter = { refresh, extraTarget };
   memoryWaiters.add(waiter);
-  stopRefresh ??= startAsyncIntervalLoop(refreshMemoryWaiters, {
+  refreshLoop ??= createAsyncIntervalLoop(refreshMemoryWaiters, {
     intervalMs: 500,
     duringDrain: () => true,
     onError: (err) => logger.warn({ err }, "memory queue refresh failed"),
   });
-  return () => {
-    memoryWaiters.delete(waiter);
-    if (!memoryWaiters.size) {
-      stopRefresh?.();
-      stopRefresh = undefined;
-    }
+  return {
+    refresh: () => refreshLoop?.runNow(),
+    stop: () => {
+      memoryWaiters.delete(waiter);
+      if (!memoryWaiters.size) {
+        refreshLoop?.stop();
+        refreshLoop = undefined;
+      }
+    },
   };
 }
 

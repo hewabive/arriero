@@ -9,22 +9,37 @@ export function activeIntervalPasses(): number {
   return active;
 }
 
+type IntervalPass = (draining: boolean) => Promise<unknown>;
+
+type IntervalLoopOptions = {
+  intervalMs: number;
+  immediate?: boolean;
+  duringDrain?: () => boolean;
+  onError?: ((error: unknown) => void) | undefined;
+};
+
+export type AsyncIntervalLoop = { runNow: () => void; stop: () => void };
+
 export function startAsyncIntervalLoop(
-  pass: (draining: boolean) => Promise<unknown>,
-  options: {
-    intervalMs: number;
-    immediate?: boolean;
-    duringDrain?: () => boolean;
-    onError?: ((error: unknown) => void) | undefined;
-  },
+  pass: IntervalPass,
+  options: IntervalLoopOptions,
 ): () => void {
+  return createAsyncIntervalLoop(pass, options).stop;
+}
+
+export function createAsyncIntervalLoop(
+  pass: IntervalPass,
+  options: IntervalLoopOptions,
+): AsyncIntervalLoop {
   if (!Number.isFinite(options.intervalMs) || options.intervalMs <= 0) {
-    return () => undefined;
+    return { runNow: () => undefined, stop: () => undefined };
   }
 
   let running = false;
+  let rerun = false;
+  let stopped = false;
   const tick = () => {
-    if (running || (paused && !options.duringDrain?.())) {
+    if (running || stopped || (paused && !options.duringDrain?.())) {
       return;
     }
     running = true;
@@ -34,6 +49,10 @@ export function startAsyncIntervalLoop(
       .finally(() => {
         active--;
         running = false;
+        if (rerun) {
+          rerun = false;
+          tick();
+        }
       });
   };
 
@@ -42,5 +61,14 @@ export function startAsyncIntervalLoop(
   }
   const timer = setInterval(tick, options.intervalMs);
   timer.unref?.();
-  return () => clearInterval(timer);
+  return {
+    runNow: () => {
+      if (running) rerun = true;
+      else tick();
+    },
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
 }

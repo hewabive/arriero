@@ -52,7 +52,11 @@ let active = 0;
 createServer(async(req,res)=>{
   if (req.url !== "/v1/chat/completions") {
     res.setHeader("content-type","application/json");
-    if (req.url === "/slots") return res.end(JSON.stringify([{id:0,is_processing:active>0}]));
+    if (req.url === "/slots") {
+      const slots = JSON.stringify([{id:0,is_processing:active>0}]);
+      if (existsSync("slow-slots")) await pause(300);
+      return res.end(slots);
+    }
     return res.end('{"data":[{"id":"fixture"}]}');
   }
   let body = "";
@@ -361,6 +365,7 @@ test(
       updateMemoryPool("host", { capacityBytes: 100 });
       writeFileSync(arrivals, "");
       rmSync(join(cwd, "release"), { force: true });
+      rmSync(join(cwd, "slow-slots"), { force: true });
     }
 
     await t.test(
@@ -388,13 +393,18 @@ test(
       },
     );
 
-    for (const send of [chat, delegated]) {
-      const name = send === chat ? "local" : "delegated";
+    for (const { name, send, slowSlots } of [
+      { name: "local", send: chat, slowSlots: false },
+      { name: "delegated", send: delegated, slowSlots: false },
+      { name: "slow-local", send: chat, slowSlots: true },
+      { name: "slow-delegated", send: delegated, slowSlots: true },
+    ]) {
       await t.test(
         name +
           " requests sharing a busy llama slot across aliases drain for a starved switch",
         async (t) => {
           await reset();
+          if (slowSlots) writeFileSync(join(cwd, "slow-slots"), "");
           t.after(release);
           const active = await seedLlama(name, "idle-only");
           const alias = createApiProxyQuickRoute({
@@ -425,7 +435,9 @@ test(
             );
           }
           release();
-          await Promise.all([streaming, swap, refill]);
+          await streaming;
+          assert.match(await swap, /switch/);
+          assert.match(await refill, /refill/);
           assert.equal(
             readFileSync(arrivals, "utf8"),
             "first\nswitch\nrefill\n",

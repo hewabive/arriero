@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+
 import { observeBodyCompletion } from "./body-completion.js";
 import { newId } from "../utils/id.js";
 
@@ -19,11 +21,13 @@ export type DomainAdmissionDecision =
   | { type: "preempt"; leaseIds: string[] }
   | { type: "wait" };
 
+export type MemoryWatcher = { refresh: () => void; stop: () => void };
+
 export type DomainLeaseMemory = {
   instanceId: string;
   residency: "resident" | "cold" | "stale";
   displacedInstances: ReadonlySet<string>;
-  watch: () => () => void;
+  watch: () => MemoryWatcher;
 };
 
 export type DomainLeaseRequest = {
@@ -73,7 +77,7 @@ type InternalDomainLease = {
   targetId: string;
   requestId: DomainLeaseRequest["requestId"];
   memory: DomainLeaseRequest["memory"];
-  stopWatching: (() => void) | undefined;
+  watcher: MemoryWatcher | undefined;
   priority: number;
   preemptible: boolean;
   slots: DomainLeaseRequest["slots"];
@@ -142,6 +146,7 @@ function preferenceScores(
 export class ComputeDomainCoordinator {
   private holders: InternalDomainLease[] = [];
   private waiters: InternalDomainLease[] = [];
+  private readonly releases = new Map<string, number>();
   private seq = 0;
 
   constructor(
@@ -161,7 +166,7 @@ export class ComputeDomainCoordinator {
     this.wireAbort(internal);
     this.scheduleAdmission();
     if (internal.status === "waiting")
-      internal.stopWatching = internal.memory?.watch();
+      internal.watcher = internal.memory?.watch();
     return promise;
   }
 
@@ -184,6 +189,10 @@ export class ComputeDomainCoordinator {
       if (holder.memory) ids.add(holder.memory.instanceId);
     }
     return ids;
+  }
+
+  releasedAt(instanceId: string): number {
+    return this.releases.get(instanceId) ?? -Infinity;
   }
 
   wantedTargetIds(): Set<string> {
@@ -238,7 +247,7 @@ export class ComputeDomainCoordinator {
       targetId: request.targetId,
       requestId: request.requestId,
       memory: request.memory,
-      stopWatching: undefined,
+      watcher: undefined,
       priority: request.priority,
       preemptible: request.preemptible,
       continuation: request.continuation ?? false,
@@ -394,9 +403,24 @@ export class ComputeDomainCoordinator {
     }
   }
 
+  private stopWatching(internal: InternalDomainLease) {
+    internal.watcher?.stop();
+    internal.watcher = undefined;
+  }
+
+  private recordRelease({ memory }: InternalDomainLease) {
+    if (memory) this.releases.set(memory.instanceId, performance.now());
+  }
+
+  private refreshWaiters({ memory, domains }: InternalDomainLease) {
+    if (memory && this.busyInstanceIds().has(memory.instanceId)) return;
+    for (const waiter of this.waiters) {
+      if (domainsOverlap(waiter.domains, domains)) waiter.watcher?.refresh();
+    }
+  }
+
   private promote(internal: InternalDomainLease) {
-    internal.stopWatching?.();
-    internal.stopWatching = undefined;
+    this.stopWatching(internal);
     this.waiters = this.waiters.filter((lease) => lease !== internal);
     this.holders.push(internal);
     internal.status = "holding";
@@ -417,10 +441,11 @@ export class ComputeDomainCoordinator {
     }
 
     this.holders = this.holders.filter((lease) => lease !== internal);
+    this.recordRelease(internal);
     internal.status = "suspended";
     if (internal.memory) {
       internal.memory.residency = "stale";
-      internal.stopWatching = internal.memory.watch();
+      internal.watcher = internal.memory.watch();
     }
     this.waiters.push(internal);
 
@@ -430,6 +455,7 @@ export class ComputeDomainCoordinator {
     });
 
     this.scheduleAdmission();
+    this.refreshWaiters(internal);
     return promise;
   }
 
@@ -437,11 +463,13 @@ export class ComputeDomainCoordinator {
     if (internal.status === "settled") {
       return;
     }
+    if (internal.status === "holding") this.recordRelease(internal);
     internal.status = "settled";
     this.holders = this.holders.filter((lease) => lease !== internal);
     this.waiters = this.waiters.filter((lease) => lease !== internal);
     this.detachListeners(internal);
     this.scheduleAdmission();
+    this.refreshWaiters(internal);
   }
 
   private wireAbort(internal: InternalDomainLease) {
@@ -459,8 +487,7 @@ export class ComputeDomainCoordinator {
   }
 
   private detachListeners(internal: InternalDomainLease) {
-    internal.stopWatching?.();
-    internal.stopWatching = undefined;
+    this.stopWatching(internal);
     if (internal.signal && internal.onAbort) {
       internal.signal.removeEventListener("abort", internal.onAbort);
     }

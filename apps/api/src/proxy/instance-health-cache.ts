@@ -5,14 +5,15 @@ import type { Instance, InstanceHealthSummary } from "@arriero/core";
 import { logger } from "../logger.js";
 import { getInstanceHealthSummary } from "../process/health-summary.js";
 
-type Entry = { at: number; value: InstanceHealthSummary };
+type Probe = Pick<Instance, "pid" | "status"> & { startedAt: number };
 
-const cache = new Map<string, Entry>();
-type Pending = Pick<Instance, "pid" | "status"> & {
-  task: Promise<InstanceHealthSummary>;
-  startedAt: number;
-};
+export type ResidencyReading = Probe & { health: InstanceHealthSummary };
+
+type Pending = Probe & { task: Promise<ResidencyReading> };
+
+const cache = new Map<string, ResidencyReading>();
 const pending = new Map<string, Pending>();
+const forgottenAt = new Map<string, number>();
 
 const SLOW_HEALTH_MS = 250;
 
@@ -23,42 +24,69 @@ function sameProcess(
   return a.pid === b.pid && a.status === b.status;
 }
 
-function computeAndStore(instance: Instance, peers: Instance[]): Pending {
+export function residencyReadingSuperseded(
+  instance: Instance,
+  reading: ResidencyReading,
+): boolean {
+  return (
+    !sameProcess(instance, reading) ||
+    reading.startedAt < (forgottenAt.get(instance.name) ?? -Infinity)
+  );
+}
+
+export async function readInstanceHealth(
+  instance: Instance,
+  options: Parameters<typeof getInstanceHealthSummary>[1],
+): Promise<ResidencyReading> {
+  const { pid, status } = instance;
+  const startedAt = performance.now();
+  const health = await getInstanceHealthSummary(instance, options);
+  return { pid, status, startedAt, health };
+}
+
+function computeAndStore(
+  instance: Instance,
+  peers: Instance[],
+  startedAfter = -Infinity,
+): Pending {
   const key = instance.name;
   const existing = pending.get(key);
-  if (existing && sameProcess(instance, existing)) {
+  if (
+    existing &&
+    sameProcess(instance, existing) &&
+    existing.startedAt >= startedAfter
+  ) {
     return existing;
   }
-  const task: Promise<InstanceHealthSummary> = getInstanceHealthSummary(
-    instance,
-    {
-      peers,
-      checkStartAvailability: false,
-    },
-  )
-    .then((value) => {
-      if (pending.get(key)?.task !== task) return value;
-      const previous = cache.get(key);
-      if (previous && previous.value.status !== value.status) {
+  const startedAt = performance.now();
+  const task: Promise<ResidencyReading> = readInstanceHealth(instance, {
+    peers,
+    checkStartAvailability: false,
+  })
+    .then((reading) => {
+      if (pending.get(key)?.task !== task) return reading;
+      const previous = cache.get(key)?.health;
+      const { health } = reading;
+      if (previous && previous.status !== health.status) {
         logger.info(
           {
             instanceId: key,
-            from: previous.value.status,
-            to: value.status,
-            reason: value.reason,
+            from: previous.status,
+            to: health.status,
+            reason: health.reason,
           },
           "instance health status changed",
         );
       }
-      cache.set(key, { at: performance.now(), value });
-      return value;
+      cache.set(key, reading);
+      return reading;
     })
     .finally(() => {
       if (pending.get(key)?.task === task) pending.delete(key);
     });
   const started: Pending = {
     task,
-    startedAt: performance.now(),
+    startedAt,
     pid: instance.pid,
     status: instance.status,
   };
@@ -69,7 +97,7 @@ function computeAndStore(instance: Instance, peers: Instance[]): Pending {
 async function settledPromptly(
   instanceId: string,
   { task, startedAt }: Pending,
-): Promise<InstanceHealthSummary | null> {
+): Promise<ResidencyReading | null> {
   let slow = false;
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<null>((resolve) => {
@@ -100,14 +128,14 @@ export async function getResidencyHealth(
   instance: Instance,
   peers: Instance[],
   freshness: ResidencyFreshness = "cached",
-): Promise<InstanceHealthSummary> {
-  const cached = cache.get(instance.name)?.value;
-  const known =
-    cached && sameProcess(instance, cached.runtime) ? cached : undefined;
+  startedAfter = -Infinity,
+): Promise<ResidencyReading> {
+  const cached = cache.get(instance.name);
+  const known = cached && sameProcess(instance, cached) ? cached : undefined;
   if (known && freshness === "cached") {
     return known;
   }
-  const started = computeAndStore(instance, peers);
+  const started = computeAndStore(instance, peers, startedAfter);
   if (known && freshness === "prompt") {
     return (await settledPromptly(instance.name, started)) ?? known;
   }
@@ -117,6 +145,7 @@ export async function getResidencyHealth(
 export function forgetResidencyHealth(instanceId: string): void {
   cache.delete(instanceId);
   pending.delete(instanceId);
+  forgottenAt.set(instanceId, performance.now());
 }
 
 export async function refreshResidencyHealth(
@@ -139,4 +168,5 @@ export async function refreshResidencyHealth(
 export function resetResidencyHealthCache(): void {
   cache.clear();
   pending.clear();
+  forgottenAt.clear();
 }

@@ -9,6 +9,7 @@ import {
   forgetResidencyHealth,
   getResidencyHealth,
   refreshResidencyHealth,
+  residencyReadingSuperseded,
   resetResidencyHealthCache,
 } from "./instance-health-cache.js";
 
@@ -79,14 +80,28 @@ test("a hanging neighbor contributes its last known health until it is forgotten
     },
   });
   const known = await getResidencyHealth(inst, [], "live");
-  assert.equal(known.probe.health.ok, true);
+  assert.equal(known.health.probe.health.ok, true);
 
   hanging = true;
   assert.equal(await getResidencyHealth(inst, [], "prompt"), known);
   await refreshResidencyHealth([inst], [inst]);
   assert.equal(await getResidencyHealth(inst, []), known);
 
+  hanging = false;
+  const released = performance.now();
+  assert.equal(await getResidencyHealth(inst, [], "prompt"), known);
+  const fresh = await getResidencyHealth(inst, [], "prompt", released);
+  assert.ok(fresh.startedAt >= released);
+  assert.equal(await getResidencyHealth(inst, []), fresh);
+
+  hanging = true;
+  assert.equal(residencyReadingSuperseded(inst, fresh), false);
+  assert.equal(
+    residencyReadingSuperseded({ ...inst, status: "exited" }, fresh),
+    true,
+  );
   forgetResidencyHealth(inst.name);
+  assert.equal(residencyReadingSuperseded(inst, fresh), true);
   const measured = await getResidencyHealth(inst, [], "prompt");
-  assert.equal(measured.probe.health.ok, false);
+  assert.equal(measured.health.probe.health.ok, false);
 });

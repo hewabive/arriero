@@ -1,6 +1,5 @@
 import type { ApiEndpointRecord, ApiProxyTargetRecord } from "@arriero/core";
 
-import { getInstanceHealthSummary } from "../process/health-summary.js";
 import { listInstances } from "../instances/repository.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
@@ -8,6 +7,7 @@ import { apiProxyInflight } from "./inflight.js";
 import { getApiEndpointById } from "./endpoints.js";
 import {
   getResidencyHealth,
+  readInstanceHealth,
   refreshResidencyHealth,
   type ResidencyFreshness,
 } from "./instance-health-cache.js";
@@ -66,18 +66,19 @@ export async function getApiProxyRuntimeSnapshot(options?: {
       : "live";
   };
   const activeTargetIds = apiProxyInflight.activeTargetIds();
-  const [healthEntries, remote, delegatedInflight] = await Promise.all([
+  const [readingEntries, remote, delegatedInflight] = await Promise.all([
     Promise.all(
       targetInstances.map(
         async (instance) =>
           [
             instance.name,
             diagnostics
-              ? await getInstanceHealthSummary(instance, { peers })
+              ? await readInstanceHealth(instance, { peers })
               : await getResidencyHealth(
                   instance,
                   peers,
                   freshnessOf(instance.name),
+                  computeDomainCoordinator.releasedAt(instance.name),
                 ),
           ] as const,
       ),
@@ -92,12 +93,15 @@ export async function getApiProxyRuntimeSnapshot(options?: {
 
   return {
     targets,
+    readings: new Map(readingEntries),
     snapshot: buildApiProxyRuntimeSnapshot({
       checkedAt: new Date().toISOString(),
       targets,
       endpoints,
       instances,
-      healthByInstanceId: new Map(healthEntries),
+      healthByInstanceId: new Map(
+        readingEntries.map(([id, reading]) => [id, reading.health]),
+      ),
       remoteManagedTargetIds: remote.remoteManagedTargetIds,
       remoteHealthByTargetId: remote.healthByTargetId,
       metadataByTargetId: listApiProxyRuntimeMetadata(),

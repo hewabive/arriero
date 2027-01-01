@@ -26,6 +26,7 @@ import {
   proxyEngineGates,
   schedulerTargetPreemptible,
 } from "./engine-capabilities.js";
+import { residencyReadingSuperseded } from "./instance-health-cache.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
 import { pinnedApiProxyInstanceNames } from "./reservation-state.js";
 import { computeDomains } from "./resource-domains.js";
@@ -58,26 +59,50 @@ type PlanInput = {
   forExecution?: boolean;
 };
 
+const SNAPSHOT_READS = 3;
+
+const ENGINE_SETTLE_MS = 500;
+
+async function readSchedulingRuntime(input: PlanInput) {
+  for (let read = 1; ; read++) {
+    const runtime = await getApiProxyRuntimeSnapshot({
+      purpose: "scheduling",
+      excludeWaiters: true,
+      extraTarget: input.extraTarget,
+      residency: input.residency,
+      requestedTargetId:
+        input.mode === "request" ? input.requestedTargetId : undefined,
+    });
+    const superseded = [...runtime.readings].some(([id, reading]) => {
+      const instance = getInstance(id);
+      return instance && residencyReadingSuperseded(instance, reading);
+    });
+    if (!superseded || read === SNAPSHOT_READS) return runtime;
+  }
+}
+
+function instancesUsedByProxy(
+  readings: Awaited<ReturnType<typeof readSchedulingRuntime>>["readings"],
+): Set<string> {
+  const used = computeDomainCoordinator.busyInstanceIds();
+  for (const [id, { startedAt }] of readings) {
+    if (
+      computeDomainCoordinator.releasedAt(id) >=
+      startedAt - ENGINE_SETTLE_MS
+    ) {
+      used.add(id);
+    }
+  }
+  return used;
+}
+
 export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   evictableWhenIdle: Set<string>;
 }> {
-  const busyInstances = computeDomainCoordinator.busyInstanceIds();
-  const runtime = await getApiProxyRuntimeSnapshot({
-    purpose: "scheduling",
-    excludeWaiters: true,
-    ...(input.extraTarget !== undefined
-      ? { extraTarget: input.extraTarget }
-      : {}),
-    ...(input.residency !== undefined ? { residency: input.residency } : {}),
-    ...(input.mode === "request" && input.requestedTargetId !== undefined
-      ? { requestedTargetId: input.requestedTargetId }
-      : {}),
-  });
-  for (const id of computeDomainCoordinator.busyInstanceIds()) {
-    busyInstances.add(id);
-  }
+  const runtime = await readSchedulingRuntime(input);
+  const usedInstances = instancesUsedByProxy(runtime.readings);
   const runtimeByTargetId = new Map(
     runtime.snapshot.targets.map((target) => [target.targetId, target]),
   );
@@ -90,7 +115,7 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
     const capabilities = proxyEngineGates(instance);
     if (
       instanceId &&
-      busyInstances.has(instanceId) &&
+      usedInstances.has(instanceId) &&
       schedulerTargetPreemptible(instance, target.preemptible, 0)
     ) {
       evictableWhenIdle.add(target.id);
