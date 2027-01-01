@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   ApiProxyPlanPreview,
   ApiProxySchedulerAction,
@@ -6,7 +7,6 @@ import type {
   Instance,
 } from "@arriero/core";
 
-import { sleep as defaultSleep } from "../utils/sleep.js";
 import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
 import { blockedPlanReason } from "./scheduler.js";
 
@@ -173,8 +173,8 @@ async function waitForPlanChange(input: {
   action: ApiProxySchedulerAction;
   blockedActionTypes: Set<ApiProxySchedulerAction["type"]>;
   timeoutMs: number;
-  pollIntervalMs: number;
-  sleep: (ms: number) => Promise<void>;
+  waitForPoll: () => Promise<boolean>;
+  signal: AbortSignal | undefined;
   getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>;
 }): Promise<
   | { ok: true; preview: ApiProxyPlanPreview }
@@ -182,8 +182,9 @@ async function waitForPlanChange(input: {
 > {
   const startedAt = Date.now();
 
-  while (Date.now() - startedAt <= input.timeoutMs) {
+  while (!input.signal?.aborted && Date.now() - startedAt <= input.timeoutMs) {
     const preview = await input.getPlanPreview(input.target.id);
+    if (input.signal?.aborted) break;
     if (!preview.plan.ok) {
       return { ok: false, diagnostic: blockedDiagnostic(preview) };
     }
@@ -193,7 +194,7 @@ async function waitForPlanChange(input: {
       return { ok: true, preview };
     }
 
-    await input.sleep(input.pollIntervalMs);
+    if (!(await input.waitForPoll())) break;
   }
 
   return {
@@ -201,7 +202,9 @@ async function waitForPlanChange(input: {
     diagnostic: targetNotReadyDiagnostic(
       input.target,
       [input.action],
-      `timed out waiting for ${input.action.type}`,
+      input.signal?.aborted
+        ? "request canceled"
+        : `timed out waiting for ${input.action.type}`,
     ),
   };
 }
@@ -210,19 +213,13 @@ async function waitForPlanUnblock(input: {
   preview: ApiProxyPlanPreview;
   targetId: string;
   timeoutMs: number;
-  pollIntervalMs: number;
-  sleep: (ms: number) => Promise<void>;
-  signal: AbortSignal | undefined;
+  waitForPoll: () => Promise<boolean>;
   getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>;
 }): Promise<ApiProxyPlanPreview> {
   let current = input.preview;
   const startedAt = Date.now();
-  while (
-    !current.plan.ok &&
-    !input.signal?.aborted &&
-    Date.now() - startedAt <= input.timeoutMs
-  ) {
-    await input.sleep(input.pollIntervalMs);
+  while (!current.plan.ok && Date.now() - startedAt <= input.timeoutMs) {
+    if (!(await input.waitForPoll())) break;
     current = await input.getPlanPreview(input.targetId);
   }
   return current;
@@ -232,7 +229,23 @@ export async function executeApiProxyPublicMvpPlan(
   input: ApiProxyPublicExecutorInput,
 ): Promise<ApiProxyPublicExecutorResult> {
   const options = { ...defaultOptions, ...input.options };
-  const sleep = input.sleep ?? defaultSleep;
+  const { signal } = input;
+  const waitForPoll = async () => {
+    if (signal?.aborted) return false;
+    try {
+      if (input.sleep) await input.sleep(options.pollIntervalMs);
+      else await delay(options.pollIntervalMs, undefined, { signal });
+    } catch (error) {
+      if (
+        signal?.aborted &&
+        error instanceof Error &&
+        error.name === "AbortError"
+      )
+        return false;
+      throw error;
+    }
+    return !signal?.aborted;
+  };
   let rejection: { error: unknown } | undefined;
   const acceptPlan = (next: ApiProxyPlanPreview) => {
     try {
@@ -243,9 +256,11 @@ export async function executeApiProxyPublicMvpPlan(
     }
     return next;
   };
-  const getPlanPreview = async (targetId: string) =>
-    acceptPlan(await input.getPlanPreview(targetId));
   let preview = acceptPlan(input.initialPreview);
+  const getPlanPreview = async (targetId: string) =>
+    signal?.aborted
+      ? preview
+      : acceptPlan(await input.getPlanPreview(targetId));
   const startedInstanceIds = new Set<string>();
   const executed: ApiProxySchedulerAction["type"][] = [];
 
@@ -255,9 +270,7 @@ export async function executeApiProxyPublicMvpPlan(
         preview,
         targetId: input.target.id,
         timeoutMs: options.blockedClearTimeoutMs,
-        pollIntervalMs: options.pollIntervalMs,
-        sleep,
-        signal: input.signal,
+        waitForPoll,
         getPlanPreview,
       });
       if (!preview.plan.ok) {
@@ -265,6 +278,16 @@ export async function executeApiProxyPublicMvpPlan(
       }
     }
 
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        diagnostic: targetNotReadyDiagnostic(
+          input.target,
+          readinessActions(preview),
+          "request canceled",
+        ),
+      };
+    }
     const action = firstReadinessAction(preview);
     if (!action) {
       return { ok: true, preview, executed };
@@ -313,8 +336,8 @@ export async function executeApiProxyPublicMvpPlan(
             timeoutMs:
               input.startupTimeoutMs?.(instance) ??
               options.instanceReadyTimeoutMs,
-            pollIntervalMs: options.pollIntervalMs,
-            sleep,
+            waitForPoll,
+            signal,
             getPlanPreview,
           });
           if (!waited.ok) return waited;
@@ -373,8 +396,8 @@ export async function executeApiProxyPublicMvpPlan(
             blockedActionTypes: modelWaitActionTypes,
             timeoutMs:
               input.startupTimeoutMs?.(instance) ?? options.modelReadyTimeoutMs,
-            pollIntervalMs: options.pollIntervalMs,
-            sleep,
+            waitForPoll,
+            signal,
             getPlanPreview,
           });
           if (!waited.ok) return waited;

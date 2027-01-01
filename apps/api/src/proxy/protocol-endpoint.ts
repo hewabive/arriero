@@ -1607,10 +1607,10 @@ export async function serveResolvedTarget(input: {
 
     const cancelSignal = inflight.controlSignal("cancel");
     const finishSignal = inflight.controlSignal("finish");
-    const operatorStop = AbortSignal.any([cancelSignal, finishSignal]);
-    const readinessSignal = AbortSignal.any([c.req.raw.signal, operatorStop]);
+    const discardSignal = AbortSignal.any([c.req.raw.signal, cancelSignal]);
+    const readinessSignal = AbortSignal.any([discardSignal, finishSignal]);
     const readinessFailure = (diagnostic: ApiProxyProtocolDiagnostic) => {
-      if (!operatorStop.aborted) applyTraceDiagnostic(trace, diagnostic);
+      if (!readinessSignal.aborted) applyTraceDiagnostic(trace, diagnostic);
       const response = adapter.diagnosticError(route.request, diagnostic);
       return {
         status: response.status,
@@ -1658,7 +1658,7 @@ export async function serveResolvedTarget(input: {
       state,
       codec: effectiveCodec,
       yieldLease: () => heldLease.yield(),
-      cancelSignal,
+      cancelSignal: discardSignal,
       finishSignal,
       wantsStream: route.request.stream,
       truncation: {

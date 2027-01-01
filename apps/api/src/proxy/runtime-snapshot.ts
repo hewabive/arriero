@@ -1,6 +1,7 @@
 import type { ApiEndpointRecord, ApiProxyTargetRecord } from "@arriero/core";
 
 import { listInstances } from "../instances/repository.js";
+import { residentMemory } from "../process/runtime-endpoint.js";
 import { startAsyncIntervalLoop } from "../utils/interval-loop.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { apiProxyInflight } from "./inflight.js";
@@ -31,6 +32,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   residency?: "cached" | "prompt" | undefined;
   requestedTargetId?: string | undefined;
   unclaimedRouterModels?: boolean;
+  forExecution?: boolean | undefined;
 }) {
   const diagnostics = (options?.purpose ?? "diagnostics") === "diagnostics";
   const baseTargets = listApiProxyTargets();
@@ -44,46 +46,54 @@ export async function getApiProxyRuntimeSnapshot(options?: {
     .map((target) => getApiEndpointById(target.endpointId, instances))
     .filter((endpoint): endpoint is ApiEndpointRecord => Boolean(endpoint));
   const peers = instances;
-  const targetInstanceIds = new Set(
-    targets
-      .map(
-        (target) =>
-          resolveApiProxyTarget(target, instances, endpoints).instanceId,
-      )
-      .filter((instanceId): instanceId is string => Boolean(instanceId)),
-  );
+  const targetInstanceIds = new Set<string>();
+  const modelInstanceIds = new Set<string>();
+  let requestedInstanceId: string | null = null;
+  for (const target of targets) {
+    const { instanceId } = resolveApiProxyTarget(target, instances, endpoints);
+    if (!instanceId) continue;
+    targetInstanceIds.add(instanceId);
+    if (target.model) modelInstanceIds.add(instanceId);
+    if (target.id === options?.requestedTargetId)
+      requestedInstanceId = instanceId;
+  }
   const targetInstances = instances.filter((instance) =>
     targetInstanceIds.has(instance.name),
   );
-  const requestedTarget = targets.find(
-    (target) => target.id === options?.requestedTargetId,
+  const requested =
+    options?.forExecution &&
+    targetInstances.find((instance) => instance.name === requestedInstanceId);
+  const pools = new Set(
+    requested ? residentMemory(requested).map(({ poolId }) => poolId) : [],
   );
-  const requestedInstanceId = requestedTarget
-    ? resolveApiProxyTarget(requestedTarget, instances, endpoints).instanceId
-    : null;
   const freshnessOf = (instanceId: string): ResidencyFreshness => {
     if (options?.residency) return options.residency;
-    return requestedTarget && instanceId !== requestedInstanceId
+    return options?.requestedTargetId && instanceId !== requestedInstanceId
       ? "prompt"
       : "live";
   };
   const activeTargetIds = apiProxyInflight.activeTargetIds();
   const [readingEntries, remote, delegatedInflight] = await Promise.all([
     Promise.all(
-      targetInstances.map(
-        async (instance) =>
-          [
-            instance.name,
-            diagnostics
-              ? await readInstanceHealth(instance, { peers })
-              : await getResidencyHealth(
-                  instance,
-                  peers,
-                  freshnessOf(instance.name),
-                  computeDomainCoordinator.releasedAt(instance.name),
-                ),
-          ] as const,
-      ),
+      targetInstances.map(async (instance) => {
+        const verify =
+          pools.size > 0 &&
+          modelInstanceIds.has(instance.name) &&
+          residentMemory(instance).some(({ poolId }) => pools.has(poolId));
+        return [
+          instance.name,
+          diagnostics
+            ? await readInstanceHealth(instance, { peers })
+            : await getResidencyHealth(
+                instance,
+                peers,
+                verify ? "live" : freshnessOf(instance.name),
+                verify
+                  ? performance.now()
+                  : computeDomainCoordinator.releasedAt(instance.name),
+              ),
+        ] as const;
+      }),
     ),
     collectRemoteTargetHealth({ targets, endpoints, cacheOnly: !diagnostics }),
     collectRemoteDelegatedInflight({

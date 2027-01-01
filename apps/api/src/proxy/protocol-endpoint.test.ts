@@ -24,6 +24,7 @@ import {
   updateProcessRun,
 } from "../process/runs-repository.js";
 import { createNode } from "../nodes/repository.js";
+import { until } from "../test/until.js";
 import { getApiProxyActivity } from "./activity.js";
 import { resetConfigFilesCache } from "./config-files.js";
 import { delegatedTraceHeader } from "./delegated-trace.js";
@@ -196,7 +197,6 @@ async function seedCapturedUpstream(
   assert.ok(address && typeof address === "object");
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let endpointId: string;
-  let finishStarting = () => undefined as void;
   if (options.managed) {
     const instance = createInstance({
       name: managedFixture.uniqueName("managed"),
@@ -233,7 +233,6 @@ async function seedCapturedUpstream(
               }),
             ),
     });
-    finishStarting = () => updateProcessRun(runId, { status: "running" });
     t.after(() => {
       updateProcessRun(runId, {
         status: "exited",
@@ -279,7 +278,6 @@ async function seedCapturedUpstream(
     conversationId: () => conversationId,
     posts: () => posts,
     healthProbes: () => healthProbes,
-    finishStarting,
     target,
   };
 }
@@ -936,30 +934,13 @@ for (const stream of [false, true]) {
         },
       );
       const pending = postCapturedRequest(buildApp(), "openai", stream);
-      let inflightId: string | null = null;
-      for (let wait = 0; wait < 500 && inflightId === null; wait += 1) {
-        const entry = apiProxyInflight.snapshotList()[0];
-        if (entry?.controls.cancel.available) {
-          inflightId = entry.id;
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-      }
+      await until(() => upstream.healthProbes() >= 2);
+      const inflightId = apiProxyInflight.snapshotList()[0]?.id;
       assert.ok(inflightId);
       assert.equal(
         (await apiProxyInflight.requestControl(inflightId, "cancel")).status,
         "ok",
       );
-      const probesAtCancel = upstream.healthProbes();
-      for (
-        let wait = 0;
-        wait < 500 && upstream.healthProbes() === probesAtCancel;
-        wait += 1
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      assert.ok(upstream.healthProbes() > probesAtCancel);
-      upstream.finishStarting();
       const response = await pending;
       assert.equal(response.status, 499, await response.text());
       assert.equal(upstream.posts(), 0);

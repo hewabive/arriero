@@ -116,8 +116,9 @@ of their own — assumed `ready`). Distinctions the scheduler actually acts on:
 - `unloaded` → `load-model` (router process is up, model not in memory) — this
   is why `unloaded` is **not** collapsed into `stopped`
 - `loading` → `wait-model-ready`. A target that names a model also reports
-  `loading` while its process is up but the model list has not answered yet, so
-  a cold router is waited for instead of started twice
+  `loading` while its process is up and the model list is temporarily unavailable.
+  The proxy waits for the cold router to answer. HTTP 4xx responses from the model
+  list yield `error` except for retryable 408, 425 and 429 responses.
 - `ready` → routable (evictable if not busy)
 - `error` → block the request
 

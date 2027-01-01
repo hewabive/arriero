@@ -1,13 +1,14 @@
 import { InstanceCreateSchema, instanceEndpointId } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 
 import { config } from "../config.js";
 import { createInstance, getInstance } from "../instances/repository.js";
+import { requestLlamaModelAction } from "../llama/probe.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { supervisor } from "../process/supervisor.js";
 import {
@@ -18,6 +19,8 @@ import { registerProxyRoutes } from "../routes/proxy.routes.js";
 import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
+import { getApiProxyPlanPreview } from "./idle-maintenance.js";
+import { apiProxyInflight } from "./inflight.js";
 import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
 import { createApiProxyQuickRoute } from "./repository.js";
 import { serveTargetId } from "./serve-target-id.js";
@@ -45,6 +48,12 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify([{ id: 0, is_processing: busy }]));
   }
   if (url.pathname === "/v1/models") {
+    if (existsSync(process.env.ROUTER_NAME + ".unavailable")) {
+      log("unavailable");
+      res.statusCode = 503;
+      return res.end("{}");
+    }
+    if (loaded.large) await pause(Number(process.env.MODELS_DELAY_MS));
     const data = Object.entries(loaded).map(([id, ready]) => ({
       id,
       status: { value: ready ? "loaded" : "unloaded" },
@@ -107,7 +116,7 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
   resetResourcePoolsCache();
   async function seedRouter(
     name: string,
-    { listenDelayMs = 0, bytes = 0 } = {},
+    { listenDelayMs = 0, modelsDelayMs = 0, bytes = 0 } = {},
   ) {
     createInstance(
       InstanceCreateSchema.parse({
@@ -115,7 +124,11 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         kind: "llama-server",
         binaryPathRefId,
         cwd,
-        env: { LISTEN_DELAY_MS: String(listenDelayMs), ROUTER_NAME: name },
+        env: {
+          LISTEN_DELAY_MS: String(listenDelayMs),
+          MODELS_DELAY_MS: String(modelsDelayMs),
+          ROUTER_NAME: name,
+        },
         args: {
           "--host": "127.0.0.1",
           "--port": await unusedPort(),
@@ -124,21 +137,21 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         memory: bytes ? [{ poolId: "host", bytes }] : [],
       }),
     );
-    createApiProxyQuickRoute({
+    return createApiProxyQuickRoute({
       targetName: name,
       modelId: name,
       model: "small",
       endpointId: instanceEndpointId(name),
-    });
+    }).target;
   }
   const app = new Hono();
   registerOpenAiProxyRoutes(app, "/v1");
   registerProxyRoutes(app);
-  const chat = async (model: string) =>
+  const chat = async (model: string, signal = AbortSignal.timeout(15000)) =>
     app.request("/v1/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(15000),
+      signal,
       body: JSON.stringify({
         model,
         stream: true,
@@ -217,4 +230,97 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       );
     },
   );
+
+  await t.test(
+    "a slow router must confirm its cached empty state before a swap",
+    async () => {
+      await supervisor.shutdownAll();
+      const source = await seedRouter("source", {
+        bytes: 90,
+        modelsDelayMs: 900,
+      });
+      await seedRouter("destination", { bytes: 90 });
+      assert.match(await (await chat("destination")).text(), /answered/);
+      assert.match(await (await chat("source")).text(), /answered/);
+      const instance = getInstance("source");
+      assert.ok(instance);
+      const unloaded = await requestLlamaModelAction(
+        instance,
+        "unload",
+        "small",
+      );
+      assert.ok(unloaded.response.ok);
+      const preview = await getApiProxyPlanPreview({
+        mode: "request",
+        requestedTargetId: source.id,
+      });
+      assert.equal(
+        preview.runtime.targets.find((t) => t.targetId === source.id)?.state,
+        "unloaded",
+      );
+      const events = join(cwd, "events");
+      writeFileSync(events, "");
+      const direct = await requestLlamaModelAction(instance, "load", "large");
+      assert.ok(direct.response.ok);
+      const response = await chat("destination");
+      assert.match(await response.text(), /answered/);
+      assert.deepEqual(readFileSync(events, "utf8").trim().split("\n"), [
+        "source load large",
+        "source unload large",
+        "destination load small",
+        "destination chat small",
+      ]);
+    },
+  );
+
+  for (const method of ["cancel", "disconnect"]) {
+    await t.test(
+      `${method} while waiting for a router releases the pool without loading a model`,
+      async (t) => {
+        await supervisor.shutdownAll();
+        const target = await seedRouter(method, { bytes: 90 });
+        const neighbor = method + "-peer";
+        await seedRouter(neighbor, { bytes: 10 });
+        const events = join(cwd, "events");
+        writeFileSync(events, "");
+        const unavailable = join(cwd, method + ".unavailable");
+        writeFileSync(unavailable, "");
+        const controller = new AbortController();
+        let status: number | undefined;
+        const request = chat(method, controller.signal).then((response) => {
+          status = response.status;
+        });
+        t.after(async () => {
+          rmSync(unavailable, { force: true });
+          await request;
+        });
+        await until(
+          () => readFileSync(events, "utf8").split("unavailable").length >= 3,
+        );
+        assert.ok(computeDomainCoordinator.busyTargetIds().has(target.id));
+        if (method === "cancel") {
+          const entry = apiProxyInflight.snapshotByModel().get(method)?.[0];
+          assert.ok(entry);
+          const result = await apiProxyInflight.requestControl(
+            entry.id,
+            "cancel",
+          );
+          assert.equal(result.status, "ok");
+        } else {
+          controller.abort();
+        }
+        await until(
+          () => status !== undefined,
+          "cancellation must not wait for the model list",
+        );
+        assert.equal(status, 499);
+        assert.ok(!computeDomainCoordinator.busyTargetIds().has(target.id));
+        assert.match(await (await chat(neighbor)).text(), /answered/);
+        assert.doesNotMatch(
+          readFileSync(events, "utf8"),
+          new RegExp(method + " (load|chat)"),
+        );
+      },
+    );
+  }
 });

@@ -422,6 +422,30 @@ test("executeApiProxyPublicMvpPlan stops waiting on a blocked plan when the clie
   );
 });
 
+test("cancellation during a readiness probe prevents the next model action", async () => {
+  for (const initialPreview of [
+    preview([action("wait-instance-ready")]),
+    preview([action("wait-model-ready")]),
+    blockedPreview(),
+  ]) {
+    const controller = new AbortController();
+    let loads = 0;
+    const result = await executeApiProxyPublicMvpPlan({
+      ...executorDefaults({ initialPreview }),
+      signal: controller.signal,
+      getPlanPreview: async () => {
+        controller.abort();
+        return preview([action("load-model")]);
+      },
+      loadModel: async () => {
+        loads++;
+      },
+    });
+    assert.equal(loads, 0);
+    assert.equal(result.ok, false);
+  }
+});
+
 test("executeApiProxyPublicMvpPlan reports the actions it executed", async () => {
   const result = await executeApiProxyPublicMvpPlan(
     executorDefaults({

@@ -178,13 +178,6 @@ function configuredStateFromHealth(
     : derived;
 }
 
-function modelListPending(health: InstanceHealthSummary): boolean {
-  return (
-    health.probe.models?.ok === false &&
-    ["loading", "ready"].includes(processRuntimeState(health))
-  );
-}
-
 function stateFromHealth(
   target: ApiProxyTargetRecord,
   health: InstanceHealthSummary,
@@ -192,11 +185,27 @@ function stateFromHealth(
   if (target.model) {
     const slots = modelScopedSlots(health, target.model);
     const activeRequests = activeRequestsFromSlots(slots);
-    const state = modelListPending(health)
-      ? "loading"
-      : modelRuntimeState(
-          modelStatusFromProbe(health.probe.models, target.model),
-        );
+    const models = health.probe.models;
+    if (
+      models?.ok === false &&
+      ["loading", "ready"].includes(processRuntimeState(health))
+    ) {
+      const { status } = models;
+      if (
+        status !== null &&
+        status >= 400 &&
+        status < 500 &&
+        ![408, 425, 429].includes(status)
+      ) {
+        return {
+          state: "error",
+          activeRequests,
+          detail: `Model list request failed with HTTP ${status}`,
+        };
+      }
+      return { state: "loading", activeRequests, detail: null };
+    }
+    const state = modelRuntimeState(modelStatusFromProbe(models, target.model));
     return {
       state,
       activeRequests,

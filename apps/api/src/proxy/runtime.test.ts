@@ -538,9 +538,10 @@ test("a model target is loading while a live process has not listed its models",
   const stateWithoutModels = (
     status: InstanceHealthSummary["status"],
     canStart = false,
+    httpStatus: number | null = 503,
   ) => {
     const summary = health({ status, canStart });
-    summary.probe.models = endpoint(null, false);
+    summary.probe.models = { ...endpoint(null, false), status: httpStatus };
     return buildApiProxyRuntimeSnapshot({
       checkedAt: "2026-05-30T10:00:00.000Z",
       targets: [target()],
@@ -553,6 +554,10 @@ test("a model target is loading while a live process has not listed its models",
   assert.equal(stateWithoutModels("starting"), "loading");
   assert.equal(stateWithoutModels("loading"), "loading");
   assert.equal(stateWithoutModels("degraded"), "loading");
+  assert.equal(stateWithoutModels("loading", false, null), "loading");
+  assert.equal(stateWithoutModels("ready", false, 429), "loading");
+  assert.equal(stateWithoutModels("ready", false, 404), "error");
+  assert.equal(stateWithoutModels("degraded", false, 401), "error");
   assert.equal(stateWithoutModels("stopped"), "unknown");
   assert.equal(stateWithoutModels("error", true), "unknown");
 });

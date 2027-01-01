@@ -69,6 +69,7 @@ async function readSchedulingRuntime(input: PlanInput) {
       purpose: "scheduling",
       excludeWaiters: true,
       unclaimedRouterModels: true,
+      forExecution: input.forExecution,
       extraTarget: input.extraTarget,
       residency: input.residency,
       requestedTargetId:
