@@ -68,6 +68,7 @@ async function readSchedulingRuntime(input: PlanInput) {
     const runtime = await getApiProxyRuntimeSnapshot({
       purpose: "scheduling",
       excludeWaiters: true,
+      unclaimedRouterModels: true,
       extraTarget: input.extraTarget,
       residency: input.residency,
       requestedTargetId:

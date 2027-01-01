@@ -23,9 +23,23 @@ function runsOnInstance(
   );
 }
 
+function servesTarget(
+  holder: DomainHolderView,
+  target: ApiProxyTargetPlanInput,
+): boolean {
+  return (
+    runsOnInstance(holder, target.instanceId) &&
+    (!target.capabilities.modelLoadUnload ||
+      !target.model ||
+      target.model === holder.model)
+  );
+}
+
+type PlacedHolder = DomainHolderView & { servesKnownTarget: boolean };
+
 function overlayHolderState(
   target: ApiProxyTargetPlanInput,
-  holders: DomainHolderView[],
+  holders: PlacedHolder[],
 ): ApiProxyTargetPlanInput {
   let priority = target.priority;
   let busy = false;
@@ -38,13 +52,7 @@ function overlayHolderState(
     if (holder.targetId === target.id) busy = true;
     if (!runsOnInstance(holder, target.instanceId)) continue;
     priority = Math.max(priority, holder.priority);
-    if (
-      !target.capabilities.modelLoadUnload ||
-      !target.model ||
-      target.model === holder.model
-    ) {
-      busy = true;
-    }
+    if (!holder.servesKnownTarget || servesTarget(holder, target)) busy = true;
   }
   if (!target.runtime || (!busy && !suspended)) {
     return priority === target.priority ? target : { ...target, priority };
@@ -100,10 +108,16 @@ export function buildDomainAdmissionDecider(input: {
 
     const holders = context.holders.map((holder) => {
       const target = targetsById.get(holder.targetId);
-      return {
+      const placed = {
         ...holder,
         instanceId: holder.instanceId ?? target?.instanceId ?? undefined,
         model: holder.model ?? target?.model,
+      };
+      return {
+        ...placed,
+        servesKnownTarget: planRequest.targets.some((known) =>
+          servesTarget(placed, known),
+        ),
       };
     });
     const targets = planRequest.targets.map((target) =>

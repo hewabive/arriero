@@ -162,9 +162,9 @@ waiters can continue until the existing requests drain.
   domain; equal priorities run concurrently (the GPU or CPU time-slices). In-flight
   lower-priority requests are **not** interrupted for the compute axis — only new
   dispatch is held. The `decide()` policy (`proxy/domain-admission.ts`) folds this
-  hold together with the memory plan, so a single admission either admits
-  concurrently, preempts a busy preemptible lower-priority holder (abort → slot save
-  → swap → resume), or queues.
+  hold together with the memory plan, so an ordinary admission either admits
+  concurrently or queues. Only a Fusion branch can also preempt a busy preemptible
+  lower-priority holder (abort → slot save → swap → resume).
 - **Benchmark replay (maintenance lease)** closes admission to the benchmarked instance
   and its pool neighbors first. Existing requests can finish their swaps. The run then
   takes `tryAcquireMaintenance` over those domains, restores the benchmark model if
@@ -177,7 +177,12 @@ Without memory draws the proxy skips compute arbitration. A configured OpenAI
 server can still enforce its own per-instance concurrency limit across aliases
 and Fusion branches. These slots do not enable preemption or stream reconstruction.
 The proxy waits for a process it evicted or stopped as idle to exit before starting a replacement.
-A router can unload a model and keep its process running.
+A router can unload a model and keep its process running. Its draw covers the whole
+process, so any loaded model holds it. Another node or a direct client can load a
+model that has no local target. Such a model takes the highest priority among the
+router's local targets and can be evicted only if all of them are `preemptible` and
+the instance policy allows it. The proxy unloads it once idle, before it starts a
+replacement.
 
 What Phase 3 added is **arbitration**: the multi-holder,
 individually-preemptible, priority-gated domain gate that lets fitting models

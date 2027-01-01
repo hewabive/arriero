@@ -20,6 +20,7 @@ import {
   collectRemoteDelegatedInflight,
   mergeDelegatedInflight,
 } from "./remote-inflight.js";
+import { unclaimedRouterModelTargets } from "./router-residents.js";
 import { buildApiProxyRuntimeSnapshot } from "./runtime.js";
 import { resolveApiProxyTarget } from "./targets.js";
 
@@ -29,6 +30,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   excludeWaiters?: boolean;
   residency?: "cached" | "prompt" | undefined;
   requestedTargetId?: string | undefined;
+  unclaimedRouterModels?: boolean;
 }) {
   const diagnostics = (options?.purpose ?? "diagnostics") === "diagnostics";
   const baseTargets = listApiProxyTargets();
@@ -91,17 +93,30 @@ export async function getApiProxyRuntimeSnapshot(options?: {
     }),
   ]);
 
+  const healthByInstanceId = new Map(
+    readingEntries.map(([id, reading]) => [id, reading.health]),
+  );
+  const observedTargets = options?.unclaimedRouterModels
+    ? [
+        ...targets,
+        ...unclaimedRouterModelTargets({
+          targets,
+          instances,
+          endpoints,
+          healthByInstanceId,
+        }),
+      ]
+    : targets;
+
   return {
-    targets,
+    targets: observedTargets,
     readings: new Map(readingEntries),
     snapshot: buildApiProxyRuntimeSnapshot({
       checkedAt: new Date().toISOString(),
-      targets,
+      targets: observedTargets,
       endpoints,
       instances,
-      healthByInstanceId: new Map(
-        readingEntries.map(([id, reading]) => [id, reading.health]),
-      ),
+      healthByInstanceId,
       remoteManagedTargetIds: remote.remoteManagedTargetIds,
       remoteHealthByTargetId: remote.healthByTargetId,
       metadataByTargetId: listApiProxyRuntimeMetadata(),

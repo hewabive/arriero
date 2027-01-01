@@ -79,7 +79,9 @@ function modelScopedSlots(
   );
 }
 
-function modelRuntimeState(modelStatus: string | null): ApiProxyModelState {
+export function modelRuntimeState(
+  modelStatus: string | null,
+): ApiProxyModelState {
   if (modelStatus === "failed") {
     return "error";
   }

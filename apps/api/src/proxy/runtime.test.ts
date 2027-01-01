@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ApiProxyInflightRegistry } from "./inflight.js";
+import { unclaimedRouterModelTargets } from "./router-residents.js";
 import {
   buildApiProxyRuntimeSnapshot,
   resetApiProxyRuntimeTrackers,
@@ -554,6 +555,53 @@ test("a model target is loading while a live process has not listed its models",
   assert.equal(stateWithoutModels("degraded"), "loading");
   assert.equal(stateWithoutModels("stopped"), "unknown");
   assert.equal(stateWithoutModels("error", true), "unknown");
+});
+
+test("loaded router models without a target inherit the rank of the router's targets", () => {
+  const router = { ...instance(), args: { "--models-preset": "models.ini" } };
+  const summary = health();
+  summary.probe.models = endpoint({
+    data: [
+      ["chat", "loaded"],
+      ["other", "loaded"],
+      ["starting", "loading"],
+      ["cold", "unloaded"],
+    ].map(([id, value]) => ({ id, status: { value } })),
+  });
+  const unclaimed = (
+    targets: ReturnType<typeof target>[],
+    source: Instance = router,
+  ) =>
+    unclaimedRouterModelTargets({
+      targets,
+      instances: [source],
+      endpoints: [apiEndpoint()],
+      healthByInstanceId: new Map([["instance-a", summary]]),
+    });
+  const owners = [
+    { ...target(), priority: 30 },
+    {
+      ...target({ id: "second", model: "cold" }),
+      priority: 70,
+      preemptible: false,
+    },
+  ];
+
+  assert.deepEqual(
+    unclaimed(owners).map(({ model, priority, preemptible }) => ({
+      model,
+      priority,
+      preemptible,
+    })),
+    ["other", "starting"].map((model) => ({
+      model,
+      priority: 70,
+      preemptible: false,
+    })),
+  );
+  assert.equal(unclaimed([target()])[0]?.preemptible, true);
+  assert.deepEqual(unclaimed([...owners, target({ model: null })]), []);
+  assert.deepEqual(unclaimed(owners, instance()), []);
 });
 
 test("buildApiProxyRuntimeSnapshot reports health reason for a failed process target", () => {

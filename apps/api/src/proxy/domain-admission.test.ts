@@ -371,7 +371,7 @@ test("a delegated holder yields only the router model it runs", () => {
   assert.deepEqual(delegated(null), { type: "wait" });
 });
 
-test("a delegated lease marks only its router model busy before slots reflect it", () => {
+test("a delegated lease marks its router busy before slots or the model list reflect it", () => {
   const ordinary = routerDecision(0, false);
   const fusion = routerDecision(0, true);
   assert.deepEqual(ordinary("small"), { type: "wait" });
@@ -379,7 +379,10 @@ test("a delegated lease marks only its router model busy before slots reflect it
     type: "preempt",
     leaseIds: ["lease-serve:router"],
   });
-  assert.deepEqual(ordinary("large"), { type: "admit" });
+  for (const model of ["large", null]) {
+    assert.deepEqual(ordinary(model), { type: "wait" });
+    assert.deepEqual(fusion(model), { type: "wait" });
+  }
 });
 
 test("admits once the preempted holder is suspended (memory freed)", () => {
