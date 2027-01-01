@@ -335,13 +335,20 @@ async function prepareReplay(run: ReplayRun): Promise<void> {
   if (current?.pid !== target.instance.pid) {
     if (!current?.pid) throw new Error("the restored benchmark process exited");
     target.instance = current;
-    Object.assign(target, benchmarkEndpoint(current));
+    refreshReplayEndpoint(target);
     run.prepare = replayRecordPreparer(current);
     target.model = await resolveEndpointModel(endpointProbe(run));
   }
   updateReplaySnapshot(run, {
     reservedInstances: run.reservation.reservation.instanceNames,
   });
+}
+
+function refreshReplayEndpoint(target: ReplayRun["target"]): void {
+  const endpoint = benchmarkEndpoint(target.instance);
+  target.baseUrl = endpoint.baseUrl || target.baseUrl;
+  target.runtimeArgs = endpoint.runtimeArgs;
+  target.launch = endpoint.launch;
 }
 
 async function restartReplayTarget(run: ReplayRun): Promise<void> {
@@ -355,10 +362,7 @@ async function restartReplayTarget(run: ReplayRun): Promise<void> {
   } else {
     await restartManagedInstance(target.instance);
   }
-  const endpoint = benchmarkEndpoint(target.instance);
-  target.baseUrl = endpoint.baseUrl || target.baseUrl;
-  target.runtimeArgs = endpoint.runtimeArgs;
-  target.launch = endpoint.launch;
+  refreshReplayEndpoint(target);
   await waitForBenchmarkEndpointReady({
     health: target.launch?.configured?.health,
     baseUrl: target.baseUrl,

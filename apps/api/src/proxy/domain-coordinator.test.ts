@@ -187,12 +187,18 @@ test("preempts a preemptible holder and resumes it after the preemptor", async (
 test("a yielded memory lease rechecks residency after the preemptor leaves and detaches on abort", async () => {
   const coord = new ComputeDomainCoordinator();
   const client = new AbortController();
+  let watching = 0;
   const memory: DomainLeaseMemory = {
     instanceId: "background",
     residency: "resident",
     displacedInstances: new Set(),
+    watch() {
+      watching++;
+      return () => {
+        watching--;
+      };
+    },
   };
-  let watching = 0;
   const background = await coord.acquire({
     ...req({
       targetId: "background",
@@ -202,12 +208,6 @@ test("a yielded memory lease rechecks residency after the preemptor leaves and d
       signal: client.signal,
     }),
     memory,
-    watchWhileWaiting() {
-      watching++;
-      return () => {
-        watching--;
-      };
-    },
   });
   const incoming = coord.acquire(
     req({ targetId: "fusion", priority: 10, decide: preemptLowerElseWait(10) }),
@@ -406,7 +406,7 @@ test("only idle unload can pass a waiter and it still excludes live leases", asy
   );
   assert.deepEqual([...coord.waitingRequestIds()], ["request"]);
   assert.equal(coord.tryAcquireMaintenance(["gpu0"]), null);
-  const idle = coord.tryAcquireMaintenance(["gpu0"], { idleUnload: true });
+  const idle = coord.tryAcquireMaintenance(["gpu0"], { ignoreWaiters: true });
   assert.ok(idle);
   ready = true;
   coord.scheduleAdmission();
@@ -417,11 +417,13 @@ test("only idle unload can pass a waiter and it still excludes live leases", asy
   assert.ok(pending.value);
   assert.equal(coord.waitingRequestIds().size, 0);
   assert.equal(
-    coord.tryAcquireMaintenance(["gpu0"], { idleUnload: true }),
+    coord.tryAcquireMaintenance(["gpu0"], { ignoreWaiters: true }),
     null,
   );
   pending.value.release();
 });
+
+const unwatched = () => () => undefined;
 
 test("a starved switch drains only its victims and cancellation unblocks their aliases", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
@@ -433,6 +435,7 @@ test("a starved switch drains only its victims and cancellation unblocks their a
         instanceId,
         residency: "resident",
         displacedInstances: new Set(),
+        watch: unwatched,
       },
     });
   const first = await resident("a");
@@ -448,6 +451,7 @@ test("a starved switch drains only its victims and cancellation unblocks their a
       instanceId: "b",
       residency: "cold",
       displacedInstances: new Set(["a"]),
+      watch: unwatched,
     },
   });
   (await resident("a")).release();

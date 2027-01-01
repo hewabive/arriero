@@ -15,14 +15,16 @@ import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
 import { listApiProxyTargets } from "./repository.js";
 import {
-  activeInstanceRequests,
   reservations,
   type ApiProxyRunReservation,
   type ReservationEntry,
 } from "./reservation-state.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import { computeDomains } from "./resource-domains.js";
-import { apiProxyTargetInstanceName } from "./target-instance.js";
+import {
+  activeInstanceRequests,
+  apiProxyTargetInstanceName,
+} from "./target-instance.js";
 
 export type ApiProxyReservationScope = {
   instanceNames: string[];

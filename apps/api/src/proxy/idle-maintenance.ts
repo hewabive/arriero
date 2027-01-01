@@ -26,14 +26,11 @@ import {
   proxyEngineGates,
   schedulerTargetPreemptible,
 } from "./engine-capabilities.js";
-import type { ResidencyFreshness } from "./instance-health-cache.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
-import {
-  activeInstanceRequests,
-  pinnedApiProxyInstanceNames,
-} from "./reservation-state.js";
+import { pinnedApiProxyInstanceNames } from "./reservation-state.js";
 import { computeDomains } from "./resource-domains.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
+import { activeInstanceRequests } from "./target-instance.js";
 import {
   fitsWithoutOtherResidents,
   planApiProxyIdleMaintenance,
@@ -57,7 +54,7 @@ type PlanInput = {
   requestedTargetId?: string | undefined;
   preferredTargetId?: string | undefined;
   extraTarget?: ApiProxyTargetRecord | undefined;
-  residency?: ResidencyFreshness | undefined;
+  residency?: "cached" | "prompt" | undefined;
   forExecution?: boolean;
 };
 
@@ -288,7 +285,7 @@ async function runApiProxyIdleMaintenancePass(draining: boolean) {
       continue;
     const lease = computeDomainCoordinator.tryAcquireMaintenance(
       [...domains, instanceSlotDomain(instance.name)],
-      { idleUnload: true },
+      { ignoreWaiters: true },
     );
     if (!lease) {
       continue;

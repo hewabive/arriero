@@ -1,7 +1,4 @@
 import type { DomainLease } from "./domain-coordinator.js";
-import { apiProxyInflight } from "./inflight.js";
-import { getApiProxyTarget } from "./repository.js";
-import { apiProxyTargetInstanceName } from "./target-instance.js";
 
 export type ApiProxyRunReservation = {
   runId: string;
@@ -27,14 +24,4 @@ export function pinnedApiProxyInstanceNames(): Set<string> {
     }
   }
   return names;
-}
-
-export function activeInstanceRequests(instanceNames: Set<string>): string[] {
-  return [...apiProxyInflight.activeTargetIds()].filter((targetId) => {
-    const name = apiProxyTargetInstanceName(
-      targetId,
-      getApiProxyTarget(targetId),
-    );
-    return name !== null && instanceNames.has(name);
-  });
 }

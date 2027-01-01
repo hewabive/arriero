@@ -7,6 +7,7 @@ import type {
 
 import { sleep as defaultSleep } from "../utils/sleep.js";
 import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
+import { blockedPlanReason } from "./scheduler.js";
 
 const supportedActionTypes = new Set<ApiProxySchedulerAction["type"]>([
   "start-instance",
@@ -105,7 +106,7 @@ function blockedDiagnostic(preview: ApiProxyPlanPreview) {
     param: "model",
     message: `Cannot route proxy target ${
       preview.plan.requestedTargetId ?? "unknown"
-    }: ${preview.plan.blockingReason ?? "scheduler blocked the request"}.`,
+    }: ${blockedPlanReason(preview.plan)}.`,
   } satisfies ApiProxyProtocolDiagnostic;
 }
 

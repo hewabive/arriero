@@ -23,6 +23,7 @@ export type DomainLeaseMemory = {
   instanceId: string;
   residency: "resident" | "cold" | "stale";
   displacedInstances: ReadonlySet<string>;
+  watch: () => () => void;
 };
 
 export type DomainLeaseRequest = {
@@ -30,7 +31,6 @@ export type DomainLeaseRequest = {
   targetId: string;
   requestId?: string | undefined;
   memory?: DomainLeaseMemory | undefined;
-  watchWhileWaiting?: (() => () => void) | undefined;
   priority: number;
   preemptible: boolean;
   slots?: { instance: string; limit: number } | undefined;
@@ -73,7 +73,6 @@ type InternalDomainLease = {
   targetId: string;
   requestId: DomainLeaseRequest["requestId"];
   memory: DomainLeaseRequest["memory"];
-  watchWhileWaiting: DomainLeaseRequest["watchWhileWaiting"];
   stopWatching: (() => void) | undefined;
   priority: number;
   preemptible: boolean;
@@ -95,6 +94,22 @@ type InternalDomainLease = {
 
 function domainsOverlap(left: string[], right: string[]): boolean {
   return left.some((domain) => right.includes(domain));
+}
+
+function residencyOutdated(
+  candidate: InternalDomainLease,
+  memory: DomainLeaseMemory,
+  overlapping: InternalDomainLease[],
+): boolean {
+  const outranked =
+    candidate.status === "suspended" &&
+    overlapping.some((holder) => holder.priority > candidate.priority);
+  const displaced =
+    memory.residency === "resident" &&
+    overlapping.some((holder) =>
+      holder.memory?.displacedInstances.has(memory.instanceId),
+    );
+  return outranked || displaced;
 }
 
 type WaiterPreference = {
@@ -146,7 +161,7 @@ export class ComputeDomainCoordinator {
     this.wireAbort(internal);
     this.scheduleAdmission();
     if (internal.status === "waiting")
-      internal.stopWatching = internal.watchWhileWaiting?.();
+      internal.stopWatching = internal.memory?.watch();
     return promise;
   }
 
@@ -194,9 +209,9 @@ export class ComputeDomainCoordinator {
 
   tryAcquireMaintenance(
     domains: string[],
-    options?: { idleUnload: boolean },
+    options?: { ignoreWaiters: boolean },
   ): DomainLease | null {
-    const leases = options?.idleUnload
+    const leases = options?.ignoreWaiters
       ? this.holders
       : [...this.holders, ...this.waiters];
     const occupied = leases.some((lease) =>
@@ -223,7 +238,6 @@ export class ComputeDomainCoordinator {
       targetId: request.targetId,
       requestId: request.requestId,
       memory: request.memory,
-      watchWhileWaiting: request.watchWhileWaiting,
       stopWatching: undefined,
       priority: request.priority,
       preemptible: request.preemptible,
@@ -310,21 +324,8 @@ export class ComputeDomainCoordinator {
         if (memory) {
           if (memory.residency === "stale" || draining.has(memory.instanceId))
             continue;
-          if (
-            candidate.status === "suspended" &&
-            candidate.watchWhileWaiting &&
-            overlapping.some((holder) => holder.priority > candidate.priority)
-          ) {
+          if (residencyOutdated(candidate, memory, overlapping)) {
             memory.residency = "stale";
-            continue;
-          }
-          if (
-            memory.residency === "resident" &&
-            overlapping.some((holder) =>
-              holder.memory?.displacedInstances.has(memory.instanceId),
-            )
-          ) {
-            if (candidate.watchWhileWaiting) memory.residency = "stale";
             continue;
           }
         }
@@ -417,9 +418,9 @@ export class ComputeDomainCoordinator {
 
     this.holders = this.holders.filter((lease) => lease !== internal);
     internal.status = "suspended";
-    if (internal.memory && internal.watchWhileWaiting) {
+    if (internal.memory) {
       internal.memory.residency = "stale";
-      internal.stopWatching = internal.watchWhileWaiting();
+      internal.stopWatching = internal.memory.watch();
     }
     this.waiters.push(internal);
 

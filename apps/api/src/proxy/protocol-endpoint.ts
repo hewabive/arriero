@@ -33,7 +33,10 @@ import {
   fetchErrorCode,
 } from "./http.js";
 import { apiProxyInflight, type ApiProxyInflightHandle } from "./inflight.js";
-import { prepareApiProxyProtocolGatewayRequest } from "./gateway.js";
+import {
+  planBlockedDiagnostic,
+  prepareApiProxyProtocolGatewayRequest,
+} from "./gateway.js";
 import {
   buildApiProxyPlanContext,
   getApiProxyPlanPreview,
@@ -134,6 +137,7 @@ import { watchStreamIdle } from "./stream-idle.js";
 import { deliverApiProxySseResponse } from "./stream-delivery.js";
 import { apiProxyStreamFailureDiagnostic } from "./stream-errors.js";
 import { inflightStreamObserver } from "./stream-observer.js";
+import { displacingActions } from "./scheduler.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import {
   resolveApiProxyUpstreamContext,
@@ -1020,17 +1024,16 @@ export async function serveResolvedTarget(input: {
     inflight.id,
   );
   const { preemptible: leasePreemptible } = admission;
-  const queueCancel = new AbortController();
-  inflight.setControl("cancel", { execute: () => queueCancel.abort() });
+  const queueCancelSignal = inflight.controlSignal("cancel");
   let lease: DomainLease | null;
   try {
     lease = await admission.acquire(
       inflight.isContinuation(),
-      AbortSignal.any([c.req.raw.signal, queueCancel.signal]),
+      AbortSignal.any([c.req.raw.signal, queueCancelSignal]),
     );
-    queueCancel.signal.throwIfAborted();
+    queueCancelSignal.throwIfAborted();
   } catch (error) {
-    if (queueCancel.signal.aborted) {
+    if (queueCancelSignal.aborted) {
       return clientAbortResponse({
         trace,
         message: `Operator canceled request for model ${route.request.modelId} while queued`,
@@ -1039,12 +1042,9 @@ export async function serveResolvedTarget(input: {
       });
     }
     if (error instanceof MemoryPlanBlockedError) {
-      return diagnose({
-        status: 503,
-        code: "arriero_proxy_plan_blocked",
-        param: "model",
-        message: `Cannot route model ${route.request.modelId}: ${error.message}.`,
-      });
+      return diagnose(
+        planBlockedDiagnostic(route.request.modelId, error.message),
+      );
     }
     return diagnose({
       status: 503,
@@ -1060,14 +1060,7 @@ export async function serveResolvedTarget(input: {
   trace.schedulerActions = [...admittedPreview.plan.actions];
   trace.displacedTargetIds = [
     ...new Set(
-      admittedPreview.plan.actions
-        .filter(
-          (action) =>
-            (action.type === "unload-model" ||
-              action.type === "stop-instance") &&
-            action.targetId !== decision.target.id,
-        )
-        .map((action) => action.targetId),
+      displacingActions(admittedPreview.plan).map((action) => action.targetId),
     ),
   ];
 

@@ -6,6 +6,7 @@ import type {
   ApiProxyProtocolModelRequest,
   ApiProxyProtocolResponse,
 } from "./protocol.js";
+import { blockedPlanReason } from "./scheduler.js";
 
 export type ApiProxyProtocolGatewayDecision =
   | {
@@ -23,6 +24,18 @@ function actionSummary(actions: ApiProxyPlanPreview["plan"]["actions"]) {
     .slice(0, 6)
     .map((action) => `${action.type}:${action.targetId}`)
     .join(", ");
+}
+
+export function planBlockedDiagnostic(
+  modelId: string,
+  reason: string,
+): ApiProxyProtocolDiagnostic {
+  return {
+    status: 503,
+    code: "arriero_proxy_plan_blocked",
+    param: "model",
+    message: `Cannot route model ${modelId}: ${reason}.`,
+  };
 }
 
 export async function prepareApiProxyProtocolGatewayRequest(input: {
@@ -64,14 +77,10 @@ export async function prepareApiProxyProtocolGatewayRequest(input: {
   if (!preview.plan.ok && !input.allowMemoryWait) {
     return {
       ok: false,
-      diagnostic: {
-        status: 503,
-        code: "arriero_proxy_plan_blocked",
-        param: "model",
-        message: `Cannot route model ${input.request.modelId}: ${
-          preview.plan.blockingReason ?? "scheduler blocked the request"
-        }.`,
-      },
+      diagnostic: planBlockedDiagnostic(
+        input.request.modelId,
+        blockedPlanReason(preview.plan),
+      ),
     };
   }
 

@@ -27,7 +27,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   extraTarget?: ApiProxyTargetRecord | undefined;
   purpose?: "diagnostics" | "scheduling" | undefined;
   excludeWaiters?: boolean;
-  residency?: ResidencyFreshness | undefined;
+  residency?: "cached" | "prompt" | undefined;
   requestedTargetId?: string | undefined;
 }) {
   const diagnostics = (options?.purpose ?? "diagnostics") === "diagnostics";
@@ -60,8 +60,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
     ? resolveApiProxyTarget(requestedTarget, instances, endpoints).instanceId
     : null;
   const freshnessOf = (instanceId: string): ResidencyFreshness => {
-    if (options?.residency === "cached" || options?.residency === "prompt")
-      return options.residency;
+    if (options?.residency) return options.residency;
     return requestedTarget && instanceId !== requestedInstanceId
       ? "prompt"
       : "live";

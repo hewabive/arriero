@@ -318,6 +318,20 @@ export type PlanRequestOptions = {
   allowBusyEviction?: boolean;
 };
 
+export function blockedPlanReason(plan: ApiProxySchedulerPlan): string {
+  return plan.blockingReason ?? "scheduler blocked the request";
+}
+
+export function displacingActions(
+  plan: ApiProxySchedulerPlan,
+): ApiProxySchedulerAction[] {
+  return plan.actions.filter(
+    (action) =>
+      (action.type === "stop-instance" || action.type === "unload-model") &&
+      action.targetId !== plan.requestedTargetId,
+  );
+}
+
 export function fitsWithoutOtherResidents(
   request: ApiProxySchedulerPlanRequest,
 ): boolean {

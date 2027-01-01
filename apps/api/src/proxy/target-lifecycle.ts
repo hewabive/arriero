@@ -42,20 +42,20 @@ export function executeApiProxyTargetReadiness(
   initialPreview: ApiProxyPlanPreview,
   admission: {
     domains: string[];
-    updatePlan?: (plan: ApiProxyPlanPreview["plan"]) => void;
+    updatePlan: (plan: ApiProxyPlanPreview["plan"]) => void;
   },
   extraTarget?: ApiProxyTargetRecord | undefined,
   signal?: AbortSignal | undefined,
 ): Promise<ApiProxyPublicExecutorResult> {
   const { domains, updatePlan } = admission;
   const runWith = (preview: typeof initialPreview) => {
-    updatePlan?.(preview.plan);
+    updatePlan(preview.plan);
     return runReadinessExecutor(
       target,
       preview,
       async (targetId) => {
         const next = await executionPreview(targetId, extraTarget);
-        updatePlan?.(next.plan);
+        updatePlan(next.plan);
         return next;
       },
       signal,

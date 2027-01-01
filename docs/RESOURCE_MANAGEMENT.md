@@ -227,12 +227,11 @@ and `queueMs`, surfaced in the Stats traces tooltip, so a failed battle is diagn
 admission plan, so it reflects the *planned* displacement.
 
 The fairness window governs dispatch order. It sets no deadline on a running
-generation and cannot override priority, pins or eviction policy. An ordinary
-request whose initial preview is blocked waits for an idle fit. A Fusion branch
-can signal a lower-priority preemptible holder when the memory plan requires
-it. The swap waits for the holder to yield or finish. A suspended stream rejoins
-the memory queue and needs a fresh fit before regaining its lease. An idle timeout
-can therefore free the Fusion model while the stream waits.
+generation and cannot override priority, pins or eviction policy. Unlike an
+ordinary request, a blocked Fusion branch can signal a lower-priority preemptible
+holder when the memory plan requires it. The swap waits for the holder to yield or
+finish. A suspended stream rejoins the memory queue and needs a fresh fit before
+regaining its lease.
 
 ## How it was built (and what the seams are)
 

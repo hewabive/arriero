@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   parseInstanceConcurrencyLimit,
   type ApiProxySchedulerPlan,
@@ -22,7 +24,12 @@ import {
   type buildApiProxyPlanContext,
   buildApiProxyPlanRequest,
 } from "./idle-maintenance.js";
-import { fitsWithoutOtherResidents, planApiProxyRequest } from "./scheduler.js";
+import {
+  blockedPlanReason,
+  displacingActions,
+  fitsWithoutOtherResidents,
+  planApiProxyRequest,
+} from "./scheduler.js";
 
 type RefreshWaiter = (
   snapshot: Awaited<ReturnType<typeof buildApiProxyPlanRequest>>,
@@ -35,20 +42,24 @@ const memoryWaiters = new Set<{
 let stopRefresh: (() => void) | undefined;
 
 async function refreshMemoryWaiters() {
-  const read = (extraTarget?: ApiProxyTargetRecord) =>
-    buildApiProxyPlanRequest({
-      mode: "request",
-      residency: "prompt",
-      extraTarget,
-    });
-  let shared: ReturnType<typeof read> | undefined;
+  const snapshots = new Map<
+    string | undefined,
+    ReturnType<typeof buildApiProxyPlanRequest>
+  >();
   await Promise.all(
     [...memoryWaiters].map(async (waiter) => {
       const { refresh, extraTarget } = waiter;
-      const snapshot = await (extraTarget
-        ? read(extraTarget)
-        : (shared ??= read()));
-      if (memoryWaiters.has(waiter)) refresh(snapshot);
+      const key = extraTarget && JSON.stringify(extraTarget);
+      const snapshot =
+        snapshots.get(key) ??
+        buildApiProxyPlanRequest({
+          mode: "request",
+          residency: "prompt",
+          extraTarget,
+        });
+      snapshots.set(key, snapshot);
+      const current = await snapshot;
+      if (memoryWaiters.has(waiter)) refresh(current);
     }),
   );
   computeDomainCoordinator.scheduleAdmission();
@@ -62,7 +73,7 @@ function watchMemory(
   memoryWaiters.add(waiter);
   stopRefresh ??= startAsyncIntervalLoop(refreshMemoryWaiters, {
     intervalMs: 500,
-    duringDrain: () => memoryWaiters.size > 0,
+    duringDrain: () => true,
     onError: (err) => logger.warn({ err }, "memory queue refresh failed"),
   });
   return () => {
@@ -79,7 +90,7 @@ function admissionMemory(
   request: ApiProxySchedulerPlanRequest,
   plan: ApiProxySchedulerPlan,
   evictableWhenIdle: Set<string>,
-): DomainLeaseMemory {
+): Omit<DomainLeaseMemory, "watch"> {
   const idlePlan = plan.ok
     ? plan
     : planApiProxyRequest({
@@ -105,17 +116,9 @@ function admissionMemory(
 }
 
 function displacedInstances(plan: ApiProxySchedulerPlan) {
-  const instances = new Set<string>();
-  for (const action of plan.actions) {
-    if (
-      action.instanceId &&
-      action.targetId !== plan.requestedTargetId &&
-      (action.type === "stop-instance" || action.type === "unload-model")
-    ) {
-      instances.add(action.instanceId);
-    }
-  }
-  return instances;
+  return new Set(
+    displacingActions(plan).flatMap((action) => action.instanceId ?? []),
+  );
 }
 
 export class MemoryPlanBlockedError extends Error {}
@@ -156,15 +159,56 @@ export function requestAdmission(
       parallelLimit,
     });
 
-  const memory =
+  const invalid = new AbortController();
+  let decide = buildDecider(planRequest);
+  const memory: DomainLeaseMemory | undefined =
     instance && domains.length
-      ? admissionMemory(
-          instance.name,
-          planRequest,
-          preview.plan,
-          context.evictableWhenIdle,
-        )
+      ? {
+          ...admissionMemory(
+            instance.name,
+            planRequest,
+            preview.plan,
+            context.evictableWhenIdle,
+          ),
+          watch: () => watchMemory(context.extraTarget, refresh),
+        }
       : undefined;
+
+  function refresh({
+    request,
+    runtime,
+    evictableWhenIdle,
+  }: Parameters<RefreshWaiter>[0]) {
+    const current = request.targets.find((t) => t.id === target.id);
+    const currentDomains = requestComputeDomains(
+      current?.draws ?? [],
+      request.pools,
+    );
+    if (
+      current?.instanceId !== candidate?.instanceId ||
+      !isDeepStrictEqual(currentDomains, domains)
+    ) {
+      invalid.abort(
+        new MemoryPlanBlockedError(
+          "target or memory pools changed while queued",
+        ),
+      );
+      return;
+    }
+    const updated = { ...request, requestedTargetId: target.id };
+    const plan = planApiProxyRequest(updated);
+    if (!plan.ok && !fitsWithoutOtherResidents(updated)) {
+      invalid.abort(new MemoryPlanBlockedError(blockedPlanReason(plan)));
+      return;
+    }
+    preview = { checkedAt: request.now, runtime: runtime.snapshot, plan };
+    decide = buildDecider(updated);
+    if (memory)
+      Object.assign(
+        memory,
+        admissionMemory(memory.instanceId, updated, plan, evictableWhenIdle),
+      );
+  }
 
   function updatePlan(plan: ApiProxySchedulerPlan) {
     if (memory && plan.ok) memory.displacedInstances = displacedInstances(plan);
@@ -175,53 +219,9 @@ export function requestAdmission(
     signal: AbortSignal | undefined,
   ) {
     if (!preview.plan.ok && (!domains.length || !context.canWaitForMemory)) {
-      throw new MemoryPlanBlockedError(
-        preview.plan.blockingReason ?? "scheduler blocked the request",
-      );
+      throw new MemoryPlanBlockedError(blockedPlanReason(preview.plan));
     }
     if (!slots && !domains.length) return null;
-    const invalid = new AbortController();
-    let decide = buildDecider(planRequest);
-    const refresh: RefreshWaiter = ({
-      request,
-      runtime,
-      evictableWhenIdle,
-    }) => {
-      const current = request.targets.find((t) => t.id === target.id);
-      const currentDomains = requestComputeDomains(
-        current?.draws ?? [],
-        request.pools,
-      );
-      if (
-        current?.instanceId !== candidate?.instanceId ||
-        domains.length !== currentDomains.length ||
-        domains.some((domain, index) => domain !== currentDomains[index])
-      ) {
-        invalid.abort(
-          new MemoryPlanBlockedError(
-            "target or memory pools changed while queued",
-          ),
-        );
-        return;
-      }
-      const updated = { ...request, requestedTargetId: target.id };
-      const plan = planApiProxyRequest(updated);
-      if (!plan.ok && !fitsWithoutOtherResidents(updated)) {
-        invalid.abort(
-          new MemoryPlanBlockedError(
-            plan.blockingReason ?? "scheduler blocked the request",
-          ),
-        );
-        return;
-      }
-      preview = { checkedAt: request.now, runtime: runtime.snapshot, plan };
-      decide = buildDecider(updated);
-      if (memory)
-        Object.assign(
-          memory,
-          admissionMemory(memory.instanceId, updated, plan, evictableWhenIdle),
-        );
-    };
     try {
       return await computeDomainCoordinator.acquire({
         domains,
@@ -239,9 +239,6 @@ export function requestAdmission(
           if (!preview.plan.ok && mode !== "fusion") return { type: "wait" };
           return decide(state);
         },
-        watchWhileWaiting: memory
-          ? () => watchMemory(context.extraTarget, refresh)
-          : undefined,
       });
     } catch (error) {
       invalid.signal.throwIfAborted();
