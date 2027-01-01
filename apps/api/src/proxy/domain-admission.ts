@@ -12,29 +12,6 @@ import type {
 } from "./domain-coordinator.js";
 import { displacingActions, planApiProxyRequest } from "./scheduler.js";
 
-function overlayHolderState(
-  target: ApiProxyTargetPlanInput,
-  holder: DomainHolderView,
-): ApiProxyTargetPlanInput {
-  if (!target.runtime) {
-    return target;
-  }
-  if (holder.running) {
-    return {
-      ...target,
-      runtime: {
-        ...target.runtime,
-        state: "ready",
-        activeRequests: Math.max(1, target.runtime.activeRequests),
-      },
-    };
-  }
-  return {
-    ...target,
-    runtime: { ...target.runtime, state: "unloaded", activeRequests: 0 },
-  };
-}
-
 function runsOnInstance(
   holder: DomainHolderView,
   instanceId: string | null | undefined,
@@ -46,14 +23,41 @@ function runsOnInstance(
   );
 }
 
-function withHolderPriority(
+function overlayHolderState(
   target: ApiProxyTargetPlanInput,
   holders: DomainHolderView[],
 ): ApiProxyTargetPlanInput {
-  const priorities = holders
-    .filter((holder) => runsOnInstance(holder, target.instanceId))
-    .map((holder) => holder.priority);
-  return { ...target, priority: Math.max(target.priority, ...priorities) };
+  let priority = target.priority;
+  let busy = false;
+  let suspended = false;
+  for (const holder of holders) {
+    if (!holder.running) {
+      if (holder.targetId === target.id) suspended = true;
+      continue;
+    }
+    if (holder.targetId === target.id) busy = true;
+    if (!runsOnInstance(holder, target.instanceId)) continue;
+    priority = Math.max(priority, holder.priority);
+    if (
+      !target.capabilities.modelLoadUnload ||
+      !target.model ||
+      target.model === holder.model
+    ) {
+      busy = true;
+    }
+  }
+  if (!target.runtime || (!busy && !suspended)) {
+    return priority === target.priority ? target : { ...target, priority };
+  }
+  return {
+    ...target,
+    priority,
+    runtime: {
+      ...target.runtime,
+      state: busy ? "ready" : "unloaded",
+      activeRequests: busy ? Math.max(1, target.runtime.activeRequests) : 0,
+    },
+  };
 }
 
 /** @deprecated Use the descriptor-driven parseInstanceConcurrencyLimit. */
@@ -68,6 +72,7 @@ export function buildDomainAdmissionDecider(input: {
   candidatePriority: number;
   planRequest: ApiProxySchedulerPlanRequest;
   parallelLimit?: number | undefined;
+  allowBusyEviction?: boolean;
 }): (context: DomainAdmissionContext) => DomainAdmissionDecision {
   const { candidateTargetId, candidatePriority, planRequest, parallelLimit } =
     input;
@@ -101,23 +106,15 @@ export function buildDomainAdmissionDecider(input: {
         model: holder.model ?? target?.model,
       };
     });
-    const holderByTarget = new Map(
-      holders.map((holder) => [holder.targetId, holder]),
+    const targets = planRequest.targets.map((target) =>
+      target.id === candidateTargetId
+        ? target
+        : overlayHolderState(target, holders),
     );
-    const targets = planRequest.targets.map((target) => {
-      if (target.id === candidateTargetId) {
-        return target;
-      }
-      const holder = holderByTarget.get(target.id);
-      return withHolderPriority(
-        holder ? overlayHolderState(target, holder) : target,
-        holders,
-      );
-    });
 
     const plan = planApiProxyRequest(
       { ...planRequest, targets, requestedTargetId: candidateTargetId },
-      { allowBusyEviction: true },
+      { allowBusyEviction: input.allowBusyEviction ?? true },
     );
 
     if (!plan.ok) {

@@ -185,6 +185,7 @@ export function requestAdmission(
       candidatePriority: target.priority,
       planRequest: request,
       parallelLimit,
+      allowBusyEviction: mode === "fusion",
     });
 
   const invalid = new AbortController();

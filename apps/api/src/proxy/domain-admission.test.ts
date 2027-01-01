@@ -322,10 +322,11 @@ test("a delegated holder keeps its own priority on the instance it shares with a
   );
 });
 
-test("a delegated holder yields only the router model it runs", () => {
+function routerDecision(activeRequests: number, allowBusyEviction: boolean) {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -342,12 +343,12 @@ test("a delegated holder yields only the router model it runs", () => {
           priority: 10,
           state: "ready",
           bytes: 70,
-          activeRequests: 1,
+          activeRequests,
         }),
       ],
     }),
   });
-  const delegated = (model: string | null) =>
+  return (model: string | null) =>
     decide({
       domains: ["gpu0"],
       holders: [
@@ -358,12 +359,27 @@ test("a delegated holder yields only the router model it runs", () => {
         },
       ],
     });
+}
+
+test("a delegated holder yields only the router model it runs", () => {
+  const delegated = routerDecision(1, true);
   assert.deepEqual(delegated("small"), {
     type: "preempt",
     leaseIds: ["lease-serve:router"],
   });
   assert.deepEqual(delegated("large"), { type: "wait" });
   assert.deepEqual(delegated(null), { type: "wait" });
+});
+
+test("a delegated lease marks only its router model busy before slots reflect it", () => {
+  const ordinary = routerDecision(0, false);
+  const fusion = routerDecision(0, true);
+  assert.deepEqual(ordinary("small"), { type: "wait" });
+  assert.deepEqual(fusion("small"), {
+    type: "preempt",
+    leaseIds: ["lease-serve:router"],
+  });
+  assert.deepEqual(ordinary("large"), { type: "admit" });
 });
 
 test("admits once the preempted holder is suspended (memory freed)", () => {

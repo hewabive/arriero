@@ -98,16 +98,19 @@ test(
     );
     resetResourcePoolsCache();
     mkdirSync(config.enginesDir, { recursive: true });
-    writeFileSync(
-      join(config.enginesDir, "fixture.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        id: "fixture",
-        name: "Fixture",
-        launch: { prefix: ["server.mjs"] },
-        concurrencyLimit: 1,
-      }),
-    );
+    for (const concurrencyLimit of [1, 2]) {
+      const id = `fixture-${concurrencyLimit}`;
+      writeFileSync(
+        join(config.enginesDir, `${id}.json`),
+        JSON.stringify({
+          schemaVersion: 1,
+          id,
+          name: "Fixture",
+          launch: { prefix: ["server.mjs"] },
+          concurrencyLimit,
+        }),
+      );
+    }
     writeFileSync(join(cwd, "server.mjs"), server);
     const binaryPathRefId = createPathCatalogEntry({
       name: "node",
@@ -119,6 +122,7 @@ test(
       name: string,
       bytes: number,
       evictionPolicy: "idle-only" | "never" | "preemptible" = "idle-only",
+      concurrencyLimit = 1,
     ) {
       createInstance(
         InstanceCreateSchema.parse({
@@ -128,7 +132,7 @@ test(
           binaryPathRefId,
           engineConfig: {
             type: "openai-server",
-            definitionId: "fixture",
+            definitionId: `fixture-${concurrencyLimit}`,
             servedModelName: "fixture",
           },
           args: { "--host": "127.0.0.1", "--port": await unusedPort() },
@@ -165,13 +169,18 @@ test(
           messages: [{ role: "user", content }],
         }),
       });
-    const delegated = async (instanceId: string, content: string) =>
+    const delegated = async (
+      instanceId: string,
+      content: string,
+      priority?: number,
+    ) =>
       app.request("/api/proxy/serve", {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           instanceId,
+          priority,
           protocol: "openai",
           endpoint: "chat.completions",
           stream: true,
@@ -370,6 +379,36 @@ test(
       rmSync(join(cwd, "release"), { force: true });
       rmSync(join(cwd, "slow-slots"), { force: true });
     }
+
+    await t.test(
+      "a queued switch leaves a free slot for a higher-priority delegated request",
+      async (t) => {
+        await reset();
+        await seed("parallel", 90, "idle-only", 2);
+        const cancel = new AbortController();
+        t.after(() => {
+          cancel.abort();
+          release();
+        });
+        const stream = (await delegated("parallel", "first")).text();
+        const pid = getInstance("parallel")?.pid;
+        assert.ok(pid);
+        const swap = chat("peer", "switch", cancel.signal).then((r) =>
+          r.text(),
+        );
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        assert.ok(!computeDomainCoordinator.busyTargetIds().has(peer));
+        const followup = await delegated("parallel", "more", 150);
+        assert.equal(followup.status, 200);
+        assert.match(await followup.text(), /more/);
+        assert.equal(getInstance("parallel")?.pid, pid);
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nmore\n");
+        release();
+        assert.match(await stream, /first[\s\S]*\[DONE\]/);
+        assert.match(await swap, /switch/);
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nmore\nswitch\n");
+      },
+    );
 
     await t.test(
       "a displaced instance can serve more requests after reloading alongside the stream",
