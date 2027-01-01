@@ -19,9 +19,18 @@ export type DomainAdmissionDecision =
   | { type: "preempt"; leaseIds: string[] }
   | { type: "wait" };
 
+export type DomainLeaseMemory = {
+  instanceId: string;
+  residency: "resident" | "cold" | "stale";
+  displacedInstances: ReadonlySet<string>;
+};
+
 export type DomainLeaseRequest = {
   domains: string[];
   targetId: string;
+  requestId?: string | undefined;
+  memory?: DomainLeaseMemory | undefined;
+  onWait?: () => void;
   priority: number;
   preemptible: boolean;
   slots?: { instance: string; limit: number } | undefined;
@@ -62,6 +71,8 @@ type DomainLeaseStatus = "waiting" | "holding" | "suspended" | "settled";
 type InternalDomainLease = {
   id: string;
   targetId: string;
+  requestId: DomainLeaseRequest["requestId"];
+  memory: DomainLeaseRequest["memory"];
   priority: number;
   preemptible: boolean;
   slots: DomainLeaseRequest["slots"];
@@ -132,6 +143,7 @@ export class ComputeDomainCoordinator {
 
     this.wireAbort(internal);
     this.scheduleAdmission();
+    if (internal.status === "waiting") request.onWait?.();
     return promise;
   }
 
@@ -158,8 +170,25 @@ export class ComputeDomainCoordinator {
     return ids;
   }
 
-  tryAcquireMaintenance(domains: string[]): DomainLease | null {
-    const occupied = [...this.holders, ...this.waiters].some((lease) =>
+  waitingRequestIds(): Set<string> {
+    return new Set(this.waiters.flatMap((lease) => lease.requestId ?? []));
+  }
+
+  hasMemoryWaiters(domains?: string[]): boolean {
+    return this.waiters.some(
+      (lease) =>
+        lease.memory && (!domains || domainsOverlap(lease.domains, domains)),
+    );
+  }
+
+  tryAcquireMaintenance(
+    domains: string[],
+    options?: { idleUnload: boolean },
+  ): DomainLease | null {
+    const leases = options?.idleUnload
+      ? this.holders
+      : [...this.holders, ...this.waiters];
+    const occupied = leases.some((lease) =>
       domainsOverlap(lease.domains, domains),
     );
     if (occupied) {
@@ -181,6 +210,8 @@ export class ComputeDomainCoordinator {
     const internal: InternalDomainLease = {
       id: newId(),
       targetId: request.targetId,
+      requestId: request.requestId,
+      memory: request.memory,
       priority: request.priority,
       preemptible: request.preemptible,
       continuation: request.continuation ?? false,
@@ -258,8 +289,24 @@ export class ComputeDomainCoordinator {
           left.seq - right.seq,
       );
 
+      const draining = new Set<string>();
+      const suspended = pending.filter((lease) => lease.status === "suspended");
       for (const candidate of candidates) {
         const overlapping = this.holdersOnDomains(candidate.domains);
+        const memory = candidate.memory;
+        if (memory) {
+          if (memory.residency === "stale" || draining.has(memory.instanceId))
+            continue;
+          if (
+            memory.residency === "resident" &&
+            overlapping.some((holder) =>
+              holder.memory?.displacedInstances.has(memory.instanceId),
+            )
+          ) {
+            if (candidate.status === "waiting") memory.residency = "stale";
+            continue;
+          }
+        }
         if (
           overlapping.some((holder) => holder.targetId === MAINTENANCE_TARGET)
         ) {
@@ -274,9 +321,14 @@ export class ComputeDomainCoordinator {
         )
           continue;
 
+        const yielded = suspended.filter(
+          (lease) =>
+            lease !== candidate &&
+            domainsOverlap(lease.domains, candidate.domains),
+        );
         const decision = candidate.decide({
           domains: candidate.domains,
-          holders: overlapping.map((holder) => ({
+          holders: [...yielded, ...overlapping].map((holder) => ({
             leaseId: holder.id,
             targetId: holder.targetId,
             priority: holder.priority,
@@ -292,6 +344,9 @@ export class ComputeDomainCoordinator {
         }
         if (decision.type === "preempt") {
           this.firePreemptions(overlapping, decision.leaseIds);
+        }
+        if (memory && now - candidate.enqueuedAt >= this.swapFairnessMs) {
+          for (const id of memory.displacedInstances) draining.add(id);
         }
       }
     }

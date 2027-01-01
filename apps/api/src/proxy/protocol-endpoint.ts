@@ -1017,6 +1017,7 @@ export async function serveResolvedTarget(input: {
     planContext,
     decision.target,
     resumableCodec ? "resumable" : "plain",
+    inflight.id,
   );
   const { domains, preemptible: leasePreemptible } = admission;
   const queueCancel = new AbortController();

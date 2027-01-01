@@ -121,12 +121,21 @@ in v1 (live NVML subtraction is a v2 concern).
 For a blocked request the proxy checks whether the target would fit by itself
 in every pool, after reserves. A missing target, an error state or a draw above
 that budget fails immediately with HTTP 503. If only other residents prevent
-the fit, the request keeps its place in the domain queue without holding a slot.
-One shared refresh checks the waiting requests against current usage and budgets,
-including changes outside the proxy. The client can disconnect while waiting.
+the fit, the request waits without holding a slot. Its priority and enqueue time
+survive plan refreshes. A shared refresh every 500 ms picks up changes in usage
+and budgets, including changes outside the proxy. A protected resident with no
+idle timeout can block a request until an operator frees memory or changes the
+budget. The client can disconnect while waiting.
 An operator can also use **Cancel** on the queued request. The proxy records
 HTTP 499 and removes that request without starting the model or sending it upstream.
 The proxy records the plan at admission and verifies the swap again before eviction.
+
+Queued and suspended requests count as demand. Only live holders, other active
+requests and engine probes establish that a resident is busy. A configured idle
+timeout can unload a resident even if another model is waiting for the pool.
+Idle maintenance still checks for live leases and requests across aliases.
+During release activation, queue refreshes and idle timeouts on pools with
+waiters can continue until the existing requests drain.
 
 ## How the axes drive the proxy
 
@@ -147,11 +156,10 @@ The proxy records the plan at admission and verifies the swap again before evict
   hold together with the memory plan, so a single admission either admits
   concurrently, preempts a busy preemptible lower-priority holder (abort → slot save
   → swap → resume), or queues.
-- **Benchmark replay (maintenance lease):** a replay run reserves its instance and every
-  instance drawing from the same pools, waits for in-flight proxy requests to them to finish,
-  then takes `tryAcquireMaintenance` over those domains and holds it for the whole run — a
-  request that slipped past the reservation check queues behind the lease instead of competing
-  with the measurement (`docs/API_PROXY_FOUNDATION.md` § Benchmark reservation). An instance
+- **Benchmark replay (maintenance lease)** closes admission to the benchmarked instance
+  and its pool neighbors first. Existing requests can finish their swaps. The run then
+  takes `tryAcquireMaintenance` over those domains and pins the residents for the measurement
+  (`docs/API_PROXY_FOUNDATION.md` § Benchmark reservation). An instance
   without draws has no domain, so only it is reserved and the run warns that its neighbors are
   unknown.
 
@@ -197,7 +205,11 @@ scheduler + coordinator + swap-lock stack on this scenario.
    resident (affine — target already a holder on an overlapping domain) waiters ahead
    of swap-needing waiters at equal priority, draining a model's queue before paying a
    swap; a fairness window (`swapFairnessMs`, default 2 s) lifts the preference once a
-   swap waiter on an overlapping domain has starved. After affinity, tool continuations of
+   swap waiter on an overlapping domain has starved. At that point the proxy checks which
+   residents the scheduler could evict once running requests finish. It defers lower-ranked
+   refills on those instances, including aliases. This check only orders requests. Eviction
+   still needs a fresh executable plan. A queued request for a displaced instance refreshes
+   its residency before it can use the fast path again. After affinity, tool continuations of
    running agent sessions go before fresh requests until a fresh waiter on an overlapping
    domain passes `continuationFairnessMs` (default 10 s; `docs/API_PROXY_PREEMPTION.md`). `decide()` caps concurrent same-target holders at the
    descriptor-selected concurrency argument (`--parallel`/`-np`, the smaller of vLLM
@@ -210,13 +222,11 @@ and `queueMs`, surfaced in the Stats traces tooltip, so a failed battle is diagn
 (which request displaced which model, and whether it queued). Captured from the
 admission plan, so it reflects the *planned* displacement.
 
-**Deferred (await a real signal, not intuition):**
-- If all possible victims are busy on arrival, `request-admission.ts` queues
-  the request until a plan fits with idle eviction alone. Allowing this wait
-  to interrupt an active generation is a separate policy decision.
-- True time-slicing across N>capacity hot models: the affinity-fairness ordering exists,
-  but a starved swap waiter still can't evict a wanted resident (layer 1 protects it),
-  so genuine over-subscription does not round-robin yet.
+The fairness window governs dispatch order. It sets no deadline on a running
+generation and cannot override priority, pins or eviction policy. An ordinary
+request whose initial preview is blocked waits for an idle fit. A Fusion branch
+can signal a lower-priority preemptible holder when the memory plan requires
+it. The swap waits for the holder to yield or finish.
 
 ## How it was built (and what the seams are)
 

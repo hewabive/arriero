@@ -340,6 +340,82 @@ test("tryAcquireMaintenance succeeds only when the domains are idle and blocks a
   assert.equal(waiterState.done, true);
 });
 
+test("only idle unload can pass a waiter and it still excludes live leases", async () => {
+  const coord = new ComputeDomainCoordinator();
+  let ready = false;
+  const pending = track(
+    coord.acquire({
+      ...req({
+        targetId: "next",
+        priority: 100,
+        decide: () => (ready ? { type: "admit" } : { type: "wait" }),
+      }),
+      requestId: "request",
+    }),
+  );
+  assert.deepEqual([...coord.waitingRequestIds()], ["request"]);
+  assert.equal(coord.tryAcquireMaintenance(["gpu0"]), null);
+  const idle = coord.tryAcquireMaintenance(["gpu0"], { idleUnload: true });
+  assert.ok(idle);
+  ready = true;
+  coord.scheduleAdmission();
+  await flush();
+  assert.equal(pending.done, false);
+  idle.release();
+  await flush();
+  assert.ok(pending.value);
+  assert.equal(coord.waitingRequestIds().size, 0);
+  assert.equal(
+    coord.tryAcquireMaintenance(["gpu0"], { idleUnload: true }),
+    null,
+  );
+  pending.value.release();
+});
+
+test("a starved switch drains only its victims and cancellation unblocks their aliases", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const coord = new ComputeDomainCoordinator();
+  const resident = (targetId: string, instanceId = "a", priority = 100) =>
+    coord.acquire({
+      ...req({ targetId, priority, decide: alwaysAdmit }),
+      memory: {
+        instanceId,
+        residency: "resident",
+        displacedInstances: new Set(),
+      },
+    });
+  const first = await resident("a");
+  const abort = new AbortController();
+  const swap = coord.acquire({
+    ...req({
+      targetId: "b",
+      priority: 100,
+      decide: () => ({ type: "wait" }),
+      signal: abort.signal,
+    }),
+    memory: {
+      instanceId: "b",
+      residency: "cold",
+      displacedInstances: new Set(["a"]),
+    },
+  });
+  (await resident("a")).release();
+  t.mock.timers.tick(2000);
+  const refill = track(resident("alias"));
+  const other = await resident("c", "c");
+  const urgent = await resident("urgent", "a", 200);
+  assert.equal(refill.done, false);
+  first.release();
+  urgent.release();
+  other.release();
+  await flush();
+  assert.equal(refill.done, false);
+  abort.abort();
+  await assert.rejects(swap, ResourceLeaseAbortedError);
+  assert.ok(refill.value);
+  refill.value.release();
+});
+
 const admitIfUnderTwo = (
   context: DomainAdmissionContext,
 ): DomainAdmissionDecision =>

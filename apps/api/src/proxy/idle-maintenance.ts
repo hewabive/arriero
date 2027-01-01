@@ -30,7 +30,7 @@ import type { ResidencyFreshness } from "./instance-health-cache.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
 import {
   activeInstanceRequests,
-  reservedApiProxyInstanceNames,
+  pinnedApiProxyInstanceNames,
 } from "./run-reservation.js";
 import { computeDomains } from "./resource-domains.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
@@ -43,7 +43,7 @@ import {
 function reservedTargetIds(
   targets: Array<{ id: string; instanceId: string | null }>,
 ): string[] {
-  const reserved = reservedApiProxyInstanceNames();
+  const reserved = pinnedApiProxyInstanceNames();
   if (reserved.size === 0) {
     return [];
   }
@@ -64,9 +64,11 @@ type PlanInput = {
 export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
+  evictableWhenIdle: Set<string>;
 }> {
   const runtime = await getApiProxyRuntimeSnapshot({
     purpose: "scheduling",
+    excludeWaiters: true,
     ...(input.extraTarget !== undefined
       ? { extraTarget: input.extraTarget }
       : {}),
@@ -78,12 +80,20 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   const runtimeByTargetId = new Map(
     runtime.snapshot.targets.map((target) => [target.targetId, target]),
   );
+  const evictableWhenIdle = new Set<string>();
+  const busy = computeDomainCoordinator.busyTargetIds();
   const targets = runtime.targets.map((target) => {
     const targetRuntime = runtimeByTargetId.get(target.id);
     const instanceId = targetRuntime?.instanceId ?? null;
     const instance = instanceId ? (getInstance(instanceId) ?? null) : null;
     const draws = instance ? residentMemory(instance) : [];
     const capabilities = proxyEngineGates(instance);
+    if (
+      busy.has(target.id) &&
+      schedulerTargetPreemptible(instance, target.preemptible, 0)
+    ) {
+      evictableWhenIdle.add(target.id);
+    }
     const preemptible = schedulerTargetPreemptible(
       instance,
       target.preemptible,
@@ -146,7 +156,7 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   if (input.preferredTargetId) {
     request.preferredTargetId = input.preferredTargetId;
   }
-  return { request, runtime };
+  return { request, runtime, evictableWhenIdle };
 }
 
 function isEvictionAction(action: ApiProxySchedulerAction) {
@@ -182,10 +192,12 @@ export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   preview: ApiProxyPlanPreview;
+  evictableWhenIdle: Set<string>;
   canWaitForMemory: boolean;
   extraTarget: ApiProxyTargetRecord | undefined;
 }> {
-  const { request, runtime } = await buildApiProxyPlanRequest(input);
+  const { request, runtime, evictableWhenIdle } =
+    await buildApiProxyPlanRequest(input);
   const plan =
     input.mode === "idle"
       ? planApiProxyIdleMaintenance(request)
@@ -203,6 +215,7 @@ export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
   return {
     request,
     runtime,
+    evictableWhenIdle,
     preview,
     canWaitForMemory,
     extraTarget: input.extraTarget,
@@ -237,7 +250,7 @@ function interruptsActiveRequest(
     : active.includes(action.targetId);
 }
 
-async function runApiProxyIdleMaintenancePass() {
+async function runApiProxyIdleMaintenancePass(draining: boolean) {
   apiProxyPendingResume.sweep();
   const preview = await getApiProxyPlanPreview({ mode: "idle" });
   const actionsByTarget = new Map<
@@ -266,10 +279,13 @@ async function runApiProxyIdleMaintenancePass() {
     if (!instance) {
       continue;
     }
-    const lease = computeDomainCoordinator.tryAcquireMaintenance([
-      ...computeDomains(residentMemory(instance), pools),
-      instanceSlotDomain(instance.name),
-    ]);
+    const domains = computeDomains(residentMemory(instance), pools);
+    if (draining && !computeDomainCoordinator.hasMemoryWaiters(domains))
+      continue;
+    const lease = computeDomainCoordinator.tryAcquireMaintenance(
+      [...domains, instanceSlotDomain(instance.name)],
+      { idleUnload: true },
+    );
     if (!lease) {
       continue;
     }
@@ -310,6 +326,7 @@ export function startApiProxyIdleMaintenanceLoop(options?: {
 }): () => void {
   return startAsyncIntervalLoop(runApiProxyIdleMaintenancePass, {
     intervalMs: options?.intervalMs ?? config.proxy.idleMaintenanceIntervalMs,
+    duringDrain: () => computeDomainCoordinator.hasMemoryWaiters(),
     onError: options?.onError,
   });
 }

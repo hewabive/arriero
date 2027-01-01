@@ -26,6 +26,7 @@ import { resolveApiProxyTarget } from "./targets.js";
 export async function getApiProxyRuntimeSnapshot(options?: {
   extraTarget?: ApiProxyTargetRecord | undefined;
   purpose?: "diagnostics" | "scheduling" | undefined;
+  excludeWaiters?: boolean;
   residency?: ResidencyFreshness | undefined;
   requestedTargetId?: string | undefined;
 }) {
@@ -103,7 +104,11 @@ export async function getApiProxyRuntimeSnapshot(options?: {
       metadataByTargetId: listApiProxyRuntimeMetadata(),
       busyTargetIds: computeDomainCoordinator.busyTargetIds(),
       inflightByTargetId: mergeDelegatedInflight(
-        apiProxyInflight.snapshotByTarget(),
+        apiProxyInflight.snapshotByTarget(
+          options?.excludeWaiters
+            ? computeDomainCoordinator.waitingRequestIds()
+            : undefined,
+        ),
         delegatedInflight,
       ),
       recentSlotActivity: apiProxyInflight.recentSlotActivity(),

@@ -327,7 +327,7 @@ Before each eviction step, the executor checks the selected instance's current l
 
 During execution, the resource ledger keeps the memory of a running neighbor whose readiness is uncertain. The scheduler accounts for ready residents itself and releases a router's draw once all its targets report unloaded.
 
-`startApiProxyRuntimeReconcileLoop` (~1s) keeps the residency cache and the remote-health cache warm and leaves a slow instance probe running instead of waiting for it; `buildApiProxyPlanContext` builds the snapshot once per request and threads it through gateway → lease → readiness (the resumable path rebuilds a fresh preview only on preemption retries). Server-generation timing enrichment (`applyServerGenerationTiming`, sourced from llama-server log lines) is deferred off the response via `recordTraceWithDeferredTiming` and never blocks the client. Net effect: a ready local target proxies within ~15 ms of hitting the instance directly, flat in the number of targets / remote nodes / rpc workers.
+`startApiProxyRuntimeReconcileLoop` (~1s) keeps the residency cache and the remote-health cache warm and leaves a slow instance probe running in the background. On immediate admission, `buildApiProxyPlanContext` shares one snapshot across gateway, lease and readiness. Queued memory requests share a periodic refresh, and preemption retries rebuild the preview. Server-generation timing enrichment (`applyServerGenerationTiming`, sourced from llama-server log lines) is deferred off the response via `recordTraceWithDeferredTiming` and never blocks the client. Net effect: a ready local target proxies within ~15 ms of hitting the instance directly, flat in the number of targets / remote nodes / rpc workers.
 
 See `proxy-latency` commit series and `docs/STATUS_LAYERS.md` (L2/L3) for the state derivation reused here.
 
@@ -350,13 +350,11 @@ refuses every request, a reservation only those bound for the reserved instances
   run's expected end, and a protocol-shaped error naming the run (`apiProxyReservationDiagnostic`).
   The token counter reports a reserved instance as unavailable, so the counting node's
   `onUnavailable` setting decides.
-- **Background actions** — idle maintenance pins reserved targets, so an engine that looks idle
-  between benchmark requests is never unloaded mid-run. Outside a reservation it leaves an instance
-  running while any proxy request or Fusion branch to it is in flight, through whichever target.
-- **Drain and exclusion** — `reserveApiProxyInstances` registers the reservation first, so new
-  requests are refused from that moment, then waits until no proxy request or Fusion branch to a reserved
-  target is in flight, then takes the maintenance lease over the reserved compute domains and holds it for the
-  run (`docs/RESOURCE_MANAGEMENT.md` § How the axes drive the proxy). On a drain timeout the run
+- **Drain and exclusion** — `reserveApiProxyInstances` closes admission immediately.
+  Requests and Fusion branches already in the queue may still need to unload a neighbor
+  to finish. Once these requests drain, the benchmark takes the maintenance lease over the
+  reserved domains and pins the instances against eviction and idle unload for the run
+  (`docs/RESOURCE_MANAGEMENT.md` § How the axes drive the proxy). On a drain timeout the run
   fails, naming the requests still active. The reservation lives in memory: the run releases it on
   every exit path, and a manager crash drops it together with the run.
 

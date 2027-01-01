@@ -5,9 +5,10 @@ import {
 } from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 
 import { config } from "../config.js";
 import { createInstance, getInstance } from "../instances/repository.js";
@@ -21,10 +22,18 @@ import {
 import { registerProxyRoutes } from "../routes/proxy.routes.js";
 import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
+import { pauseIntervalLoops } from "../utils/interval-loop.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
+import { executeApiProxyModelSubRequest } from "./fusion.js";
+import { startApiProxyIdleMaintenanceLoop } from "./idle-maintenance.js";
 import { apiProxyInflight } from "./inflight.js";
 import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
-import { createApiProxyQuickRoute } from "./repository.js";
+import {
+  createApiProxyQuickRoute,
+  getApiProxyModelByModelId,
+  updateApiProxyTarget,
+} from "./repository.js";
+import { reserveApiProxyInstances } from "./run-reservation.js";
 import { serveTargetId } from "./serve-target-id.js";
 import { listApiProxyTraces } from "./traces-repository.js";
 
@@ -49,8 +58,8 @@ createServer(async(req,res)=>{
 `;
 
 test(
-  "memory contention queues a switch until the active stream finishes",
-  { timeout: 25000 },
+  "memory contention across managed proxy requests",
+  { timeout: 75000 },
   async (t) => {
     const cwd = config.dataDir;
     const release = () => writeFileSync(join(cwd, "release"), "");
@@ -73,6 +82,17 @@ test(
       ]),
     );
     resetResourcePoolsCache();
+    mkdirSync(config.enginesDir, { recursive: true });
+    writeFileSync(
+      join(config.enginesDir, "fixture.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: "fixture",
+        name: "Fixture",
+        launch: { prefix: ["server.mjs"] },
+        concurrencyLimit: 1,
+      }),
+    );
     writeFileSync(join(cwd, "server.mjs"), server);
     const binaryPathRefId = createPathCatalogEntry({
       name: "node",
@@ -83,7 +103,7 @@ test(
     async function seed(
       name: string,
       bytes: number,
-      evictionPolicy: "idle-only" | "never" = "idle-only",
+      evictionPolicy: "idle-only" | "never" | "preemptible" = "idle-only",
     ) {
       createInstance(
         InstanceCreateSchema.parse({
@@ -91,8 +111,11 @@ test(
           kind: "openai-server",
           cwd,
           binaryPathRefId,
-          positionalArgs: ["server.mjs"],
-          engineConfig: { type: "openai-server", servedModelName: "fixture" },
+          engineConfig: {
+            type: "openai-server",
+            definitionId: "fixture",
+            servedModelName: "fixture",
+          },
           args: { "--host": "127.0.0.1", "--port": await unusedPort() },
           scheduling: { evictionPolicy },
           memory: [{ poolId: "host", bytes }],
@@ -107,11 +130,12 @@ test(
     }
     const first = await seed("first", 90);
     const next = await seed("next", 90, "never");
+    const peer = await seed("peer", 90);
     await seed("oversized", 101);
     const app = new Hono();
     registerProxyRoutes(app);
     registerOpenAiProxyRoutes(app, "/v1");
-    const chat = (
+    const chat = async (
       model: string,
       content: string,
       signal = AbortSignal.timeout(15000),
@@ -279,6 +303,168 @@ test(
         assert.match(await (await returning).text(), /return[\s\S]*\[DONE\]/);
         assert.equal(getInstance("next")?.pid, pid);
         assert.equal(computeDomainCoordinator.wantedTargetIds().size, 0);
+      },
+    );
+
+    const arrivals = join(cwd, "arrivals");
+    async function reset() {
+      await supervisor.shutdownAll();
+      updateMemoryPool("host", { capacityBytes: 100 });
+      writeFileSync(arrivals, "");
+      rmSync(join(cwd, "release"), { force: true });
+    }
+
+    await t.test(
+      "an idle timeout can free a protected resident for a waiting peer",
+      async (t) => {
+        await reset();
+        await (await chat("next", "protected")).text();
+        updateApiProxyTarget(next, { idleUnloadMs: 250 });
+        t.after(() => {
+          updateApiProxyTarget(next, { idleUnloadMs: null });
+        });
+        const pending = chat("first", "after-idle", AbortSignal.timeout(7500));
+        await until(() =>
+          computeDomainCoordinator.wantedTargetIds().has(first),
+        );
+        pauseIntervalLoops(true);
+        t.after(() => pauseIntervalLoops(false));
+        t.after(startApiProxyIdleMaintenanceLoop({ intervalMs: 50 }));
+        const result = await pending;
+        assert.equal(result.status, 200);
+        assert.match(await result.text(), /after-idle/);
+        assert.equal(getInstance("next")?.status, "exited");
+      },
+    );
+
+    await t.test(
+      "a starved switch precedes a slot refill and the displaced model can return",
+      async () => {
+        await reset();
+        const streaming = (await chat("first", "first")).text();
+        const swap = chat("peer", "swap").then((response) => response.text());
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        const refill = chat("first", "refill").then((response) =>
+          response.text(),
+        );
+        await pause(2100);
+        assert.equal(readFileSync(arrivals, "utf8"), "first\n");
+        release();
+        await streaming;
+        assert.match(await swap, /swap/);
+        assert.match(await refill, /refill/);
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nswap\nrefill\n");
+      },
+    );
+
+    await t.test(
+      "a release drain still refreshes a waiter after a budget change",
+      async (t) => {
+        await reset();
+        await (await chat("next", "protected")).text();
+        const pending = chat(
+          "first",
+          "during-drain",
+          AbortSignal.timeout(7500),
+        );
+        await until(() =>
+          computeDomainCoordinator.wantedTargetIds().has(first),
+        );
+        pauseIntervalLoops(true);
+        t.after(() => pauseIntervalLoops(false));
+        updateMemoryPool("host", { capacityBytes: 180 });
+        const result = await pending;
+        assert.equal(result.status, 200);
+        assert.match(await result.text(), /during-drain/);
+      },
+    );
+
+    await t.test(
+      "benchmark reservation drains existing work before pinning its residents",
+      async (t) => {
+        await reset();
+        const streaming = (await chat("first", "first")).text();
+        const pending = chat(
+          "peer",
+          "before-reservation",
+          AbortSignal.timeout(10000),
+        ).then((response) => response.text());
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        const reserved = reserveApiProxyInstances({
+          runId: "run",
+          label: "replay",
+          instanceName: "first",
+          expectedEndAt: null,
+          drainTimeoutMs: 7500,
+        });
+        const rejected = await chat("peer", "after-reservation");
+        assert.equal(rejected.status, 503);
+        assert.match(await rejected.text(), /arriero_proxy_instance_reserved/);
+        release();
+        await streaming;
+        const handle = await reserved;
+        t.after(() => handle.release());
+        assert.match(await pending, /before-reservation/);
+        assert.equal(
+          computeDomainCoordinator.tryAcquireMaintenance(["host"]),
+          null,
+        );
+      },
+    );
+
+    await t.test(
+      "Fusion signals a lower priority preemptible holder before waiting for memory",
+      async (t) => {
+        await reset();
+        const low = await seed("low", 90, "preemptible");
+        updateApiProxyTarget(low, { priority: 10 });
+        await (await chat("low", "resident")).text();
+        const holder = await computeDomainCoordinator.acquire({
+          targetId: low,
+          domains: ["host"],
+          priority: 10,
+          preemptible: true,
+          decide: ({ holders }) =>
+            holders.length ? { type: "wait" } : { type: "admit" },
+        });
+        const stopBranch = new AbortController();
+        t.after(() => {
+          stopBranch.abort();
+          holder.release();
+        });
+        const cancel = new AbortController();
+        const plain = chat("peer", "ordinary", cancel.signal);
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        assert.equal(holder.preemptSignal.aborted, false);
+        cancel.abort();
+        assert.match(await (await plain).text(), /aborted while queued/);
+        const model = getApiProxyModelByModelId("peer");
+        assert.ok(model);
+        const branch = executeApiProxyModelSubRequest({
+          targetId: peer,
+          model,
+          signal: AbortSignal.any([
+            stopBranch.signal,
+            AbortSignal.timeout(10000),
+          ]),
+          operation: {
+            protocol: "openai",
+            endpoint: "chat.completions",
+            routePath: "/v1/chat/completions",
+            transport: "http-json",
+          },
+          body: {
+            model: "peer",
+            messages: [{ role: "user", content: "fusion" }],
+          },
+        });
+        await until(() => holder.preemptSignal.aborted);
+        assert.equal(readFileSync(arrivals, "utf8"), "resident\n");
+        const resume = holder.yield();
+        const result = await branch;
+        assert.ok(result.ok, JSON.stringify(result));
+        await resume;
+        assert.equal(readFileSync(arrivals, "utf8"), "resident\nfusion\n");
       },
     );
   },

@@ -40,10 +40,13 @@ export class ApiProxyReservationError extends Error {}
 const POLL_MS = 200;
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
-const reservations = new Map<
-  string,
-  { reservation: ApiProxyRunReservation; lease: DomainLease | null }
->();
+type ReservationEntry = {
+  reservation: ApiProxyRunReservation;
+  lease: DomainLease | null;
+  draining: boolean;
+};
+
+const reservations = new Map<string, ReservationEntry>();
 
 export function apiProxyReservationScope(
   instanceName: string,
@@ -90,9 +93,10 @@ export function apiProxyInstanceReservation(
   return null;
 }
 
-export function reservedApiProxyInstanceNames(): Set<string> {
+export function pinnedApiProxyInstanceNames(): Set<string> {
   const names = new Set<string>();
-  for (const { reservation } of reservations.values()) {
+  for (const { reservation, draining } of reservations.values()) {
+    if (draining) continue;
     for (const name of reservation.instanceNames) {
       names.add(name);
     }
@@ -187,10 +191,16 @@ export async function reserveApiProxyInstances(input: {
     instanceNames: scope.instanceNames,
     expectedEndAt: input.expectedEndAt,
   };
-  reservations.set(input.runId, { reservation, lease: null });
+  const entry: ReservationEntry = {
+    reservation,
+    lease: null,
+    draining: true,
+  };
+  reservations.set(input.runId, entry);
   const release = () => {
-    reservations.get(input.runId)?.lease?.release();
+    if (reservations.get(input.runId) !== entry) return;
     reservations.delete(input.runId);
+    entry.lease?.release();
   };
   const names = new Set(scope.instanceNames);
   const drained = await waitFor(
@@ -219,12 +229,8 @@ export async function reserveApiProxyInstances(input: {
         "the resource pools of the instance stayed busy",
       );
     }
-    const entry = reservations.get(input.runId);
-    if (entry) {
-      entry.lease = lease;
-    } else {
-      lease.release();
-    }
+    entry.lease = lease;
   }
+  entry.draining = false;
   return { reservation, release };
 }

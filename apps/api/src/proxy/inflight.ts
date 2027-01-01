@@ -494,12 +494,14 @@ export class ApiProxyInflightRegistry {
     return activity;
   }
 
-  snapshotByTarget(): Map<string, ApiProxyInflightRequest[]> {
+  snapshotByTarget(
+    excludeIds?: Set<string>,
+  ): Map<string, ApiProxyInflightRequest[]> {
     const at = this.clock();
     this.sweepEnded(at);
     const byTarget = new Map<string, ApiProxyInflightRequest[]>();
     for (const entry of this.entries.values()) {
-      if (entry.targetId === null) {
+      if (entry.targetId === null || excludeIds?.has(entry.id)) {
         continue;
       }
       const view = toView(entry, at);

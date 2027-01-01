@@ -10,10 +10,11 @@ export function activeIntervalPasses(): number {
 }
 
 export function startAsyncIntervalLoop(
-  pass: () => Promise<unknown>,
+  pass: (draining: boolean) => Promise<unknown>,
   options: {
     intervalMs: number;
     immediate?: boolean;
+    duringDrain?: () => boolean;
     onError?: ((error: unknown) => void) | undefined;
   },
 ): () => void {
@@ -23,12 +24,12 @@ export function startAsyncIntervalLoop(
 
   let running = false;
   const tick = () => {
-    if (running || paused) {
+    if (running || (paused && !options.duringDrain?.())) {
       return;
     }
     running = true;
     active++;
-    void pass()
+    void pass(paused)
       .catch((error) => options.onError?.(error))
       .finally(() => {
         active--;
