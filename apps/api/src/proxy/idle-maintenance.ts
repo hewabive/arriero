@@ -31,7 +31,7 @@ import { apiProxyPendingResume } from "./pending-resume.js";
 import {
   activeInstanceRequests,
   pinnedApiProxyInstanceNames,
-} from "./run-reservation.js";
+} from "./reservation-state.js";
 import { computeDomains } from "./resource-domains.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
 import {
@@ -66,6 +66,7 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   evictableWhenIdle: Set<string>;
 }> {
+  const busyInstances = computeDomainCoordinator.busyInstanceIds();
   const runtime = await getApiProxyRuntimeSnapshot({
     purpose: "scheduling",
     excludeWaiters: true,
@@ -77,11 +78,13 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
       ? { requestedTargetId: input.requestedTargetId }
       : {}),
   });
+  for (const id of computeDomainCoordinator.busyInstanceIds()) {
+    busyInstances.add(id);
+  }
   const runtimeByTargetId = new Map(
     runtime.snapshot.targets.map((target) => [target.targetId, target]),
   );
   const evictableWhenIdle = new Set<string>();
-  const busy = computeDomainCoordinator.busyTargetIds();
   const targets = runtime.targets.map((target) => {
     const targetRuntime = runtimeByTargetId.get(target.id);
     const instanceId = targetRuntime?.instanceId ?? null;
@@ -89,7 +92,8 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
     const draws = instance ? residentMemory(instance) : [];
     const capabilities = proxyEngineGates(instance);
     if (
-      busy.has(target.id) &&
+      instanceId &&
+      busyInstances.has(instanceId) &&
       schedulerTargetPreemptible(instance, target.preemptible, 0)
     ) {
       evictableWhenIdle.add(target.id);

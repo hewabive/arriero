@@ -134,10 +134,10 @@ async function runModelSubRequest(
     mode: "request",
     requestedTargetId: target.id,
   });
-  const { domains, acquire } = requestAdmission(planContext, target, "fusion");
+  const admission = requestAdmission(planContext, target, "fusion");
   let lease: DomainLease | null;
   try {
-    lease = await acquire(
+    lease = await admission.acquire(
       isToolContinuation(input.operation, input.body),
       input.signal,
     );
@@ -164,7 +164,7 @@ async function runModelSubRequest(
     const ready = await executeApiProxyTargetReadiness(
       target,
       preview,
-      domains,
+      admission,
       undefined,
       input.signal,
     );

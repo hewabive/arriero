@@ -8,6 +8,7 @@ import {
   type DomainAdmissionContext,
   type DomainAdmissionDecision,
   type DomainLease,
+  type DomainLeaseMemory,
 } from "./domain-coordinator.js";
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -181,6 +182,56 @@ test("preempts a preemptible holder and resumes it after the preemptor", async (
   b.release();
   await flush();
   assert.equal(resumeState.done, true);
+});
+
+test("a yielded memory lease rechecks residency after the preemptor leaves and detaches on abort", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const client = new AbortController();
+  const memory: DomainLeaseMemory = {
+    instanceId: "background",
+    residency: "resident",
+    displacedInstances: new Set(),
+  };
+  let watching = 0;
+  const background = await coord.acquire({
+    ...req({
+      targetId: "background",
+      priority: 1,
+      preemptible: true,
+      decide: admitIfNoRunning,
+      signal: client.signal,
+    }),
+    memory,
+    watchWhileWaiting() {
+      watching++;
+      return () => {
+        watching--;
+      };
+    },
+  });
+  const incoming = coord.acquire(
+    req({ targetId: "fusion", priority: 10, decide: preemptLowerElseWait(10) }),
+  );
+  assert.ok(background.preemptSignal.aborted);
+  const resume = track(background.yield());
+  const fusion = await incoming;
+  assert.equal(watching, 1);
+  memory.residency = "resident";
+  coord.scheduleAdmission();
+  fusion.release();
+  await flush();
+  assert.equal(resume.done, false);
+  memory.residency = "cold";
+  coord.scheduleAdmission();
+  await flush();
+  assert.equal(resume.done, true);
+  assert.equal(watching, 0);
+  const again = background.yield();
+  assert.equal(watching, 1);
+  client.abort();
+  await assert.rejects(again, ResourceLeaseAbortedError);
+  assert.equal(watching, 0);
+  assert.equal(coord.wantedTargetIds().size, 0);
 });
 
 test("holds a lower-priority newcomer while a higher-priority holder runs", async () => {

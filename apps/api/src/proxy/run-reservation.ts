@@ -1,27 +1,28 @@
 import {
   instanceIdFromEndpointId,
+  isRouterInstance,
+  type Instance,
   type ApiProxyTargetRecord,
 } from "@arriero/core";
 
-import { listInstances } from "../instances/repository.js";
+import { getInstance, listInstances } from "../instances/repository.js";
 import { residentMemory } from "../process/runtime-endpoint.js";
+import { latestProcessRun } from "../process/runs-repository.js";
+import { admitInstanceDraw } from "../resources/ledger.js";
 import { listMemoryPools } from "../resources/repository.js";
-import {
-  computeDomainCoordinator,
-  type DomainLease,
-} from "./domain-coordinator.js";
-import { apiProxyInflight } from "./inflight.js";
+import { computeDomainCoordinator } from "./domain-coordinator.js";
+import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
-import { getApiProxyTarget, listApiProxyTargets } from "./repository.js";
+import { listApiProxyTargets } from "./repository.js";
+import {
+  activeInstanceRequests,
+  reservations,
+  type ApiProxyRunReservation,
+  type ReservationEntry,
+} from "./reservation-state.js";
+import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import { computeDomains } from "./resource-domains.js";
 import { apiProxyTargetInstanceName } from "./target-instance.js";
-
-export type ApiProxyRunReservation = {
-  runId: string;
-  label: string;
-  instanceNames: string[];
-  expectedEndAt: string | null;
-};
 
 export type ApiProxyReservationScope = {
   instanceNames: string[];
@@ -32,6 +33,7 @@ export type ApiProxyReservationScope = {
 
 export type ApiProxyReservationHandle = {
   reservation: ApiProxyRunReservation;
+  freshProcess: boolean;
   release: () => void;
 };
 
@@ -39,14 +41,6 @@ export class ApiProxyReservationError extends Error {}
 
 const POLL_MS = 200;
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
-
-type ReservationEntry = {
-  reservation: ApiProxyRunReservation;
-  lease: DomainLease | null;
-  draining: boolean;
-};
-
-const reservations = new Map<string, ReservationEntry>();
 
 export function apiProxyReservationScope(
   instanceName: string,
@@ -93,17 +87,6 @@ export function apiProxyInstanceReservation(
   return null;
 }
 
-export function pinnedApiProxyInstanceNames(): Set<string> {
-  const names = new Set<string>();
-  for (const { reservation, draining } of reservations.values()) {
-    if (draining) continue;
-    for (const name of reservation.instanceNames) {
-      names.add(name);
-    }
-  }
-  return names;
-}
-
 export function apiProxyTargetReservation(
   targetId: string,
   target: Pick<ApiProxyTargetRecord, "endpointId"> | null,
@@ -135,16 +118,6 @@ export function apiProxyReservationDiagnostic(
   };
 }
 
-export function activeInstanceRequests(instanceNames: Set<string>): string[] {
-  return [...apiProxyInflight.activeTargetIds()].filter((targetId) => {
-    const name = apiProxyTargetInstanceName(
-      targetId,
-      getApiProxyTarget(targetId),
-    );
-    return name !== null && instanceNames.has(name);
-  });
-}
-
 function waitFor<T>(
   probe: () => T | null,
   timeoutMs: number,
@@ -168,15 +141,105 @@ function waitFor<T>(
   });
 }
 
+export function assertReplayCapacity(instance: Instance) {
+  const fit = admitInstanceDraw(instance.memory, {
+    excludeInstanceId: instance.name,
+  });
+  if (!fit.ok) {
+    throw new ApiProxyReservationError(
+      "insufficient memory to start " +
+        instance.name +
+        " for replay on " +
+        fit.shortfalls.map((item) => item.poolId).join(", "),
+    );
+  }
+}
+
+async function restoreReplayTarget(
+  instanceName: string,
+  model: string | null,
+  scope: ApiProxyReservationScope,
+  signal: AbortSignal | undefined,
+) {
+  const instance = getInstance(instanceName);
+  if (!instance)
+    throw new ApiProxyReservationError("benchmark instance no longer exists");
+  const routerModel = isRouterInstance(instance) ? model : null;
+  const stopped = !instance.pid;
+  if (!stopped && !routerModel) return false;
+  if (stopped) {
+    const reason = latestProcessRun(instanceName)?.stopReason;
+    if (reason !== "eviction" && reason !== "idle") {
+      throw new ApiProxyReservationError(
+        "benchmark instance stopped during reservation",
+      );
+    }
+  }
+  const targets = listApiProxyTargets().filter(
+    (target) => instanceIdFromEndpointId(target.endpointId) === instanceName,
+  );
+  const target =
+    targets.find((item) => item.model === routerModel) ??
+    (!routerModel ? targets[0] : undefined);
+  if (!target) {
+    if (!stopped) return false;
+    throw new ApiProxyReservationError(
+      "missing proxy target for displaced benchmark instance",
+    );
+  }
+  const preview = await getApiProxyPlanPreview({
+    mode: "request",
+    requestedTargetId: target.id,
+    forExecution: true,
+  });
+  let freshProcess = false;
+  const result = await executeApiProxyTargetReadiness(
+    target,
+    preview,
+    {
+      domains: scope.domains,
+      updatePlan(plan) {
+        signal?.throwIfAborted();
+        if (!plan.ok)
+          throw new ApiProxyReservationError(
+            plan.blockingReason ?? "benchmark instance cannot fit",
+          );
+        for (const action of plan.actions) {
+          if (
+            action.instanceId &&
+            !scope.instanceNames.includes(action.instanceId)
+          )
+            throw new ApiProxyReservationError(
+              "benchmark memory pools changed during reservation",
+            );
+        }
+        if (plan.actions[0]?.type === "start-instance") {
+          assertReplayCapacity(instance);
+          freshProcess = true;
+        }
+        if (plan.actions[0]?.type === "restore-slot") freshProcess = false;
+      },
+    },
+    undefined,
+    signal,
+  );
+  if (!result.ok) throw new ApiProxyReservationError(result.diagnostic.message);
+  return freshProcess;
+}
+
 export async function reserveApiProxyInstances(input: {
   runId: string;
   label: string;
   instanceName: string;
+  model?: string | null;
+  requireRunning?: boolean;
   expectedEndAt: string | null;
   drainTimeoutMs: number;
   signal?: AbortSignal | undefined;
 }): Promise<ApiProxyReservationHandle> {
   const scope = apiProxyReservationScope(input.instanceName);
+  const requireRunning =
+    input.requireRunning || Boolean(getInstance(input.instanceName)?.pid);
   const taken = scope.instanceNames.filter(
     (name) => apiProxyInstanceReservation(name) !== null,
   );
@@ -202,35 +265,47 @@ export async function reserveApiProxyInstances(input: {
     reservations.delete(input.runId);
     entry.lease?.release();
   };
-  const names = new Set(scope.instanceNames);
-  const drained = await waitFor(
-    () => (activeInstanceRequests(names).length === 0 ? true : null),
-    input.drainTimeoutMs,
-    input.signal,
-  );
-  if (drained === null) {
-    const active = activeInstanceRequests(names);
-    release();
-    throw new ApiProxyReservationError(
-      input.signal?.aborted
-        ? "the reservation was canceled"
-        : `proxy requests still running on the reserved instances: ${active.join(", ")}`,
-    );
-  }
-  if (scope.domains.length > 0) {
-    const lease = await waitFor(
-      () => computeDomainCoordinator.tryAcquireMaintenance(scope.domains),
+  try {
+    const names = new Set(scope.instanceNames);
+    const drained = await waitFor(
+      () => (activeInstanceRequests(names).length === 0 ? true : null),
       input.drainTimeoutMs,
       input.signal,
     );
-    if (lease === null) {
-      release();
+    if (drained === null) {
+      const active = activeInstanceRequests(names);
       throw new ApiProxyReservationError(
-        "the resource pools of the instance stayed busy",
+        input.signal?.aborted
+          ? "the reservation was canceled"
+          : `proxy requests still running on the reserved instances: ${active.join(", ")}`,
       );
     }
-    entry.lease = lease;
+    if (scope.domains.length > 0) {
+      const lease = await waitFor(
+        () => computeDomainCoordinator.tryAcquireMaintenance(scope.domains),
+        input.drainTimeoutMs,
+        input.signal,
+      );
+      if (lease === null) {
+        throw new ApiProxyReservationError(
+          "the resource pools of the instance stayed busy",
+        );
+      }
+      entry.lease = lease;
+    }
+    input.signal?.throwIfAborted();
+    const freshProcess = requireRunning
+      ? await restoreReplayTarget(
+          input.instanceName,
+          input.model ?? null,
+          scope,
+          input.signal,
+        )
+      : false;
+    entry.draining = false;
+    return { reservation, freshProcess, release };
+  } catch (error) {
+    release();
+    throw error;
   }
-  entry.draining = false;
-  return { reservation, release };
 }

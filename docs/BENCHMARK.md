@@ -187,9 +187,10 @@ The scenario carries `datasetId` (the dataset's content hash), the pacing and ou
    no clearing endpoint otherwise), unloading and reloading the model in router mode,
    `reset_prefix_cache?reset_external=true` on vLLM launched with `VLLM_SERVER_DEV_MODE=1` on a
    loopback host, `flush_cache` on SGLang (both retried while the engine is busy); any other case
-   restarts the instance through `restartManagedInstance` and waits for `/v1/models`. After a
-   restart the target snapshot is taken again, since the current instance configuration was
-   launched.
+   restarts the instance through `restartManagedInstance` and waits for `/v1/models`.
+   Replay checks the declared memory budget before starting the process. A fresh process
+   started during reservation satisfies the restart step if it restored no saved slots.
+   Engine-specific flushes still run. A change of process refreshes the target snapshot.
 3. `warmup` — one synthetic request with a nonce, outside the dataset.
 4. `priming` — each primed segment's priming record (its first measured record's nearest
    replayable ancestor) is sent with `max_tokens: 1`, unmeasured, one at a time in the order of the

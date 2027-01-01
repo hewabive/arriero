@@ -1019,7 +1019,7 @@ export async function serveResolvedTarget(input: {
     resumableCodec ? "resumable" : "plain",
     inflight.id,
   );
-  const { domains, preemptible: leasePreemptible } = admission;
+  const { preemptible: leasePreemptible } = admission;
   const queueCancel = new AbortController();
   inflight.setControl("cancel", { execute: () => queueCancel.abort() });
   let lease: DomainLease | null;
@@ -1095,7 +1095,7 @@ export async function serveResolvedTarget(input: {
     executeApiProxyTargetReadiness(
       decision.target,
       initialPreview,
-      domains,
+      admission,
       extraTarget ?? undefined,
       signal,
     );

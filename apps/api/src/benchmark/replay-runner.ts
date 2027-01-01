@@ -15,6 +15,7 @@ import { restartManagedInstance } from "../process/managed-lifecycle.js";
 import type { PreparedRecordedRequest } from "../proxy/recorded-request.js";
 import {
   apiProxyReservationScope,
+  assertReplayCapacity,
   reserveApiProxyInstances,
   type ApiProxyReservationHandle,
 } from "../proxy/run-reservation.js";
@@ -322,12 +323,22 @@ async function prepareReplay(run: ReplayRun): Promise<void> {
     runId,
     label: scenario.label ?? runId,
     instanceName: target.instance.name,
+    model: target.model,
+    requireRunning: Boolean(target.instance.pid),
     expectedEndAt: new Date(
       Date.now() + estimatedReplayMs(scenario, run.segments),
     ).toISOString(),
     drainTimeoutMs: options.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS,
     signal,
   });
+  const current = getInstance(target.instance.name);
+  if (current?.pid !== target.instance.pid) {
+    if (!current?.pid) throw new Error("the restored benchmark process exited");
+    target.instance = current;
+    Object.assign(target, benchmarkEndpoint(current));
+    run.prepare = replayRecordPreparer(current);
+    target.model = await resolveEndpointModel(endpointProbe(run));
+  }
   updateReplaySnapshot(run, {
     reservedInstances: run.reservation.reservation.instanceNames,
   });
@@ -337,6 +348,7 @@ async function restartReplayTarget(run: ReplayRun): Promise<void> {
   const { options, fetchImpl, signal } = run.context;
   const target = run.target;
   target.instance = getInstance(target.instance.name) ?? target.instance;
+  assertReplayCapacity(target.instance);
   run.prepare = replayRecordPreparer(target.instance);
   if (options.restartInstance) {
     await options.restartInstance(target.instance);
@@ -367,7 +379,9 @@ async function flushReplayCache(run: ReplayRun): Promise<void> {
     launchEnv: target.launch?.env ?? target.instance.env,
     fetchImpl: run.context.fetchImpl,
     signal: run.context.signal,
-    restart: () => restartReplayTarget(run),
+    restart: async () => {
+      if (!run.reservation?.freshProcess) await restartReplayTarget(run);
+    },
   });
   if (flushed.method === "restart") {
     target.model = await resolveEndpointModel(endpointProbe(run));

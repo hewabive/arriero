@@ -40,12 +40,27 @@ function requiresSwap(preview: ApiProxyPlanPreview): boolean {
 export function executeApiProxyTargetReadiness(
   target: ApiProxyTargetRecord,
   initialPreview: ApiProxyPlanPreview,
-  domains: string[],
+  admission: {
+    domains: string[];
+    updatePlan?: (plan: ApiProxyPlanPreview["plan"]) => void;
+  },
   extraTarget?: ApiProxyTargetRecord | undefined,
   signal?: AbortSignal | undefined,
 ): Promise<ApiProxyPublicExecutorResult> {
-  const runWith = (preview: typeof initialPreview) =>
-    runReadinessExecutor(target, preview, extraTarget, signal);
+  const { domains, updatePlan } = admission;
+  const runWith = (preview: typeof initialPreview) => {
+    updatePlan?.(preview.plan);
+    return runReadinessExecutor(
+      target,
+      preview,
+      async (targetId) => {
+        const next = await executionPreview(targetId, extraTarget);
+        updatePlan?.(next.plan);
+        return next;
+      },
+      signal,
+    );
+  };
 
   if (
     !requiresSwap(initialPreview) ||
@@ -66,7 +81,7 @@ export function executeApiProxyTargetReadiness(
 function runReadinessExecutor(
   target: ApiProxyTargetRecord,
   initialPreview: ApiProxyPlanPreview,
-  extraTarget?: ApiProxyTargetRecord | undefined,
+  getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>,
   signal?: AbortSignal | undefined,
 ): Promise<ApiProxyPublicExecutorResult> {
   return executeApiProxyPublicMvpPlan({
@@ -109,6 +124,6 @@ function runReadinessExecutor(
     onRestoreSlotFailed: (targetId, slotId) => {
       removeApiProxySavedSlotId(targetId, slotId);
     },
-    getPlanPreview: (targetId) => executionPreview(targetId, extraTarget),
+    getPlanPreview,
   });
 }

@@ -28,10 +28,10 @@ type RefreshWaiter = (
   snapshot: Awaited<ReturnType<typeof buildApiProxyPlanRequest>>,
 ) => void;
 
-const memoryWaiters = new Map<
-  RefreshWaiter,
-  ApiProxyTargetRecord | undefined
->();
+const memoryWaiters = new Set<{
+  refresh: RefreshWaiter;
+  extraTarget: ApiProxyTargetRecord | undefined;
+}>();
 let stopRefresh: (() => void) | undefined;
 
 async function refreshMemoryWaiters() {
@@ -43,11 +43,12 @@ async function refreshMemoryWaiters() {
     });
   let shared: ReturnType<typeof read> | undefined;
   await Promise.all(
-    [...memoryWaiters].map(async ([refresh, extraTarget]) => {
+    [...memoryWaiters].map(async (waiter) => {
+      const { refresh, extraTarget } = waiter;
       const snapshot = await (extraTarget
         ? read(extraTarget)
         : (shared ??= read()));
-      if (memoryWaiters.has(refresh)) refresh(snapshot);
+      if (memoryWaiters.has(waiter)) refresh(snapshot);
     }),
   );
   computeDomainCoordinator.scheduleAdmission();
@@ -57,14 +58,15 @@ function watchMemory(
   extraTarget: ApiProxyTargetRecord | undefined,
   refresh: RefreshWaiter,
 ) {
-  memoryWaiters.set(refresh, extraTarget);
+  const waiter = { refresh, extraTarget };
+  memoryWaiters.add(waiter);
   stopRefresh ??= startAsyncIntervalLoop(refreshMemoryWaiters, {
     intervalMs: 500,
     duringDrain: () => memoryWaiters.size > 0,
     onError: (err) => logger.warn({ err }, "memory queue refresh failed"),
   });
   return () => {
-    memoryWaiters.delete(refresh);
+    memoryWaiters.delete(waiter);
     if (!memoryWaiters.size) {
       stopRefresh?.();
       stopRefresh = undefined;
@@ -92,24 +94,28 @@ function admissionMemory(
             : target,
         ),
       });
-  const instances = new Set<string>();
-  for (const action of idlePlan.actions) {
-    if (
-      action.instanceId &&
-      action.targetId !== request.requestedTargetId &&
-      (action.type === "stop-instance" || action.type === "unload-model")
-    ) {
-      instances.add(action.instanceId);
-    }
-  }
   const candidate = request.targets.find(
     (t) => t.id === request.requestedTargetId,
   );
   return {
     instanceId,
     residency: candidate?.runtime?.state === "ready" ? "resident" : "cold",
-    displacedInstances: instances,
+    displacedInstances: displacedInstances(idlePlan),
   };
+}
+
+function displacedInstances(plan: ApiProxySchedulerPlan) {
+  const instances = new Set<string>();
+  for (const action of plan.actions) {
+    if (
+      action.instanceId &&
+      action.targetId !== plan.requestedTargetId &&
+      (action.type === "stop-instance" || action.type === "unload-model")
+    ) {
+      instances.add(action.instanceId);
+    }
+  }
+  return instances;
 }
 
 export class MemoryPlanBlockedError extends Error {}
@@ -150,6 +156,20 @@ export function requestAdmission(
       parallelLimit,
     });
 
+  const memory =
+    instance && domains.length
+      ? admissionMemory(
+          instance.name,
+          planRequest,
+          preview.plan,
+          context.evictableWhenIdle,
+        )
+      : undefined;
+
+  function updatePlan(plan: ApiProxySchedulerPlan) {
+    if (memory && plan.ok) memory.displacedInstances = displacedInstances(plan);
+  }
+
   async function acquire(
     continuation: boolean,
     signal: AbortSignal | undefined,
@@ -162,16 +182,6 @@ export function requestAdmission(
     if (!slots && !domains.length) return null;
     const invalid = new AbortController();
     let decide = buildDecider(planRequest);
-    const memory =
-      instance && domains.length
-        ? admissionMemory(
-            instance.name,
-            planRequest,
-            preview.plan,
-            context.evictableWhenIdle,
-          )
-        : undefined;
-    let unsubscribe: (() => void) | undefined;
     const refresh: RefreshWaiter = ({
       request,
       runtime,
@@ -229,16 +239,14 @@ export function requestAdmission(
           if (!preview.plan.ok && mode !== "fusion") return { type: "wait" };
           return decide(state);
         },
-        onWait() {
-          if (memory) unsubscribe = watchMemory(context.extraTarget, refresh);
-        },
+        watchWhileWaiting: memory
+          ? () => watchMemory(context.extraTarget, refresh)
+          : undefined,
       });
     } catch (error) {
       invalid.signal.throwIfAborted();
       throw error;
-    } finally {
-      unsubscribe?.();
     }
   }
-  return { domains, preemptible, acquire, preview: () => preview };
+  return { domains, updatePlan, preemptible, acquire, preview: () => preview };
 }
