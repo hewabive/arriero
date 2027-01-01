@@ -123,7 +123,9 @@ in every pool, after reserves. A missing target, an error state or a draw above
 that budget fails immediately with HTTP 503. If only other residents prevent
 the fit, the request keeps its place in the domain queue without holding a slot.
 One shared refresh checks the waiting requests against current usage and budgets,
-including changes outside the proxy. The client can cancel while waiting.
+including changes outside the proxy. The client can disconnect while waiting.
+An operator can also use **Cancel** on the queued request. The proxy records
+HTTP 499 and removes that request without starting the model or sending it upstream.
 The proxy records the plan at admission and verifies the swap again before eviction.
 
 ## How the axes drive the proxy

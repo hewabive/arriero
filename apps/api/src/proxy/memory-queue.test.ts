@@ -1,4 +1,8 @@
-import { InstanceCreateSchema, instanceEndpointId } from "@arriero/core";
+import {
+  apiProxyClientAbortErrorCode,
+  InstanceCreateSchema,
+  instanceEndpointId,
+} from "@arriero/core";
 import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +22,7 @@ import { registerProxyRoutes } from "../routes/proxy.routes.js";
 import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
+import { apiProxyInflight } from "./inflight.js";
 import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
 import { createApiProxyQuickRoute } from "./repository.js";
 import { serveTargetId } from "./serve-target-id.js";
@@ -128,6 +133,32 @@ test(
     );
     assert.equal(impossible.status, 503);
     assert.match(await impossible.text(), /arriero_proxy_plan_blocked/);
+    await t.test(
+      "cancel on admission releases the lease before model startup",
+      async (t) => {
+        const maintenance = computeDomainCoordinator.tryAcquireMaintenance([
+          "host",
+        ]);
+        assert.ok(maintenance);
+        t.after(() => maintenance.release());
+        const pending = chat("first", "canceled-on-admission");
+        await until(() =>
+          computeDomainCoordinator.wantedTargetIds().has(first),
+        );
+        const entry = apiProxyInflight.snapshotByModel().get("first")?.[0];
+        assert.ok(entry);
+        maintenance.release();
+        assert.ok(computeDomainCoordinator.busyTargetIds().has(first));
+        const control = await apiProxyInflight.requestControl(
+          entry.id,
+          "cancel",
+        );
+        assert.equal(control.status, "ok");
+        assert.equal((await pending).status, 499);
+        assert.equal(computeDomainCoordinator.wantedTargetIds().size, 0);
+        assert.equal(getInstance("first")?.pid, null);
+      },
+    );
     const stream = await chat("first", "first");
     assert.equal(stream.status, 200);
     const body = stream.text();
@@ -138,6 +169,47 @@ test(
     abort.abort();
     assert.match(await (await canceled).text(), /aborted while queued/);
     assert.ok(!queued());
+    await t.test(
+      "an operator can cancel a memory waiter without interrupting the active stream",
+      async () => {
+        const pending = chat("next", "operator-canceled");
+        await until(queued);
+        const entry = apiProxyInflight
+          .snapshotByModel()
+          .get("next")
+          ?.find((request) => request.phase === "queued");
+        assert.ok(entry);
+        assert.ok(entry.controls.cancel.available);
+        const cancel = async () => {
+          const control = await app.request(
+            `/api/proxy/inflight/${entry.id}/control/cancel`,
+            {
+              method: "POST",
+            },
+          );
+          return (await control.json()).data.status;
+        };
+        assert.equal(await cancel(), "ok");
+        const response = await pending;
+        assert.equal(response.status, 499);
+        assert.equal(await response.text(), "");
+        assert.ok(!queued());
+        assert.deepEqual(
+          [...computeDomainCoordinator.busyTargetIds()],
+          [first],
+        );
+        assert.equal(getInstance("next")?.pid, null);
+        assert.equal(await cancel(), "not-found");
+        const trace = listApiProxyTraces({ modelId: "next" }).find(
+          (t) => t.status === 499,
+        );
+        assert.ok(trace);
+        assert.equal(trace.errorCode, apiProxyClientAbortErrorCode);
+        assert.match(trace.errorMessage ?? "", /Operator canceled/);
+        assert.notEqual(trace.queueMs, null);
+        assert.deepEqual(trace.schedulerActions, []);
+      },
+    );
     const waiting = chat("next", "second");
     await until(queued);
     assert.deepEqual([...computeDomainCoordinator.busyTargetIds()], [first]);

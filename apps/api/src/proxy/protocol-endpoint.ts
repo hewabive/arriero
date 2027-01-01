@@ -1007,11 +1007,6 @@ export async function serveResolvedTarget(input: {
   inflight.setTarget(decision.target.id);
 
   const queueStart = performance.now();
-  const markQueueResolved = () => {
-    if (trace.queueMs === null) {
-      trace.queueMs = Math.round(performance.now() - queueStart);
-    }
-  };
   const resumableCodec =
     operationSpec?.resumable &&
     adapter.resumable &&
@@ -1024,14 +1019,24 @@ export async function serveResolvedTarget(input: {
     resumableCodec ? "resumable" : "plain",
   );
   const { domains, preemptible: leasePreemptible } = admission;
+  const queueCancel = new AbortController();
+  inflight.setControl("cancel", { execute: () => queueCancel.abort() });
   let lease: DomainLease | null;
   try {
     lease = await admission.acquire(
       inflight.isContinuation(),
-      c.req.raw.signal,
+      AbortSignal.any([c.req.raw.signal, queueCancel.signal]),
     );
+    queueCancel.signal.throwIfAborted();
   } catch (error) {
-    markQueueResolved();
+    if (queueCancel.signal.aborted) {
+      return clientAbortResponse({
+        trace,
+        message: `Operator canceled request for model ${route.request.modelId} while queued`,
+        responsePlan,
+        partialBody: null,
+      });
+    }
     if (error instanceof MemoryPlanBlockedError) {
       return diagnose({
         status: 503,
@@ -1046,8 +1051,10 @@ export async function serveResolvedTarget(input: {
       param: "model",
       message: `Request for model ${route.request.modelId} was aborted while queued.`,
     });
+  } finally {
+    inflight.setControl("cancel", null);
+    trace.queueMs ??= Math.round(performance.now() - queueStart);
   }
-  markQueueResolved();
   const admittedPreview = admission.preview();
   trace.schedulerActions = [...admittedPreview.plan.actions];
   trace.displacedTargetIds = [
