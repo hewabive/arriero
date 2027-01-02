@@ -53,12 +53,13 @@ const server = createServer(async (req, res) => {
       return res.end("{}");
     }
     while (existsSync(process.env.ROUTER_NAME + ".hang")) await pause(10);
+    const snapshot = process.env.ROUTER_NAME + ".snapshot";
+    if (loaded.large && existsSync(snapshot)) log("probe", "large");
     if (loaded.large) await pause(Number(process.env.MODELS_DELAY_MS));
     const data = Object.entries(loaded).map(([id, ready]) => ({
       id,
       status: { value: ready ? "loaded" : "unloaded" },
     }));
-    const snapshot = process.env.ROUTER_NAME + ".snapshot";
     if (existsSync(snapshot) && !loaded.small && !loaded.large) {
       log("empty");
       while (existsSync(snapshot)) await pause(10);
@@ -268,6 +269,10 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         requestedTargetId: incoming.id,
         forExecution: true,
       });
+      await until(
+        () => recordedEvents().includes("changing probe large"),
+        "the swap must start a fresh model probe while the empty response is pending",
+      );
       release();
       await pending;
       const { plan } = await swap;
