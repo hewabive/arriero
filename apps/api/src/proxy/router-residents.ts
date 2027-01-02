@@ -1,22 +1,17 @@
 import {
   instanceEndpointId,
-  type ApiEndpointRecord,
   type ApiProxyTargetRecord,
   type Instance,
   type InstanceHealthSummary,
 } from "@arriero/core";
-import { createHash } from "node:crypto";
 
 import { modelRecordsFromProbe } from "../instances/endpoint.js";
+import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import { modelRuntimeState } from "./runtime.js";
 import { isRouterUpstream } from "./target-availability.js";
-import { resolveApiProxyTarget } from "./targets.js";
 
 function residentTargetId(instanceId: string, model: string): string {
-  const digest = createHash("sha256")
-    .update(JSON.stringify([instanceId, model]))
-    .digest("hex");
-  return `router-model:${digest.slice(0, 16)}`;
+  return `router-model:${canonicalJsonDigest([instanceId, model]).slice(0, 16)}`;
 }
 
 function residentModels(health: InstanceHealthSummary): string[] {
@@ -42,25 +37,11 @@ export function mayHoldUnseenModel(
 }
 
 export function unclaimedRouterModelTargets(input: {
-  targets: ApiProxyTargetRecord[];
+  ownersByInstanceId: Map<string, ApiProxyTargetRecord[]>;
   instances: Instance[];
-  endpoints: ApiEndpointRecord[];
   healthByInstanceId: Map<string, InstanceHealthSummary>;
 }): ApiProxyTargetRecord[] {
-  const ownersByInstanceId = new Map<string, ApiProxyTargetRecord[]>();
-  for (const target of input.targets) {
-    const { instanceId } = resolveApiProxyTarget(
-      target,
-      input.instances,
-      input.endpoints,
-    );
-    if (!instanceId) continue;
-    const owners = ownersByInstanceId.get(instanceId);
-    if (owners) owners.push(target);
-    else ownersByInstanceId.set(instanceId, [target]);
-  }
-
-  return [...ownersByInstanceId].flatMap(([instanceId, owners]) => {
+  return [...input.ownersByInstanceId].flatMap(([instanceId, owners]) => {
     const health = input.healthByInstanceId.get(instanceId);
     const instance = input.instances.find(({ name }) => name === instanceId);
     const claimed = new Set(owners.map(({ model }) => model));

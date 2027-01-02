@@ -141,6 +141,7 @@ test("admits when the candidate fits with no holders", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -164,6 +165,7 @@ test("holds behind a strictly-higher-priority running holder", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -199,6 +201,7 @@ test("preempts a busy lower-priority holder that blocks the fit", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -244,6 +247,7 @@ test("preemption follows aliases of the victim without interrupting another rout
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -282,6 +286,7 @@ test("a delegated holder keeps its own priority on the instance it shares with a
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -389,6 +394,7 @@ test("admits once the preempted holder is suspended (memory freed)", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -424,6 +430,7 @@ test("waits when immovable usage leaves no room", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       usedByOthersBytes: 80,
@@ -448,6 +455,7 @@ test("waits when the busy obstacle is not a holder this coordinator controls", (
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     planRequest: planRequest({
       requestedTargetId: "cand",
       targets: [
@@ -479,6 +487,7 @@ test("waits when the candidate is at its --parallel concurrency cap", () => {
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     parallelLimit: 1,
     planRequest: planRequest({
       requestedTargetId: "cand",
@@ -507,6 +516,7 @@ test("admits a same-target request below the --parallel concurrency cap", () => 
   const decide = buildDomainAdmissionDecider({
     candidateTargetId: "cand",
     candidatePriority: 100,
+    allowBusyEviction: true,
     parallelLimit: 2,
     planRequest: planRequest({
       requestedTargetId: "cand",

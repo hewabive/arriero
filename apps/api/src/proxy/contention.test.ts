@@ -108,6 +108,7 @@ async function serveRequest(input: {
     decide: buildDomainAdmissionDecider({
       candidateTargetId: targetId,
       candidatePriority: 100,
+      allowBusyEviction: true,
       planRequest: buildPlanRequest(targetId, world, coordinator),
     }),
   });

@@ -1,4 +1,8 @@
-import type { ApiEndpointRecord, ApiProxyTargetRecord } from "@arriero/core";
+import type {
+  ApiEndpointRecord,
+  ApiProxyTargetRecord,
+  Instance,
+} from "@arriero/core";
 
 import { listInstances } from "../instances/repository.js";
 import { residentMemory } from "../process/runtime-endpoint.js";
@@ -27,18 +31,18 @@ import {
   unclaimedRouterModelTargets,
 } from "./router-residents.js";
 import { buildApiProxyRuntimeSnapshot } from "./runtime.js";
-import { resolveApiProxyTarget } from "./targets.js";
+import { targetsByInstanceId } from "./targets.js";
 
 export async function getApiProxyRuntimeSnapshot(options?: {
   extraTarget?: ApiProxyTargetRecord | undefined;
-  purpose?: "diagnostics" | "scheduling" | undefined;
-  excludeWaiters?: boolean;
+  purpose?: "diagnostics" | "listing" | "scheduling" | undefined;
   residency?: "cached" | "prompt" | undefined;
   requestedTargetId?: string | undefined;
-  unclaimedRouterModels?: boolean;
   forExecution?: boolean | undefined;
 }) {
-  const diagnostics = (options?.purpose ?? "diagnostics") === "diagnostics";
+  const purpose = options?.purpose ?? "diagnostics";
+  const diagnostics = purpose === "diagnostics";
+  const scheduling = purpose === "scheduling";
   const baseTargets = listApiProxyTargets();
   const candidate = options?.extraTarget ?? null;
   const targets =
@@ -50,55 +54,47 @@ export async function getApiProxyRuntimeSnapshot(options?: {
     .map((target) => getApiEndpointById(target.endpointId, instances))
     .filter((endpoint): endpoint is ApiEndpointRecord => Boolean(endpoint));
   const peers = instances;
-  const targetInstanceIds = new Set<string>();
-  const modelInstanceIds = new Set<string>();
-  let requestedInstanceId: string | null = null;
-  for (const target of targets) {
-    const { instanceId } = resolveApiProxyTarget(target, instances, endpoints);
-    if (!instanceId) continue;
-    targetInstanceIds.add(instanceId);
-    if (target.model) modelInstanceIds.add(instanceId);
-    if (target.id === options?.requestedTargetId)
-      requestedInstanceId = instanceId;
-  }
+  const ownersByInstanceId = targetsByInstanceId(targets, instances, endpoints);
   const targetInstances = instances.filter((instance) =>
-    targetInstanceIds.has(instance.name),
+    ownersByInstanceId.has(instance.name),
   );
-  const requested =
-    options?.forExecution &&
-    targetInstances.find((instance) => instance.name === requestedInstanceId);
-  const pools = new Set(
-    requested ? residentMemory(requested).map(({ poolId }) => poolId) : [],
+  const ownersOf = ({ name }: Instance) => ownersByInstanceId.get(name) ?? [];
+  const requested = targetInstances.find((instance) =>
+    ownersOf(instance).some(({ id }) => id === options?.requestedTargetId),
   );
-  const freshnessOf = (instanceId: string): ResidencyFreshness => {
-    if (options?.residency) return options.residency;
-    return options?.requestedTargetId && instanceId !== requestedInstanceId
-      ? "prompt"
-      : "live";
+  const swapPools = new Set(
+    requested && options?.forExecution
+      ? residentMemory(requested).map(({ poolId }) => poolId)
+      : [],
+  );
+  const residencyRead = (
+    instance: Instance,
+  ): { freshness: ResidencyFreshness; startedAfter: number } => {
+    const mustVerify =
+      ownersOf(instance).some(({ model }) => model) &&
+      residentMemory(instance).some(({ poolId }) => swapPools.has(poolId)) &&
+      mayHoldUnseenModel(instance, knownResidencyHealth(instance));
+    if (mustVerify) {
+      return { freshness: "live", startedAfter: performance.now() };
+    }
+    const neighbor = options?.requestedTargetId && instance !== requested;
+    return {
+      freshness: options?.residency ?? (neighbor ? "prompt" : "live"),
+      startedAfter: computeDomainCoordinator.releasedAt(instance.name),
+    };
+  };
+  const readHealth = (instance: Instance) => {
+    if (diagnostics) return readInstanceHealth(instance, { peers });
+    const { freshness, startedAfter } = residencyRead(instance);
+    return getResidencyHealth(instance, peers, freshness, startedAfter);
   };
   const activeTargetIds = apiProxyInflight.activeTargetIds();
   const [readingEntries, remote, delegatedInflight] = await Promise.all([
     Promise.all(
-      targetInstances.map(async (instance) => {
-        const verify =
-          pools.size > 0 &&
-          modelInstanceIds.has(instance.name) &&
-          mayHoldUnseenModel(instance, knownResidencyHealth(instance)) &&
-          residentMemory(instance).some(({ poolId }) => pools.has(poolId));
-        return [
-          instance.name,
-          diagnostics
-            ? await readInstanceHealth(instance, { peers })
-            : await getResidencyHealth(
-                instance,
-                peers,
-                verify ? "live" : freshnessOf(instance.name),
-                verify
-                  ? performance.now()
-                  : computeDomainCoordinator.releasedAt(instance.name),
-              ),
-        ] as const;
-      }),
+      targetInstances.map(
+        async (instance) =>
+          [instance.name, await readHealth(instance)] as const,
+      ),
     ),
     collectRemoteTargetHealth({ targets, endpoints, cacheOnly: !diagnostics }),
     collectRemoteDelegatedInflight({
@@ -111,13 +107,12 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   const healthByInstanceId = new Map(
     readingEntries.map(([id, reading]) => [id, reading.health]),
   );
-  const observedTargets = options?.unclaimedRouterModels
+  const observedTargets = scheduling
     ? [
         ...targets,
         ...unclaimedRouterModelTargets({
-          targets,
+          ownersByInstanceId,
           instances,
-          endpoints,
           healthByInstanceId,
         }),
       ]
@@ -138,9 +133,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
       busyTargetIds: computeDomainCoordinator.busyTargetIds(),
       inflightByTargetId: mergeDelegatedInflight(
         apiProxyInflight.snapshotByTarget(
-          options?.excludeWaiters
-            ? computeDomainCoordinator.waitingRequestIds()
-            : undefined,
+          scheduling ? computeDomainCoordinator.waitingRequestIds() : undefined,
         ),
         delegatedInflight,
       ),
@@ -173,7 +166,7 @@ export async function getCachedApiProxyRuntimeSnapshot(): Promise<ApiProxyRuntim
   pendingSnapshot = (async () => {
     try {
       const value = await getApiProxyRuntimeSnapshot({
-        purpose: "scheduling",
+        purpose: "listing",
         residency: "cached",
       });
       cachedSnapshot = { at: performance.now(), value };
@@ -193,16 +186,9 @@ async function reconcileRuntimeState(): Promise<void> {
   const endpoints = targets
     .map((target) => getApiEndpointById(target.endpointId, instances))
     .filter((endpoint): endpoint is ApiEndpointRecord => Boolean(endpoint));
-  const targetInstanceIds = new Set(
-    targets
-      .map(
-        (target) =>
-          resolveApiProxyTarget(target, instances, endpoints).instanceId,
-      )
-      .filter((instanceId): instanceId is string => Boolean(instanceId)),
-  );
+  const ownersByInstanceId = targetsByInstanceId(targets, instances, endpoints);
   const targetInstances = instances.filter((instance) =>
-    targetInstanceIds.has(instance.name),
+    ownersByInstanceId.has(instance.name),
   );
   const activeTargetIds = apiProxyInflight.activeTargetIds();
   await Promise.all([

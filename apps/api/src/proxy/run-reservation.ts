@@ -218,7 +218,6 @@ async function restoreReplayTarget(
         }
       },
     },
-    undefined,
     signal,
   );
   if (!result.ok) throw new ApiProxyReservationError(result.diagnostic.message);

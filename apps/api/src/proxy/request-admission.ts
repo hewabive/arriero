@@ -269,5 +269,12 @@ export function requestAdmission(
       },
     });
   }
-  return { domains, updatePlan, preemptible, acquire, preview: () => preview };
+  return {
+    domains,
+    extraTarget: context.extraTarget,
+    updatePlan,
+    preemptible,
+    acquire,
+    preview: () => preview,
+  };
 }

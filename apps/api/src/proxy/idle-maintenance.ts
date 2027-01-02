@@ -67,24 +67,25 @@ async function readSchedulingRuntime(input: PlanInput) {
   for (let read = 1; ; read++) {
     const runtime = await getApiProxyRuntimeSnapshot({
       purpose: "scheduling",
-      excludeWaiters: true,
-      unclaimedRouterModels: true,
       forExecution: input.forExecution,
       extraTarget: input.extraTarget,
       residency: input.residency,
       requestedTargetId:
         input.mode === "request" ? input.requestedTargetId : undefined,
     });
+    const instances = new Map(
+      [...runtime.readings.keys()].map((id) => [id, getInstance(id)]),
+    );
     const superseded = [...runtime.readings].some(([id, reading]) => {
-      const instance = getInstance(id);
+      const instance = instances.get(id);
       return instance && residencyReadingSuperseded(instance, reading);
     });
-    if (!superseded || read === SNAPSHOT_READS) return runtime;
+    if (!superseded || read === SNAPSHOT_READS) return { runtime, instances };
   }
 }
 
 function instancesUsedByProxy(
-  readings: Awaited<ReturnType<typeof readSchedulingRuntime>>["readings"],
+  readings: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>["readings"],
 ): Set<string> {
   const used = computeDomainCoordinator.busyInstanceIds();
   for (const [id, { startedAt }] of readings) {
@@ -103,7 +104,7 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   evictableWhenIdle: Set<string>;
 }> {
-  const runtime = await readSchedulingRuntime(input);
+  const { runtime, instances } = await readSchedulingRuntime(input);
   const usedInstances = instancesUsedByProxy(runtime.readings);
   const runtimeByTargetId = new Map(
     runtime.snapshot.targets.map((target) => [target.targetId, target]),
@@ -112,7 +113,7 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   const targets = runtime.targets.map((target) => {
     const targetRuntime = runtimeByTargetId.get(target.id);
     const instanceId = targetRuntime?.instanceId ?? null;
-    const instance = instanceId ? (getInstance(instanceId) ?? null) : null;
+    const instance = instanceId ? (instances.get(instanceId) ?? null) : null;
     const draws = instance ? residentMemory(instance) : [];
     const capabilities = proxyEngineGates(instance);
     if (
@@ -218,7 +219,6 @@ async function planForExecution(request: ApiProxySchedulerPlanRequest) {
 
 export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
-  runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
   preview: ApiProxyPlanPreview;
   evictableWhenIdle: Set<string>;
   canWaitForMemory: boolean;
@@ -242,7 +242,6 @@ export async function buildApiProxyPlanContext(input: PlanInput): Promise<{
     input.mode === "request" && !plan.ok && fitsWithoutOtherResidents(request);
   return {
     request,
-    runtime,
     evictableWhenIdle,
     preview,
     canWaitForMemory,

@@ -18,6 +18,7 @@ import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import {
   canceledReadiness,
   executeApiProxyPublicMvpPlan,
+  type ApiProxyPublicExecutorInput,
   type ApiProxyPublicExecutorResult,
 } from "./public-executor.js";
 import { removeApiProxySavedSlotId } from "./repository.js";
@@ -46,26 +47,26 @@ export async function executeApiProxyTargetReadiness(
   initialPreview: ApiProxyPlanPreview,
   admission: {
     domains: string[];
+    extraTarget?: ApiProxyTargetRecord | undefined;
     updatePlan?: (plan: ApiProxyPlanPreview["plan"]) => void;
     assertPlan?: (plan: ApiProxyPlanPreview["plan"]) => void;
   },
-  extraTarget?: ApiProxyTargetRecord | undefined,
   signal?: AbortSignal | undefined,
 ): Promise<ApiProxyPublicExecutorResult> {
-  const { domains, updatePlan, assertPlan } = admission;
+  const { domains, extraTarget, updatePlan, assertPlan } = admission;
   const runWith = (preview: typeof initialPreview) => {
     updatePlan?.(preview.plan);
-    return runReadinessExecutor(
+    return runReadinessExecutor({
       target,
-      preview,
-      async (targetId) => {
+      initialPreview: preview,
+      getPlanPreview: async (targetId) => {
         const next = await executionPreview(targetId, extraTarget);
         updatePlan?.(next.plan);
         return next;
       },
       assertPlan,
       signal,
-    );
+    });
   };
 
   if (
@@ -93,16 +94,13 @@ export async function executeApiProxyTargetReadiness(
 }
 
 function runReadinessExecutor(
-  target: ApiProxyTargetRecord,
-  initialPreview: ApiProxyPlanPreview,
-  getPlanPreview: (targetId: string) => Promise<ApiProxyPlanPreview>,
-  assertPlan?: (plan: ApiProxyPlanPreview["plan"]) => void,
-  signal?: AbortSignal | undefined,
+  run: Pick<
+    ApiProxyPublicExecutorInput,
+    "target" | "initialPreview" | "getPlanPreview" | "assertPlan" | "signal"
+  >,
 ): Promise<ApiProxyPublicExecutorResult> {
   return executeApiProxyPublicMvpPlan({
-    target,
-    initialPreview,
-    ...(signal !== undefined ? { signal } : {}),
+    ...run,
     getInstance,
     startupTimeoutMs: (instance) => {
       const policy = configuredPolicy(instance);
@@ -139,7 +137,5 @@ function runReadinessExecutor(
     onRestoreSlotFailed: (targetId, slotId) => {
       removeApiProxySavedSlotId(targetId, slotId);
     },
-    getPlanPreview,
-    assertPlan,
   });
 }

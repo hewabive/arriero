@@ -111,6 +111,22 @@ export function resolveApiProxyTarget(
   };
 }
 
+export function targetsByInstanceId(
+  targets: ApiProxyTargetRecord[],
+  instances: Instance[],
+  endpoints: ApiEndpointRecord[],
+): Map<string, ApiProxyTargetRecord[]> {
+  const grouped = new Map<string, ApiProxyTargetRecord[]>();
+  for (const target of targets) {
+    const { instanceId } = resolveApiProxyTarget(target, instances, endpoints);
+    if (!instanceId) continue;
+    const owned = grouped.get(instanceId);
+    if (owned) owned.push(target);
+    else grouped.set(instanceId, [target]);
+  }
+  return grouped;
+}
+
 function portNumber(url: URL) {
   if (url.port) {
     return Number(url.port);

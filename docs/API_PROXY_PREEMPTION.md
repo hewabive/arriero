@@ -98,7 +98,7 @@ Older managed resumable paths retain the abort/resume fallback. `runResumableUps
 
 Finish and Cancel no longer share one abort signal. Cancel aborts the upstream and discards the response. Finish is offered only where the proxy can preserve a coherent result: buffered resumable requests synthesize from their neutral state, while live OpenAI Chat and Anthropic streams are cut at an SSE frame boundary and receive a protocol-correct terminal (including `signature_delta` before an open Anthropic thinking block closes). Unsupported response shapes report `not-supported` instead of displaying a button that will corrupt or truncate their protocol.
 
-On the resumable path Cancel and Finish are armed before the first readiness pass and stay latched across resume rounds. Only the force-answer fallback re-arms per attempt. Cancel and Finish end a wait for lease re-admission or readiness. Cancel records a client abort and Finish returns the buffered answer.
+On the resumable path Cancel and Finish are armed before the first readiness pass and stay latched across resume rounds. Only the force-answer fallback re-arms per attempt. Finish ends a wait for lease re-admission or readiness and returns the buffered answer.
 
 The plain forward path (`respond()`) arms Cancel before readiness and Finish only at dispatch. Both paths stop waiting for memory, for another swap on the same pool, or for instance or model readiness on Cancel or client disconnect. An engine action already in progress completes. The executor skips subsequent actions and the proxy records HTTP 499 without dispatching upstream. Cancellation while waiting for the upstream response also counts as a client abort.
 

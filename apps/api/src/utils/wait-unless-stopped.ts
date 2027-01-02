@@ -1,7 +1,8 @@
 export async function waitUnlessStopped(
   pending: Promise<void>,
-  stopSignal: AbortSignal,
+  stopSignal: AbortSignal | undefined,
 ): Promise<void> {
+  if (!stopSignal) return pending;
   let onStop = (): void => undefined;
   const stopped = new Promise<void>((resolve) => {
     onStop = () => resolve();

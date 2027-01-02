@@ -21,6 +21,7 @@ import {
   resetApiProxyRuntimeTrackers,
   setApiProxySavedSlotIds,
 } from "./runtime.js";
+import { targetsByInstanceId } from "./targets.js";
 
 function endpoint(body: unknown, ok = true): EndpointProbe {
   return {
@@ -581,9 +582,12 @@ test("loaded router models without a target inherit the rank of the router's tar
     source: Instance = router,
   ) =>
     unclaimedRouterModelTargets({
-      targets,
+      ownersByInstanceId: targetsByInstanceId(
+        targets,
+        [source],
+        [apiEndpoint()],
+      ),
       instances: [source],
-      endpoints: [apiEndpoint()],
       healthByInstanceId: new Map([["instance-a", summary]]),
     });
   const owners = [

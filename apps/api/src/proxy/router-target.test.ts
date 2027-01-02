@@ -1,5 +1,4 @@
 import { InstanceCreateSchema, instanceEndpointId } from "@arriero/core";
-import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,17 +10,12 @@ import { createInstance, getInstance } from "../instances/repository.js";
 import { requestLlamaModelAction } from "../llama/probe.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { supervisor } from "../process/supervisor.js";
-import {
-  RESOURCES_FILE,
-  resetResourcePoolsCache,
-} from "../resources/repository.js";
-import { registerProxyRoutes } from "../routes/proxy.routes.js";
+import { seedHostPool } from "../test/host-pool.js";
+import { createProxyClient } from "../test/proxy-client.js";
 import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
-import { apiProxyInflight } from "./inflight.js";
-import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
 import { createApiProxyQuickRoute } from "./repository.js";
 import { serveTargetId } from "./serve-target-id.js";
 import { listApiProxyTraces } from "./traces-repository.js";
@@ -100,21 +94,7 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
     kind: "binary",
     path: binary,
   }).id;
-  writeFileSync(
-    RESOURCES_FILE,
-    JSON.stringify([
-      {
-        id: "host",
-        name: "Host",
-        kind: "host",
-        capacityBytes: 100,
-        reservedBytes: 0,
-        autoCapacity: false,
-        deviceRef: null,
-      },
-    ]),
-  );
-  resetResourcePoolsCache();
+  seedHostPool();
   async function seedRouter(
     name: string,
     { listenDelayMs = 0, modelsDelayMs = 0, bytes = 0 } = {},
@@ -145,47 +125,22 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       endpointId: instanceEndpointId(name),
     }).target;
   }
-  const app = new Hono();
-  registerOpenAiProxyRoutes(app, "/v1");
-  registerProxyRoutes(app);
-  const chat = async (model: string, signal = AbortSignal.timeout(15000)) =>
-    app.request("/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal,
-      body: JSON.stringify({
-        model,
-        stream: true,
-        messages: [{ role: "user", content: "ping" }],
-      }),
-    });
-  const delegated = async (instanceId: string, model: string) =>
-    app.request("/api/proxy/serve", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({
-        instanceId,
-        model,
-        protocol: "openai",
-        endpoint: "chat.completions",
-        stream: true,
-        body: {
-          model,
-          stream: true,
-          messages: [{ role: "user", content: "hold" }],
-        },
-      }),
-    });
+  const { chat, delegated, cancel } = createProxyClient();
+  const events = join(cwd, "events");
+  const clearEvents = () => writeFileSync(events, "");
+  const recordedEvents = () => readFileSync(events, "utf8").trim().split("\n");
+  const assertAnswered = async (response: Response) => {
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    assert.match(body, /answered/);
+  };
+  clearEvents();
 
   await t.test(
     "a request waits for a router that is slow to start listening",
     async () => {
       await seedRouter("slow-router", { listenDelayMs: 1200 });
-      const response = await chat("slow-router");
-      const body = await response.text();
-      assert.equal(response.status, 200, body);
-      assert.match(body, /answered/);
+      await assertAnswered(await chat("slow-router", "ping"));
     },
   );
 
@@ -196,11 +151,12 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       await seedRouter("peer", { bytes: 90 });
       const release = () => writeFileSync(join(cwd, "release"), "");
       t.after(release);
-      const events = join(cwd, "events");
-      writeFileSync(events, "");
-      const stream = delegated("shared-router", "large").then((r) => r.text());
-      await until(() => readFileSync(events, "utf8").includes("chat large"));
-      const swap = chat("peer");
+      clearEvents();
+      const stream = delegated("shared-router", "hold", {
+        model: "large",
+      }).then((r) => r.text());
+      await until(() => recordedEvents().includes("shared-router chat large"));
+      const swap = chat("peer", "ping");
       await until(
         () => computeDomainCoordinator.waitingRequestIds().size === 1,
       );
@@ -212,11 +168,8 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       assert.equal(getInstance("peer")?.pid, null);
       release();
       assert.match(await stream, /answered[\s\S]*\[DONE\]/);
-      const response = await swap;
-      const body = await response.text();
-      assert.equal(response.status, 200, body);
-      assert.match(body, /answered/);
-      assert.deepEqual(readFileSync(events, "utf8").trim().split("\n"), [
+      await assertAnswered(await swap);
+      assert.deepEqual(recordedEvents(), [
         "shared-router load large",
         "shared-router chat large",
         "shared-router unload large",
@@ -241,8 +194,8 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         modelsDelayMs: 900,
       });
       await seedRouter("destination", { bytes: 90 });
-      assert.match(await (await chat("destination")).text(), /answered/);
-      assert.match(await (await chat("source")).text(), /answered/);
+      await assertAnswered(await chat("destination", "ping"));
+      await assertAnswered(await chat("source", "ping"));
       const instance = getInstance("source");
       assert.ok(instance);
       const unloaded = await requestLlamaModelAction(
@@ -259,13 +212,11 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         preview.runtime.targets.find((t) => t.targetId === source.id)?.state,
         "unloaded",
       );
-      const events = join(cwd, "events");
-      writeFileSync(events, "");
+      clearEvents();
       const direct = await requestLlamaModelAction(instance, "load", "large");
       assert.ok(direct.response.ok);
-      const response = await chat("destination");
-      assert.match(await response.text(), /answered/);
-      assert.deepEqual(readFileSync(events, "utf8").trim().split("\n"), [
+      await assertAnswered(await chat("destination", "ping"));
+      assert.deepEqual(recordedEvents(), [
         "source load large",
         "source unload large",
         "destination load small",
@@ -280,7 +231,7 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       await supervisor.shutdownAll();
       const busy = await seedRouter("busy-router", { bytes: 60 });
       const beside = await seedRouter("beside", { bytes: 10 });
-      assert.match(await (await chat("busy-router")).text(), /answered/);
+      await assertAnswered(await chat("busy-router", "ping"));
       const swapPreview = () =>
         getApiProxyPlanPreview({
           mode: "request",
@@ -303,27 +254,26 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
 
   await t.test(
     "a request canceled behind another swap leaves without waiting for it",
-    async () => {
+    async (t) => {
       await supervisor.shutdownAll();
-      const loading = await seedRouter("loading", {
-        bytes: 20,
-        listenDelayMs: 3000,
-      });
+      const loading = await seedRouter("loading", { bytes: 20 });
       const waiting = await seedRouter("waiting", { bytes: 20 });
-      const events = join(cwd, "events");
-      writeFileSync(events, "");
-      const first = chat("loading").then((response) => response.text());
+      clearEvents();
+      const unavailable = join(cwd, "loading.unavailable");
+      const release = () => rmSync(unavailable, { force: true });
+      t.after(release);
+      writeFileSync(unavailable, "");
+      const first = chat("loading", "ping");
       const busy = () => computeDomainCoordinator.busyTargetIds();
       await until(() => Boolean(getInstance("loading")?.pid));
-      const canceled = chat("waiting");
+      const canceled = chat("waiting", "ping");
       await until(() => busy().has(waiting.id));
-      const entry = apiProxyInflight.snapshotByModel().get("waiting")?.[0];
-      assert.ok(entry);
-      await apiProxyInflight.requestControl(entry.id, "cancel");
+      await cancel("waiting");
       assert.equal((await canceled).status, 499);
       assert.deepEqual([...busy()], [loading.id]);
-      assert.equal(readFileSync(events, "utf8"), "");
-      assert.match(await first, /answered/);
+      assert.doesNotMatch(recordedEvents().join("\n"), / (load|chat) /);
+      release();
+      await assertAnswered(await first);
       assert.equal(getInstance("waiting")?.pid, null);
     },
   );
@@ -336,31 +286,24 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         const target = await seedRouter(method, { bytes: 90 });
         const neighbor = method + "-peer";
         await seedRouter(neighbor, { bytes: 10 });
-        const events = join(cwd, "events");
-        writeFileSync(events, "");
+        clearEvents();
         const unavailable = join(cwd, method + ".unavailable");
         writeFileSync(unavailable, "");
         const controller = new AbortController();
         let status: number | undefined;
-        const request = chat(method, controller.signal).then((response) => {
-          status = response.status;
-        });
+        const request = chat(method, "ping", controller.signal).then(
+          (response) => {
+            status = response.status;
+          },
+        );
         t.after(async () => {
           rmSync(unavailable, { force: true });
           await request;
         });
-        await until(
-          () => readFileSync(events, "utf8").split("unavailable").length >= 3,
-        );
+        await until(() => recordedEvents().length >= 2);
         assert.ok(computeDomainCoordinator.busyTargetIds().has(target.id));
         if (method === "cancel") {
-          const entry = apiProxyInflight.snapshotByModel().get(method)?.[0];
-          assert.ok(entry);
-          const result = await apiProxyInflight.requestControl(
-            entry.id,
-            "cancel",
-          );
-          assert.equal(result.status, "ok");
+          await cancel(method);
         } else {
           controller.abort();
         }
@@ -370,9 +313,9 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         );
         assert.equal(status, 499);
         assert.ok(!computeDomainCoordinator.busyTargetIds().has(target.id));
-        assert.match(await (await chat(neighbor)).text(), /answered/);
+        await assertAnswered(await chat(neighbor, "ping"));
         assert.doesNotMatch(
-          readFileSync(events, "utf8"),
+          recordedEvents().join("\n"),
           new RegExp(method + " (load|chat)"),
         );
       },

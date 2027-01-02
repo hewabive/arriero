@@ -11,10 +11,7 @@ import { createInstance, getInstance } from "../instances/repository.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { startManagedInstance } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
-import {
-  RESOURCES_FILE,
-  resetResourcePoolsCache,
-} from "../resources/repository.js";
+import { seedHostPool } from "../test/host-pool.js";
 import { unusedPort } from "../test/unused-port.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
@@ -72,21 +69,7 @@ for (const action of ["stop-instance", "unload-model"]) {
         await supervisor.shutdownAll(1500);
       });
       const cwd = config.dataDir;
-      writeFileSync(
-        RESOURCES_FILE,
-        JSON.stringify([
-          {
-            id: "host",
-            name: "Host",
-            kind: "host",
-            capacityBytes: 100,
-            reservedBytes: 0,
-            autoCapacity: false,
-            deviceRef: null,
-          },
-        ]),
-      );
-      resetResourcePoolsCache();
+      seedHostPool();
       const path = join(cwd, "llama-server-" + action + ".mjs");
       writeFileSync(path, "#!" + process.execPath + "\n" + server, {
         mode: 0o755,

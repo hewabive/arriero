@@ -3,7 +3,6 @@ import {
   InstanceCreateSchema,
   instanceEndpointId,
 } from "@arriero/core";
-import { Hono } from "hono";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,12 +13,9 @@ import { config } from "../config.js";
 import { createInstance, getInstance } from "../instances/repository.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { supervisor } from "../process/supervisor.js";
-import {
-  RESOURCES_FILE,
-  resetResourcePoolsCache,
-  updateMemoryPool,
-} from "../resources/repository.js";
-import { registerProxyRoutes } from "../routes/proxy.routes.js";
+import { updateMemoryPool } from "../resources/repository.js";
+import { seedHostPool } from "../test/host-pool.js";
+import { createProxyClient } from "../test/proxy-client.js";
 import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { pauseIntervalLoops } from "../utils/interval-loop.js";
@@ -30,7 +26,6 @@ import {
   startApiProxyIdleMaintenanceLoop,
 } from "./idle-maintenance.js";
 import { apiProxyInflight } from "./inflight.js";
-import { registerOpenAiProxyRoutes } from "./protocol-routes.js";
 import {
   createApiProxyQuickRoute,
   getApiProxyModelByModelId,
@@ -82,21 +77,7 @@ test(
       release();
       await supervisor.shutdownAll();
     });
-    writeFileSync(
-      RESOURCES_FILE,
-      JSON.stringify([
-        {
-          id: "host",
-          name: "Host",
-          kind: "host",
-          capacityBytes: 100,
-          reservedBytes: 0,
-          autoCapacity: false,
-          deviceRef: null,
-        },
-      ]),
-    );
-    resetResourcePoolsCache();
+    seedHostPool();
     mkdirSync(config.enginesDir, { recursive: true });
     for (const concurrencyLimit of [1, 2]) {
       const id = `fixture-${concurrencyLimit}`;
@@ -151,46 +132,7 @@ test(
     const next = await seed("next", 90, "never");
     const peer = await seed("peer", 90);
     await seed("oversized", 101);
-    const app = new Hono();
-    registerProxyRoutes(app);
-    registerOpenAiProxyRoutes(app, "/v1");
-    const chat = async (
-      model: string,
-      content: string,
-      signal = AbortSignal.timeout(15000),
-    ) =>
-      app.request("/v1/chat/completions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal,
-        body: JSON.stringify({
-          model,
-          stream: true,
-          messages: [{ role: "user", content }],
-        }),
-      });
-    const delegated = async (
-      instanceId: string,
-      content: string,
-      priority?: number,
-    ) =>
-      app.request("/api/proxy/serve", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(10000),
-        body: JSON.stringify({
-          instanceId,
-          priority,
-          protocol: "openai",
-          endpoint: "chat.completions",
-          stream: true,
-          body: {
-            model: instanceId,
-            stream: true,
-            messages: [{ role: "user", content }],
-          },
-        }),
-      });
+    const { app, chat, delegated, cancel: cancelRequest } = createProxyClient();
     const impossible = await chat(
       "oversized",
       "oversized",
@@ -213,15 +155,9 @@ test(
         await until(() =>
           computeDomainCoordinator.wantedTargetIds().has(first),
         );
-        const entry = apiProxyInflight.snapshotByModel().get("first")?.[0];
-        assert.ok(entry);
         holder.release();
         assert.ok(computeDomainCoordinator.busyTargetIds().has(first));
-        const control = await apiProxyInflight.requestControl(
-          entry.id,
-          "cancel",
-        );
-        assert.equal(control.status, "ok");
+        await cancelRequest("first");
         assert.equal((await pending).status, 499);
         assert.equal(computeDomainCoordinator.wantedTargetIds().size, 0);
         assert.equal(getInstance("first")?.pid, null);
@@ -398,7 +334,9 @@ test(
         );
         await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
         assert.ok(!computeDomainCoordinator.busyTargetIds().has(peer));
-        const followup = await delegated("parallel", "more", 150);
+        const followup = await delegated("parallel", "more", {
+          priority: 150,
+        });
         assert.equal(followup.status, 200);
         assert.match(await followup.text(), /more/);
         assert.equal(getInstance("parallel")?.pid, pid);
@@ -700,10 +638,7 @@ test(
     await t.test("an operator can cancel a suspended stream", async (t) => {
       const modelId = "cancel-suspended";
       const { low, pending } = await suspendStream(t, modelId);
-      const entry = apiProxyInflight.snapshotByModel().get(modelId)?.[0];
-      assert.ok(entry);
-      const control = await apiProxyInflight.requestControl(entry.id, "cancel");
-      assert.equal(control.status, "ok");
+      await cancelRequest(modelId);
       const result = await pending;
       assert.equal(result.status, 499);
       assert.equal(await result.text(), "");

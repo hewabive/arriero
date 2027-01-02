@@ -108,6 +108,11 @@ declared draw) yet may only _evict_ a subset. Occupancy splits into three tiers:
   than the requester. The only tier the proxy moves (unload + slot save/restore),
   in priority order.
 
+Another node or a direct client can load a router model that has no local target.
+It takes the highest priority among the router's local targets and counts as
+preemptible only if all of them are. The proxy unloads it once idle, before it
+starts a replacement.
+
 "Given to manage" = a proxy target exists for the instance. Target
 `preemptible` is an upper bound: the persisted instance policy can reduce it to
 `never`, or to `idle-only` while active requests are present. The same ledger numbers feed both the manager's
@@ -178,11 +183,7 @@ server can still enforce its own per-instance concurrency limit across aliases
 and Fusion branches. These slots do not enable preemption or stream reconstruction.
 The proxy waits for a process it evicted or stopped as idle to exit before starting a replacement.
 A router can unload a model and keep its process running. Its draw covers the whole
-process, so any loaded model holds it. Another node or a direct client can load a
-model that has no local target. Such a model takes the highest priority among the
-router's local targets and can be evicted only if all of them are `preemptible` and
-the instance policy allows it. The proxy unloads it once idle, before it starts a
-replacement.
+process, so any loaded model holds it.
 
 What Phase 3 added is **arbitration**: the multi-holder,
 individually-preemptible, priority-gated domain gate that lets fitting models

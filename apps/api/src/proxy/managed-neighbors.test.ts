@@ -19,11 +19,8 @@ import {
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
 import { startManagedInstance } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
-import {
-  RESOURCES_FILE,
-  resetResourcePoolsCache,
-} from "../resources/repository.js";
 import { registerConfigRoutes } from "../routes/config.routes.js";
+import { seedHostPool } from "../test/host-pool.js";
 import { unusedPort } from "../test/unused-port.js";
 import { activeIntervalPasses } from "../utils/interval-loop.js";
 import { executeApiProxyModelSubRequest } from "./fusion.js";
@@ -78,21 +75,7 @@ before(async () => {
   );
   const reload = await app.request("/api/config/reload", { method: "POST" });
   assert.equal(reload.status, 200);
-  writeFileSync(
-    RESOURCES_FILE,
-    JSON.stringify([
-      {
-        id: "host",
-        name: "Host",
-        kind: "host",
-        capacityBytes: 100,
-        reservedBytes: 0,
-        autoCapacity: false,
-        deviceRef: null,
-      },
-    ]),
-  );
-  resetResourcePoolsCache();
+  seedHostPool();
   binaryPathRefId = createPathCatalogEntry({
     kind: "binary",
     name: "node",

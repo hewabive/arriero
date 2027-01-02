@@ -426,29 +426,33 @@ test("only idle unload can pass a waiter and it still excludes live leases", asy
   pending.value.release();
 });
 
-const unwatched = () => ({ refresh: () => undefined, stop: () => undefined });
+const leaseMemory = (
+  instanceId: string,
+  residency: DomainLeaseMemory["residency"],
+  overrides: {
+    displaces?: string[];
+    refresh?: (discardPendingRead: boolean) => void;
+  } = {},
+): DomainLeaseMemory => ({
+  instanceId,
+  residency,
+  displacedInstances: new Set(overrides.displaces),
+  watch: () => ({
+    refresh: overrides.refresh ?? (() => undefined),
+    stop: () => undefined,
+  }),
+});
 
 test("a cold waiter cannot use the fit it saw while a higher priority model was loading", async () => {
   const coord = new ComputeDomainCoordinator();
   const loading = await coord.acquire({
     ...req({ targetId: "a", priority: 150, decide: alwaysAdmit }),
-    memory: {
-      instanceId: "a",
-      residency: "cold",
-      displacedInstances: new Set(),
-      watch: unwatched,
-    },
+    memory: leaseMemory("a", "cold"),
   });
   const refreshes: boolean[] = [];
-  const memory: DomainLeaseMemory = {
-    instanceId: "b",
-    residency: "cold",
-    displacedInstances: new Set(),
-    watch: () => ({
-      refresh: (discard) => refreshes.push(discard),
-      stop: () => undefined,
-    }),
-  };
+  const memory = leaseMemory("b", "cold", {
+    refresh: (discard) => refreshes.push(discard),
+  });
   let fits = true;
   const waiting = track(
     coord.acquire({
@@ -483,16 +487,14 @@ test("a cold waiter cannot use the fit it saw while a higher priority model was 
 test("a model that yields after a cold start discards older probes", async () => {
   const coord = new ComputeDomainCoordinator();
   const refreshes: string[] = [];
-  const memory = (instanceId: string): DomainLeaseMemory => ({
-    instanceId,
-    residency: "cold",
-    displacedInstances: new Set(),
-    watch: () => ({
+  const memory = (
+    instanceId: string,
+    residency: DomainLeaseMemory["residency"],
+  ) =>
+    leaseMemory(instanceId, residency, {
       refresh: (discard) => refreshes.push(`${instanceId}:${discard}`),
-      stop: () => undefined,
-    }),
-  });
-  const started = memory("a");
+    });
+  const started = memory("a", "cold");
   const lease = await coord.acquire({
     ...req({
       targetId: "a",
@@ -510,7 +512,7 @@ test("a model that yields after a cold start discards older probes", async () =>
       decide: alwaysAdmit,
       signal: abort.signal,
     }),
-    memory: { ...memory("b"), residency: "stale" },
+    memory: memory("b", "stale"),
   });
   void lease.yield();
   assert.deepEqual(refreshes, ["b:true", "a:true"]);
@@ -525,12 +527,7 @@ test("waiters refresh when an instance goes idle or maintenance ends", async () 
   const resident = (domains = ["gpu0"]) =>
     coord.acquire({
       ...req({ domains, targetId: "a", priority: 100, decide: alwaysAdmit }),
-      memory: {
-        instanceId: "a",
-        residency: "resident",
-        displacedInstances: new Set(),
-        watch: unwatched,
-      },
+      memory: leaseMemory("a", "resident"),
     });
   const refreshes: boolean[] = [];
   const abort = new AbortController();
@@ -544,15 +541,10 @@ test("waiters refresh when an instance goes idle or maintenance ends", async () 
       decide: () => ({ type: "wait" }),
       signal: abort.signal,
     }),
-    memory: {
-      instanceId: "b",
-      residency: "cold",
-      displacedInstances: new Set(["a"]),
-      watch: () => ({
-        refresh: (discard) => refreshes.push(discard),
-        stop: () => undefined,
-      }),
-    },
+    memory: leaseMemory("b", "cold", {
+      displaces: ["a"],
+      refresh: (discard) => refreshes.push(discard),
+    }),
   });
   first.release();
   assert.deepEqual(refreshes, []);
@@ -574,12 +566,7 @@ test("a starved switch drains only its victims and cancellation unblocks their a
   const resident = (targetId: string, instanceId = "a", priority = 100) =>
     coord.acquire({
       ...req({ targetId, priority, decide: alwaysAdmit }),
-      memory: {
-        instanceId,
-        residency: "resident",
-        displacedInstances: new Set(),
-        watch: unwatched,
-      },
+      memory: leaseMemory(instanceId, "resident"),
     });
   const first = await resident("a");
   const abort = new AbortController();
@@ -590,12 +577,7 @@ test("a starved switch drains only its victims and cancellation unblocks their a
       decide: () => ({ type: "wait" }),
       signal: abort.signal,
     }),
-    memory: {
-      instanceId: "b",
-      residency: "cold",
-      displacedInstances: new Set(["a"]),
-      watch: unwatched,
-    },
+    memory: leaseMemory("b", "cold", { displaces: ["a"] }),
   });
   (await resident("a")).release();
   t.mock.timers.tick(2000);

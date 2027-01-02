@@ -10,7 +10,7 @@ import type {
   DomainAdmissionDecision,
   DomainHolderView,
 } from "./domain-coordinator.js";
-import { displacingActions, planApiProxyRequest } from "./scheduler.js";
+import { planApiProxyRequest } from "./scheduler.js";
 
 function runsOnInstance(
   holder: DomainHolderView,
@@ -35,27 +35,37 @@ function servesTarget(
   );
 }
 
+function occupies(
+  holder: DomainHolderView,
+  target: ApiProxyTargetPlanInput,
+): boolean {
+  return (
+    holder.running &&
+    (holder.targetId === target.id || servesTarget(holder, target))
+  );
+}
+
 type PlacedHolder = DomainHolderView & { servesKnownTarget: boolean };
 
 function overlayHolderState(
   target: ApiProxyTargetPlanInput,
   holders: PlacedHolder[],
 ): ApiProxyTargetPlanInput {
-  let priority = target.priority;
-  let busy = false;
-  let suspended = false;
-  for (const holder of holders) {
-    if (!holder.running) {
-      if (holder.targetId === target.id) suspended = true;
-      continue;
-    }
-    if (holder.targetId === target.id) busy = true;
-    if (!runsOnInstance(holder, target.instanceId)) continue;
-    priority = Math.max(priority, holder.priority);
-    if (!holder.servesKnownTarget || servesTarget(holder, target)) busy = true;
-  }
+  const neighbors = holders.filter((holder) =>
+    runsOnInstance(holder, target.instanceId),
+  );
+  const priority = Math.max(
+    target.priority,
+    ...neighbors.map((holder) => holder.priority),
+  );
+  const busy =
+    holders.some((holder) => occupies(holder, target)) ||
+    neighbors.some((holder) => !holder.servesKnownTarget);
+  const suspended = holders.some(
+    (holder) => !holder.running && holder.targetId === target.id,
+  );
   if (!target.runtime || (!busy && !suspended)) {
-    return priority === target.priority ? target : { ...target, priority };
+    return { ...target, priority };
   }
   return {
     ...target,
@@ -80,7 +90,7 @@ export function buildDomainAdmissionDecider(input: {
   candidatePriority: number;
   planRequest: ApiProxySchedulerPlanRequest;
   parallelLimit?: number | undefined;
-  allowBusyEviction?: boolean;
+  allowBusyEviction: boolean;
 }): (context: DomainAdmissionContext) => DomainAdmissionDecision {
   const { candidateTargetId, candidatePriority, planRequest, parallelLimit } =
     input;
@@ -128,7 +138,7 @@ export function buildDomainAdmissionDecider(input: {
 
     const plan = planApiProxyRequest(
       { ...planRequest, targets, requestedTargetId: candidateTargetId },
-      { allowBusyEviction: input.allowBusyEviction ?? true },
+      { allowBusyEviction: input.allowBusyEviction },
     );
 
     if (!plan.ok) {
@@ -138,19 +148,11 @@ export function buildDomainAdmissionDecider(input: {
       return { type: "admit" };
     }
 
-    const victims = displacingActions(plan).filter((action) =>
-      plan.preemptTargetIds.includes(action.targetId),
+    const victims = targets.filter((target) =>
+      plan.preemptTargetIds.includes(target.id),
     );
     const leaseIds = holders
-      .filter((holder) =>
-        victims.some(
-          (victim) =>
-            (holder.running && victim.targetId === holder.targetId) ||
-            (runsOnInstance(holder, victim.instanceId) &&
-              (victim.type === "stop-instance" ||
-                victim.model === holder.model)),
-        ),
-      )
+      .filter((holder) => victims.some((victim) => occupies(holder, victim)))
       .map((holder) => holder.leaseId);
     if (leaseIds.length === 0) {
       return { type: "wait" };

@@ -1091,7 +1091,6 @@ export async function serveResolvedTarget(input: {
       decision.target,
       initialPreview,
       admission,
-      extraTarget ?? undefined,
       signal,
     );
 
@@ -1609,14 +1608,17 @@ export async function serveResolvedTarget(input: {
     const finishSignal = inflight.controlSignal("finish");
     const discardSignal = AbortSignal.any([c.req.raw.signal, cancelSignal]);
     const readinessSignal = AbortSignal.any([discardSignal, finishSignal]);
-    const readinessFailure = (diagnostic: ApiProxyProtocolDiagnostic) => {
-      if (!readinessSignal.aborted) applyTraceDiagnostic(trace, diagnostic);
+    const diagnosticFinal = (diagnostic: ApiProxyProtocolDiagnostic) => {
       const response = adapter.diagnosticError(route.request, diagnostic);
       return {
         status: response.status,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(response.body),
       };
+    };
+    const readinessFailure = (diagnostic: ApiProxyProtocolDiagnostic) => {
+      if (!readinessSignal.aborted) applyTraceDiagnostic(trace, diagnostic);
+      return diagnosticFinal(diagnostic);
     };
     let readyFromPlanContext = true;
     const final = await runResumableForward({
@@ -1684,12 +1686,7 @@ export async function serveResolvedTarget(input: {
       onError: (message) => {
         const diagnostic = forwardFailure(message);
         applyTraceDiagnostic(trace, diagnostic);
-        const response = adapter.diagnosticError(route.request, diagnostic);
-        return {
-          status: response.status,
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(response.body),
-        };
+        return diagnosticFinal(diagnostic);
       },
     }).catch((error: unknown) => {
       if (!(error instanceof MemoryPlanBlockedError)) throw error;

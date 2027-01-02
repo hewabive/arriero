@@ -165,7 +165,6 @@ async function runModelSubRequest(
       target,
       preview,
       admission,
-      undefined,
       input.signal,
     );
     if (!ready.ok) {
