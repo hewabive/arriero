@@ -28,6 +28,7 @@ function target(input: {
   slotIds?: number[];
   savedSlotIds?: number[];
   draws?: { poolId: string; bytes: number }[];
+  holdsMemory?: boolean;
   capabilities?: { modelLoadUnload: boolean; slotSave: boolean };
 }) {
   return {
@@ -43,6 +44,7 @@ function target(input: {
     slotIds: input.slotIds ?? [],
     idleUnloadMs: input.idleUnloadMs ?? null,
     draws: input.draws ?? [],
+    holdsMemory: input.holdsMemory ?? false,
     ...(input.capabilities ? { capabilities: input.capabilities } : {}),
     runtime: {
       targetId: input.id,
@@ -738,6 +740,74 @@ test("planApiProxyRequest skips the memory axis when no draws are declared", () 
   assert.deepEqual(
     plan.actions.map((item) => item.type),
     ["load-model", "wait-model-ready", "route-request"],
+  );
+});
+
+function besideUnreadyNeighbor(
+  neighbors: { model: string; state: "ready" | "loading"; holds: boolean }[],
+) {
+  const draws = [{ poolId: "gpu0", bytes: 60 }];
+  return planApiProxyRequest(
+    planRequest({
+      mode: "request",
+      requestedTargetId: "new",
+      now: "2026-05-30T10:00:10.000Z",
+      pools: [
+        { poolId: "gpu0", kind: "gpu", budgetBytes: 100, usedByOthersBytes: 0 },
+      ],
+      targets: [
+        ...neighbors.map(({ model, state, holds }) =>
+          target({
+            id: model,
+            name: model,
+            instanceId: "inst-neighbor",
+            model,
+            priority: 10,
+            state,
+            holdsMemory: holds,
+            draws,
+          }),
+        ),
+        target({
+          id: "new",
+          name: "New chat",
+          instanceId: "inst-new",
+          model: "new",
+          priority: 100,
+          state: "unloaded",
+          draws,
+        }),
+      ],
+    }),
+    { allowBusyEviction: true },
+  );
+}
+
+test("planApiProxyRequest counts a neighbor that is not ready yet without evicting it", () => {
+  const starting = besideUnreadyNeighbor([
+    { model: "a", state: "loading", holds: true },
+  ]);
+  assert.equal(starting.ok, false);
+  assert.match(starting.blockingReason ?? "", /does not fit/);
+  assert.deepEqual(starting.preemptTargetIds, []);
+
+  const gone = besideUnreadyNeighbor([
+    { model: "a", state: "loading", holds: false },
+  ]);
+  assert.equal(gone.ok, true);
+});
+
+test("planApiProxyRequest evicts an instance once even if another alias is still loading", () => {
+  const plan = besideUnreadyNeighbor([
+    { model: "a", state: "loading", holds: true },
+    { model: "b", state: "ready", holds: false },
+  ]);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(
+    plan.actions
+      .filter((item) => item.type === "unload-model")
+      .map((item) => item.targetId),
+    ["b"],
   );
 });
 

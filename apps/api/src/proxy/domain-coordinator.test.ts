@@ -596,6 +596,104 @@ test("a starved switch drains only its victims and cancellation unblocks their a
   refill.value.release();
 });
 
+test("a waiting switch keeps lower priorities off the instance it displaces", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const resident = (targetId: string, instanceId: string, priority: number) =>
+    coord.acquire({
+      ...req({ targetId, priority, decide: alwaysAdmit }),
+      memory: leaseMemory(instanceId, "resident"),
+    });
+  const running = await resident("a", "a", 10);
+  const abort = new AbortController();
+  const swap = coord.acquire({
+    ...req({
+      targetId: "b",
+      priority: 100,
+      decide: () => ({ type: "wait" }),
+      signal: abort.signal,
+    }),
+    memory: leaseMemory("b", "cold", { displaces: ["a"] }),
+  });
+  const refill = track(resident("a", "a", 10));
+  (await resident("c", "c", 10)).release();
+  (await resident("alias", "a", 100)).release();
+  await flush();
+  assert.equal(refill.done, false);
+  running.release();
+  await flush();
+  assert.equal(refill.done, false);
+  abort.abort();
+  await assert.rejects(swap, ResourceLeaseAbortedError);
+  assert.ok(refill.value);
+  refill.value.release();
+});
+
+test("lower priorities wait until a higher one has rechecked memory", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const urgent = leaseMemory("b", "stale");
+  const waiting = track(
+    coord.acquire({
+      ...req({ targetId: "b", priority: 100, decide: admitIfNoRunning }),
+      memory: urgent,
+    }),
+  );
+  const resident = (priority: number, domains = ["gpu0"]) =>
+    coord.acquire({
+      ...req({ domains, targetId: "a", priority, decide: admitIfNoRunning }),
+      memory: leaseMemory("a", "resident"),
+    });
+  const refill = track(resident(10));
+  (await resident(10, ["gpu1"])).release();
+  (await resident(100)).release();
+  await flush();
+  assert.equal(refill.done, false);
+  urgent.residency = "cold";
+  coord.scheduleAdmission();
+  await flush();
+  assert.ok(waiting.value);
+  assert.equal(refill.done, false);
+  waiting.value.release();
+  await flush();
+  assert.ok(refill.value);
+  refill.value.release();
+});
+
+test("a canceled lease is kept until the work done under it returns", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const abort = new AbortController();
+  const lease = await coord.acquire(
+    req({
+      targetId: "a",
+      priority: 100,
+      decide: alwaysAdmit,
+      signal: abort.signal,
+    }),
+  );
+  let finish: () => void = () => undefined;
+  const work = lease.keepDuring(
+    () =>
+      new Promise<string>((resolve) => {
+        finish = () => resolve("unloaded");
+      }),
+  );
+  const next = track(
+    coord.acquire(
+      req({ targetId: "b", priority: 100, decide: admitIfNoRunning }),
+    ),
+  );
+  abort.abort();
+  await flush();
+  assert.equal(next.done, false);
+  assert.ok(coord.busyTargetIds().has("a"));
+  finish();
+  assert.equal(await work, "unloaded");
+  await flush();
+  assert.ok(next.value);
+  lease.release();
+  assert.deepEqual([...coord.busyTargetIds()], ["b"]);
+  next.value.release();
+});
+
 const admitIfUnderTwo = (
   context: DomainAdmissionContext,
 ): DomainAdmissionDecision =>

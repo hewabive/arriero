@@ -2,6 +2,7 @@ import {
   buildResourceLedger,
   checkDrawAdmission,
   type ApiProxySchedulerPoolInput,
+  type Instance,
   type InstanceMemoryDraw,
   type MemoryPool,
   type ResourceAdmission,
@@ -15,13 +16,17 @@ import { listMemoryPools } from "./repository.js";
 
 const RESIDENT_STATUSES = new Set<string>(["starting", "running"]);
 
+export function isResidentInstance(instance: Instance): boolean {
+  return RESIDENT_STATUSES.has(instance.status);
+}
+
 type ResidentDraw = { instanceId: string; draws: InstanceMemoryDraw[] };
 
 function currentResidentDraws(
   options: { excludeInstanceId?: string } = {},
 ): ResidentDraw[] {
   return listInstances()
-    .filter((instance) => RESIDENT_STATUSES.has(instance.status))
+    .filter(isResidentInstance)
     .filter((instance) => instance.name !== options.excludeInstanceId)
     .map((instance) => ({
       instanceId: instance.name,

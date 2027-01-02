@@ -701,6 +701,7 @@ export const ApiProxyTargetPlanInputSchema = ApiProxyTargetRecordSchema.extend({
   instanceId: z.string().min(1).nullable().default(null),
   runtime: ApiProxyTargetRuntimeSchema.optional(),
   draws: z.array(InstanceMemoryDrawSchema).default([]),
+  holdsMemory: z.boolean().default(false),
   capabilities: ApiProxyTargetPlanCapabilitiesSchema,
 });
 

@@ -3,13 +3,19 @@ import {
   type ApiProxySchedulerAction,
   type ApiProxySchedulerPlanRequest,
   type ApiProxyTargetRecord,
+  type ApiProxyTargetRuntime,
+  type Instance,
+  type InstanceHealthSummary,
 } from "@arriero/core";
 
 import { config } from "../config.js";
 import { getInstance } from "../instances/repository.js";
 import { logger } from "../logger.js";
 import { listMemoryPools } from "../resources/repository.js";
-import { schedulerPoolInputs } from "../resources/ledger.js";
+import {
+  isResidentInstance,
+  schedulerPoolInputs,
+} from "../resources/ledger.js";
 import {
   changeModel,
   changeSlot,
@@ -30,6 +36,7 @@ import { residencyReadingSuperseded } from "./instance-health-cache.js";
 import { apiProxyPendingResume } from "./pending-resume.js";
 import { pinnedApiProxyInstanceNames } from "./reservation-state.js";
 import { computeDomains } from "./resource-domains.js";
+import { isEmptyRouter } from "./router-residents.js";
 import { getApiProxyRuntimeSnapshot } from "./runtime-snapshot.js";
 import { activeInstanceRequests } from "./target-instance.js";
 import {
@@ -99,6 +106,19 @@ function instancesUsedByProxy(
   return used;
 }
 
+function holdsMemoryWhileUnready(
+  instance: Instance,
+  health: InstanceHealthSummary | undefined,
+  state: ApiProxyTargetRuntime["state"],
+): boolean {
+  return (
+    state !== "ready" &&
+    state !== "unloaded" &&
+    isResidentInstance(instance) &&
+    !(health && isEmptyRouter(instance, health))
+  );
+}
+
 export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   request: ApiProxySchedulerPlanRequest;
   runtime: Awaited<ReturnType<typeof getApiProxyRuntimeSnapshot>>;
@@ -135,6 +155,14 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
           instanceId,
           runtime: targetRuntime,
           draws,
+          holdsMemory: Boolean(
+            instance &&
+            holdsMemoryWhileUnready(
+              instance,
+              runtime.readings.get(instance.name)?.health,
+              targetRuntime.state,
+            ),
+          ),
           capabilities,
         }
       : {
@@ -142,32 +170,13 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
           preemptible,
           instanceId: null,
           draws,
+          holdsMemory: false,
           capabilities,
         };
   });
-  const targetInstanceIds = new Set<string>();
-  const uncertainResidents = new Set<string>();
-  for (const target of runtime.snapshot.targets) {
-    if (!target.instanceId) continue;
-    if (
-      !input.forExecution ||
-      target.targetId === input.requestedTargetId ||
-      target.state === "ready"
-    ) {
-      targetInstanceIds.add(target.instanceId);
-    } else if (target.state !== "unloaded") {
-      uncertainResidents.add(target.instanceId);
-    }
-  }
-  for (const target of runtime.snapshot.targets) {
-    if (
-      target.instanceId &&
-      target.state === "unloaded" &&
-      !uncertainResidents.has(target.instanceId)
-    ) {
-      targetInstanceIds.add(target.instanceId);
-    }
-  }
+  const targetInstanceIds = new Set(
+    runtime.snapshot.targets.flatMap(({ instanceId }) => instanceId ?? []),
+  );
   const request: ApiProxySchedulerPlanRequest = {
     mode: input.mode,
     now: runtime.snapshot.checkedAt,

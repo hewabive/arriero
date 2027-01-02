@@ -131,6 +131,9 @@ survive plan refreshes. When an instance finishes its last leased request, queue
 loads must recheck the fit before taking a lease. A cold start or maintenance
 can change residency, so the queue discards probes that began before either
 finished. Short requests to an already resident model can share an ongoing probe.
+A neighbor process that is still starting or does not answer its probe keeps its
+declared memory and cannot be evicted until it is ready. A router that reports no
+loaded model holds none.
 A shared refresh every 500 ms also picks up changes in usage and budgets made
 outside the proxy. A protected resident with no
 idle timeout can block a request until an operator frees memory or changes the
@@ -168,7 +171,9 @@ waiters can continue until the existing requests drain.
   lower-priority requests are **not** interrupted for the compute axis — only new
   dispatch is held. The `decide()` policy (`proxy/domain-admission.ts`) folds this
   hold together with the memory plan, so an ordinary admission either admits
-  concurrently or queues. Only a Fusion branch can also preempt a busy preemptible
+  concurrently or queues. A waiting request also holds back strictly lower priorities:
+  on the instances it has to displace, and on all its domains while it rechecks
+  the fit. Only a Fusion branch can also preempt a busy preemptible
   lower-priority holder (abort → slot save → swap → resume).
 - **Benchmark replay (maintenance lease)** closes admission to the benchmarked instance
   and its pool neighbors first. Existing requests can finish their swaps. The run then
@@ -269,7 +274,9 @@ created are the ones a change has to respect.
   and per-pool `{budgetBytes, usedByOthersBytes}`
   (`resources/ledger.ts:computeSchedulerPoolInputs`,
   `proxy/resource-domains.ts`), where `usedByOthers` is exactly the residents the
-  proxy does not manage. `planMemoryEvictions` does quantitative fit plus greedy
+  proxy does not manage. A target whose process runs but is not ready carries
+  `holdsMemory`: the scheduler counts its draw without offering it for eviction.
+  `planMemoryEvictions` does quantitative fit plus greedy
   idle eviction, inert until draws are declared.
 - **Coordinator redesign + compute QoS.** `requestComputeDomains` derives the
   per-request lease keys; `ComputeDomainCoordinator`

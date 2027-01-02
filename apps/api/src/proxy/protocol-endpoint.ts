@@ -1086,13 +1086,16 @@ export async function serveResolvedTarget(input: {
   const makeTargetReady = (
     initialPreview: Awaited<ReturnType<typeof getApiProxyPlanPreview>>,
     signal: AbortSignal,
-  ) =>
-    executeApiProxyTargetReadiness(
-      decision.target,
-      initialPreview,
-      admission,
-      signal,
-    );
+  ) => {
+    const execute = () =>
+      executeApiProxyTargetReadiness(
+        decision.target,
+        initialPreview,
+        admission,
+        signal,
+      );
+    return lease ? lease.keepDuring(execute) : execute();
+  };
 
   const freshRequestPreview = () => planPreviewFor(decision.target.id);
 

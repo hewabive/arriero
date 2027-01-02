@@ -161,12 +161,9 @@ async function runModelSubRequest(
       mode: "request",
       requestedTargetId: target.id,
     });
-    const ready = await executeApiProxyTargetReadiness(
-      target,
-      preview,
-      admission,
-      input.signal,
-    );
+    const execute = () =>
+      executeApiProxyTargetReadiness(target, preview, admission, input.signal);
+    const ready = await (lease ? lease.keepDuring(execute) : execute());
     if (!ready.ok) {
       return fail(ready.diagnostic);
     }

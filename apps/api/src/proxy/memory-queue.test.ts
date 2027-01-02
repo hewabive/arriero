@@ -12,6 +12,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { config } from "../config.js";
 import { createInstance, getInstance } from "../instances/repository.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
+import { startManagedInstance } from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
 import { updateMemoryPool } from "../resources/repository.js";
 import { seedHostPool } from "../test/host-pool.js";
@@ -44,6 +45,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 if (!process.argv.includes("--port")) process.exit(0);
 let active = 0;
+while (existsSync("slow-start")) await pause(10);
 createServer(async(req,res)=>{
   if (req.url !== "/v1/chat/completions") {
     res.setHeader("content-type","application/json");
@@ -314,7 +316,52 @@ test(
       writeFileSync(arrivals, "");
       rmSync(join(cwd, "release"), { force: true });
       rmSync(join(cwd, "slow-slots"), { force: true });
+      rmSync(join(cwd, "slow-start"), { force: true });
     }
+
+    await t.test(
+      "a higher-priority switch runs before newer requests for the model it replaces",
+      async (t) => {
+        await reset();
+        t.after(release);
+        const answer = (instanceId: string, content: string, priority = 100) =>
+          delegated(instanceId, content, { priority }).then((r) => r.text());
+        const requests = [answer("first", "first"), answer("first", "refill")];
+        const waiting = () => computeDomainCoordinator.waitingRequestIds().size;
+        await until(() => waiting() === 1);
+        requests.push(answer("peer", "urgent", 200));
+        await until(() => waiting() === 2);
+        await until(() => readFileSync(arrivals, "utf8") === "first\n");
+        release();
+        for (const body of await Promise.all(requests)) {
+          assert.match(body, /\[DONE\]/);
+        }
+        assert.equal(readFileSync(arrivals, "utf8"), "first\nurgent\nrefill\n");
+      },
+    );
+
+    await t.test(
+      "a neighbor that is still starting keeps its memory",
+      async (t) => {
+        await reset();
+        const slowStart = join(cwd, "slow-start");
+        t.after(() => rmSync(slowStart, { force: true }));
+        writeFileSync(slowStart, "");
+        const neighbor = getInstance("peer");
+        assert.ok(neighbor);
+        await startManagedInstance(neighbor);
+        const queued = chat("first", "after start");
+        await until(
+          () => computeDomainCoordinator.waitingRequestIds().size === 1,
+        );
+        await pause(700);
+        assert.equal(computeDomainCoordinator.busyTargetIds().size, 0);
+        assert.equal(getInstance("first")?.pid, null);
+        rmSync(slowStart);
+        assert.match(await (await queued).text(), /after start[\s\S]*\[DONE\]/);
+        assert.equal(getInstance("peer")?.pid, null);
+      },
+    );
 
     await t.test(
       "a queued switch leaves a free slot for a higher-priority delegated request",

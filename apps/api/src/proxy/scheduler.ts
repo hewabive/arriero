@@ -157,25 +157,37 @@ type MemoryPeerInstance = {
   idleForMs: number | null;
 };
 
+function memoryPeer(
+  item: ApiProxyTargetPlanInput,
+  instanceId: string,
+  now: string,
+): MemoryPeerInstance {
+  return {
+    instanceId,
+    target: item,
+    draw: drawByPool(item.draws),
+    busy: isBusy(item),
+    preemptible: isActive(item) && item.preemptible,
+    priority: item.priority,
+    idleForMs: elapsedMs(now, item.runtime?.idleSince),
+  };
+}
+
 function collectMemoryPeerInstances(
   request: ApiProxySchedulerPlanRequest,
   target: ApiProxyTargetPlanInput,
   freedInstanceIds: Set<string>,
 ): Map<string, MemoryPeerInstance> {
   const peers = new Map<string, MemoryPeerInstance>();
-  for (const item of request.targets) {
-    if (item.id === target.id || !isManaged(item) || !isActive(item)) {
-      continue;
-    }
-    const instanceId = item.instanceId;
-    if (
-      !instanceId ||
-      instanceId === target.instanceId ||
-      freedInstanceIds.has(instanceId) ||
-      item.draws.length === 0
-    ) {
-      continue;
-    }
+  const neighbors = request.targets.filter(
+    (item) =>
+      item.instanceId !== target.instanceId &&
+      !freedInstanceIds.has(item.instanceId ?? "") &&
+      item.draws.length > 0,
+  );
+  for (const item of neighbors) {
+    const { instanceId } = item;
+    if (!instanceId || !isActive(item)) continue;
     const existing = peers.get(instanceId);
     if (existing) {
       existing.busy = existing.busy || isBusy(item);
@@ -186,15 +198,12 @@ function collectMemoryPeerInstances(
       }
       continue;
     }
-    peers.set(instanceId, {
-      instanceId,
-      target: item,
-      draw: drawByPool(item.draws),
-      busy: isBusy(item),
-      preemptible: item.preemptible,
-      priority: item.priority,
-      idleForMs: elapsedMs(request.now, item.runtime?.idleSince),
-    });
+    peers.set(instanceId, memoryPeer(item, instanceId, request.now));
+  }
+  for (const item of neighbors) {
+    const { instanceId } = item;
+    if (!instanceId || !item.holdsMemory || peers.has(instanceId)) continue;
+    peers.set(instanceId, memoryPeer(item, instanceId, request.now));
   }
   return peers;
 }

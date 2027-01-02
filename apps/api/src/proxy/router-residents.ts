@@ -26,14 +26,24 @@ function residentModels(health: InstanceHealthSummary): string[] {
     .map(({ id }) => id);
 }
 
+export function isEmptyRouter(
+  instance: Instance,
+  health: InstanceHealthSummary,
+): boolean {
+  return (
+    isRouterUpstream(instance, health) &&
+    health.probe.models?.ok === true &&
+    residentModels(health).length === 0
+  );
+}
+
 export function mayHoldUnseenModel(
   instance: Instance,
   known: InstanceHealthSummary | undefined,
 ): boolean {
-  if (!isRouterUpstream(instance, known)) return false;
-  return (
-    !known || (known.probe.models?.ok === true && !residentModels(known).length)
-  );
+  return known
+    ? isEmptyRouter(instance, known)
+    : isRouterUpstream(instance, known);
 }
 
 export function unclaimedRouterModelTargets(input: {

@@ -56,6 +56,7 @@ export type DomainLease = {
   domains: string[];
   readonly preemptSignal: AbortSignal;
   yield(): Promise<void>;
+  keepDuring<T>(work: () => Promise<T>): Promise<T>;
   release(): void;
 };
 
@@ -97,6 +98,7 @@ type InternalDomainLease = {
   status: DomainLeaseStatus;
   preemptController: AbortController;
   preemptFired: boolean;
+  kept: boolean;
   signal: AbortSignal | undefined;
   onAbort: (() => void) | undefined;
   admit: (() => void) | null;
@@ -269,6 +271,7 @@ export class ComputeDomainCoordinator {
       status: "waiting",
       preemptController: new AbortController(),
       preemptFired: false,
+      kept: false,
       signal: request.signal,
       onAbort: undefined,
       admit: null,
@@ -289,8 +292,22 @@ export class ComputeDomainCoordinator {
         return internal.preemptController.signal;
       },
       yield: () => this.yieldLease(internal),
+      keepDuring: (work) => this.keepDuring(internal, work),
       release: () => this.releaseLease(internal),
     };
+  }
+
+  private async keepDuring<T>(
+    internal: InternalDomainLease,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    internal.kept = true;
+    try {
+      return await work();
+    } finally {
+      internal.kept = false;
+      if (internal.signal?.aborted) this.abortLease(internal);
+    }
   }
 
   private holdersOnDomains(domains: string[]): InternalDomainLease[] {
@@ -334,11 +351,20 @@ export class ComputeDomainCoordinator {
       );
 
       const draining = new Set<string>();
+      const claims = new Map<string, number>();
+      const rechecking: InternalDomainLease[] = [];
+      const outranked = ({ memory, priority, domains }: InternalDomainLease) =>
+        (memory && (claims.get(memory.instanceId) ?? priority) > priority) ||
+        rechecking.some(
+          (lease) =>
+            lease.priority > priority && domainsOverlap(lease.domains, domains),
+        );
       const suspended = pending.filter((lease) => lease.status === "suspended");
       for (const candidate of candidates) {
         const overlapping = this.holdersOnDomains(candidate.domains);
         const memory = candidate.memory;
         if (memory && draining.has(memory.instanceId)) continue;
+        if (outranked(candidate)) continue;
         if (memory && residencyOutdated(candidate, memory, overlapping))
           memory.residency = "stale";
         if (
@@ -384,8 +410,17 @@ export class ComputeDomainCoordinator {
         if (decision.type === "preempt") {
           this.firePreemptions(overlapping, decision.leaseIds);
         }
-        if (memory && now - candidate.enqueuedAt >= this.swapFairnessMs) {
-          for (const id of memory.displacedInstances) draining.add(id);
+        if (!memory) continue;
+        const starved = now - candidate.enqueuedAt >= this.swapFairnessMs;
+        for (const id of memory.displacedInstances) {
+          if (starved) draining.add(id);
+          if (!claims.has(id)) claims.set(id, candidate.priority);
+        }
+        if (
+          memory.residency === "stale" &&
+          !overlapping.some((holder) => holder.priority > candidate.priority)
+        ) {
+          rechecking.push(candidate);
         }
       }
     }
@@ -507,7 +542,7 @@ export class ComputeDomainCoordinator {
   }
 
   private abortLease(internal: InternalDomainLease) {
-    if (internal.status === "settled") {
+    if (internal.status === "settled" || internal.kept) {
       return;
     }
     if (internal.status === "holding") {

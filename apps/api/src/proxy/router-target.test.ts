@@ -56,6 +56,12 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify({ data }));
   }
   if (url.pathname.startsWith("/models/")) {
+    const unloading = process.env.ROUTER_NAME + ".unloading";
+    if (url.pathname === "/models/unload" && existsSync(unloading)) {
+      loaded[body.model] = false;
+      log("unloading", body.model);
+      while (existsSync(unloading)) await pause(10);
+    }
     loaded[body.model] = url.pathname === "/models/load";
     log(url.pathname.slice("/models/".length), body.model);
     return res.end('{"success":true}');
@@ -279,6 +285,44 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
   );
 
   for (const method of ["cancel", "disconnect"]) {
+    await t.test(
+      `${method} during an eviction keeps the pool until the eviction ends`,
+      async (t) => {
+        await supervisor.shutdownAll();
+        const evicted = method + "-evicted";
+        const evicting = method + "-evicting";
+        await seedRouter(evicted, { bytes: 90 });
+        const target = await seedRouter(evicting, { bytes: 90 });
+        await assertAnswered(await chat(evicted, "ping"));
+        clearEvents();
+        const unloading = join(cwd, evicted + ".unloading");
+        const finishUnload = () => rmSync(unloading, { force: true });
+        t.after(finishUnload);
+        writeFileSync(unloading, "");
+        const controller = new AbortController();
+        const request = chat(evicting, "ping", controller.signal);
+        await until(() =>
+          recordedEvents().includes(evicted + " unloading small"),
+        );
+        if (method === "cancel") await cancel(evicting);
+        else controller.abort();
+        const next = chat(evicted, "ping");
+        await pause(300);
+        assert.deepEqual(
+          [...computeDomainCoordinator.busyTargetIds()],
+          [target.id],
+        );
+        finishUnload();
+        assert.equal((await request).status, 499);
+        await assertAnswered(await next);
+        assert.deepEqual(recordedEvents(), [
+          evicted + " unloading small",
+          evicted + " unload small",
+          evicted + " load small",
+          evicted + " chat small",
+        ]);
+      },
+    );
     await t.test(
       `${method} while waiting for a router releases the pool without loading a model`,
       async (t) => {
