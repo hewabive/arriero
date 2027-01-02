@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import { observeBodyCompletion } from "./body-completion.js";
+import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
 import { newId } from "../utils/id.js";
 
 export type DomainHolderView = {
@@ -33,6 +34,7 @@ export type DomainLeaseMemory = {
   model?: string | null | undefined;
   residency: "resident" | "cold" | "stale";
   displacedInstances: ReadonlySet<string>;
+  fitsOnceIdle: boolean;
   watch: () => MemoryWatcher;
 };
 
@@ -67,7 +69,14 @@ export class ResourceLeaseAbortedError extends Error {
   }
 }
 
-export class MemoryPlanBlockedError extends Error {}
+export class MemoryPlanBlockedError extends Error {
+  constructor(
+    message: string,
+    readonly diagnostic?: ApiProxyProtocolDiagnostic,
+  ) {
+    super(message);
+  }
+}
 
 export function instanceSlotDomain(instance: string) {
   return "slots/" + instance;
@@ -223,6 +232,25 @@ export class ComputeDomainCoordinator {
     return this.waiters.some(
       (lease) =>
         lease.memory && (!domains || domainsOverlap(lease.domains, domains)),
+    );
+  }
+
+  hasStalledWaiters(domains: string[]): boolean {
+    return this.stalledWaiters(domains).length > 0;
+  }
+
+  refuseStalledWaiters(domains: string[], error: MemoryPlanBlockedError) {
+    for (const waiter of this.stalledWaiters(domains)) {
+      this.failWaiter(waiter, error);
+    }
+  }
+
+  private stalledWaiters(domains: string[]): InternalDomainLease[] {
+    return this.waiters.filter(
+      (waiter) =>
+        waiter.memory?.fitsOnceIdle === false &&
+        domainsOverlap(waiter.domains, domains) &&
+        this.holdersOnDomains(waiter.domains).length === 0,
     );
   }
 
@@ -550,18 +578,23 @@ export class ComputeDomainCoordinator {
       return;
     }
 
+    const reason = internal.signal?.reason;
+    this.failWaiter(
+      internal,
+      reason instanceof MemoryPlanBlockedError
+        ? reason
+        : new ResourceLeaseAbortedError(internal.id),
+    );
+  }
+
+  private failWaiter(internal: InternalDomainLease, error: Error) {
     internal.status = "settled";
     this.waiters = this.waiters.filter((lease) => lease !== internal);
     const fail = internal.fail;
     internal.admit = null;
     internal.fail = null;
     this.detachListeners(internal);
-    const reason = internal.signal?.reason;
-    fail?.(
-      reason instanceof MemoryPlanBlockedError
-        ? reason
-        : new ResourceLeaseAbortedError(internal.id),
-    );
+    fail?.(error);
     this.scheduleAdmission();
   }
 }

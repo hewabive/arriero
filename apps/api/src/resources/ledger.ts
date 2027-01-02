@@ -23,11 +23,11 @@ export function isResidentInstance(instance: Instance): boolean {
 type ResidentDraw = { instanceId: string; draws: InstanceMemoryDraw[] };
 
 function currentResidentDraws(
-  options: { excludeInstanceId?: string } = {},
+  options: { excludeInstanceIds?: string[] } = {},
 ): ResidentDraw[] {
   return listInstances()
     .filter(isResidentInstance)
-    .filter((instance) => instance.name !== options.excludeInstanceId)
+    .filter((instance) => !options.excludeInstanceIds?.includes(instance.name))
     .map((instance) => ({
       instanceId: instance.name,
       draws: residentMemory(instance),
@@ -35,14 +35,14 @@ function currentResidentDraws(
 }
 
 export function currentResourceLedger(
-  options: { excludeInstanceId?: string } = {},
+  options: { excludeInstanceIds?: string[] } = {},
 ): ResourceLedger {
   return buildResourceLedger(listMemoryPools(), currentResidentDraws(options));
 }
 
 export function admitInstanceDraw(
   draws: InstanceMemoryDraw[],
-  options: { excludeInstanceId?: string } = {},
+  options: { excludeInstanceIds?: string[] } = {},
 ): ResourceAdmission {
   return checkDrawAdmission(currentResourceLedger(options), draws);
 }

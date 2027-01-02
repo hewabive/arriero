@@ -176,7 +176,8 @@ waiters can continue until the existing requests drain.
   the fit. Only a Fusion branch can also preempt a busy preemptible
   lower-priority holder (abort → slot save → swap → resume).
 - **Benchmark replay (maintenance lease)** closes admission to the benchmarked instance
-  and its pool neighbors first. Existing requests can finish their swaps. The run then
+  and its pool neighbors first. Existing requests can finish their swaps, except those
+  that a neighbor blocks for good. The run then
   takes `tryAcquireMaintenance` over those domains, restores the benchmark model if
   displaced and pins the residents for the measurement
   (`docs/API_PROXY_FOUNDATION.md` § Benchmark reservation). An instance

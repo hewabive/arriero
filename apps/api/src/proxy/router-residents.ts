@@ -10,6 +10,8 @@ import { canonicalJsonDigest } from "../utils/canonical-json.js";
 import { modelRuntimeState } from "./runtime.js";
 import { isRouterUpstream } from "./target-availability.js";
 
+const DEFAULT_TARGET_PRIORITY = 100;
+
 function residentTargetId(instanceId: string, model: string): string {
   return `router-model:${canonicalJsonDigest([instanceId, model]).slice(0, 16)}`;
 }
@@ -46,6 +48,27 @@ export function mayHoldUnseenModel(
     : isRouterUpstream(instance, known);
 }
 
+export function routerModelTarget(
+  instanceId: string,
+  model: string,
+  owners: ApiProxyTargetRecord[],
+): ApiProxyTargetRecord {
+  return {
+    id: residentTargetId(instanceId, model),
+    name: `${instanceId}/${model}`,
+    endpointId: instanceEndpointId(instanceId),
+    model,
+    role: "interactive",
+    priority: owners.length
+      ? Math.max(...owners.map(({ priority }) => priority))
+      : DEFAULT_TARGET_PRIORITY,
+    preemptible: owners.every((owner) => owner.preemptible),
+    saveSlotsBeforeUnload: false,
+    slotIds: [],
+    idleUnloadMs: null,
+  };
+}
+
 export function unclaimedRouterModelTargets(input: {
   ownersByInstanceId: Map<string, ApiProxyTargetRecord[]>;
   instances: Instance[];
@@ -58,21 +81,8 @@ export function unclaimedRouterModelTargets(input: {
     if (!health || !isRouterUpstream(instance, health) || claimed.has(null)) {
       return [];
     }
-    const priority = Math.max(...owners.map((owner) => owner.priority));
-    const preemptible = owners.every((owner) => owner.preemptible);
     return residentModels(health)
       .filter((model) => !claimed.has(model))
-      .map((model) => ({
-        id: residentTargetId(instanceId, model),
-        name: `${instanceId}/${model}`,
-        endpointId: instanceEndpointId(instanceId),
-        model,
-        role: "interactive" as const,
-        priority,
-        preemptible,
-        saveSlotsBeforeUnload: false,
-        slotIds: [],
-        idleUnloadMs: null,
-      }));
+      .map((model) => routerModelTarget(instanceId, model, owners));
   });
 }

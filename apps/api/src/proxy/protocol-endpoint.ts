@@ -1045,7 +1045,8 @@ export async function serveResolvedTarget(input: {
     }
     if (error instanceof MemoryPlanBlockedError) {
       return diagnose(
-        planBlockedDiagnostic(route.request.modelId, error.message),
+        error.diagnostic ??
+          planBlockedDiagnostic(route.request.modelId, error.message),
       );
     }
     return diagnose({
@@ -1694,7 +1695,8 @@ export async function serveResolvedTarget(input: {
     }).catch((error: unknown) => {
       if (!(error instanceof MemoryPlanBlockedError)) throw error;
       return readinessFailure(
-        planBlockedDiagnostic(route.request.modelId, error.message),
+        error.diagnostic ??
+          planBlockedDiagnostic(route.request.modelId, error.message),
       );
     });
 

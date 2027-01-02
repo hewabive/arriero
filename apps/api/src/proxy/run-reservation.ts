@@ -13,8 +13,14 @@ import {
   formatAdmissionError,
 } from "../resources/ledger.js";
 import { listMemoryPools } from "../resources/repository.js";
-import { computeDomainCoordinator } from "./domain-coordinator.js";
-import { getApiProxyPlanPreview } from "./idle-maintenance.js";
+import {
+  computeDomainCoordinator,
+  MemoryPlanBlockedError,
+} from "./domain-coordinator.js";
+import {
+  buildApiProxyPlanRequest,
+  getApiProxyPlanPreview,
+} from "./idle-maintenance.js";
 import type { ApiProxyProtocolDiagnostic } from "./protocol.js";
 import { listApiProxyTargets } from "./repository.js";
 import {
@@ -22,6 +28,7 @@ import {
   type ApiProxyRunReservation,
   type ReservationEntry,
 } from "./reservation-state.js";
+import { routerModelTarget } from "./router-residents.js";
 import { blockedPlanReason } from "./scheduler.js";
 import { executeApiProxyTargetReadiness } from "./target-lifecycle.js";
 import { computeDomains } from "./resource-domains.js";
@@ -46,6 +53,7 @@ export type ApiProxyReservationHandle = {
 export class ApiProxyReservationError extends Error {}
 
 const POLL_MS = 200;
+const BLOCKED_SETTLE_MS = 3000;
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
 export function apiProxyReservationScope(
@@ -147,9 +155,34 @@ function waitFor<T>(
   });
 }
 
-export function assertReplayCapacity(instance: Instance) {
+function createSettledCheck() {
+  let since: number | null = null;
+  return (blocked: boolean) => {
+    since = blocked ? (since ?? Date.now()) : null;
+    return since !== null && Date.now() - since >= BLOCKED_SETTLE_MS;
+  };
+}
+
+async function instancesWithoutLoadedModel(): Promise<string[]> {
+  const { request } = await buildApiProxyPlanRequest({ mode: "request" });
+  const holding = new Set(
+    request.targets
+      .filter(
+        (target) => target.holdsMemory || target.runtime?.state === "ready",
+      )
+      .map(({ instanceId }) => instanceId),
+  );
+  return request.targets.flatMap(({ instanceId }) =>
+    instanceId && !holding.has(instanceId) ? instanceId : [],
+  );
+}
+
+export async function assertReplayCapacity(instance: Instance) {
   const fit = admitInstanceDraw(instance.memory, {
-    excludeInstanceId: instance.name,
+    excludeInstanceIds: [
+      instance.name,
+      ...(await instancesWithoutLoadedModel()),
+    ],
   });
   if (!fit.ok) {
     throw new ApiProxyReservationError(
@@ -183,9 +216,10 @@ async function restoreReplayTarget(
   );
   const target =
     targets.find((item) => item.model === routerModel) ??
-    (!routerModel ? targets[0] : undefined);
+    (routerModel
+      ? routerModelTarget(instanceName, routerModel, targets)
+      : targets[0]);
   if (!target) {
-    if (!stopped) return false;
     throw new ApiProxyReservationError(
       "missing proxy target for displaced benchmark instance",
     );
@@ -193,16 +227,19 @@ async function restoreReplayTarget(
   const preview = await getApiProxyPlanPreview({
     mode: "request",
     requestedTargetId: target.id,
+    extraTarget: target,
     forExecution: true,
   });
+  const blockedForGood = createSettledCheck();
   const result = await executeApiProxyTargetReadiness(
     target,
     preview,
     {
       domains: scope.domains,
+      extraTarget: target,
       assertPlan(plan) {
         signal?.throwIfAborted();
-        if (!plan.ok)
+        if (blockedForGood(!plan.ok))
           throw new ApiProxyReservationError(blockedPlanReason(plan));
         for (const action of plan.actions) {
           if (
@@ -213,9 +250,6 @@ async function restoreReplayTarget(
               "benchmark memory pools changed during reservation",
             );
         }
-        if (plan.actions[0]?.type === "start-instance") {
-          assertReplayCapacity(instance);
-        }
       },
     },
     signal,
@@ -224,6 +258,17 @@ async function restoreReplayTarget(
   return (
     result.executed.includes("start-instance") &&
     !result.executed.includes("restore-slot")
+  );
+}
+
+function refuseStalledRequests(
+  reservation: ApiProxyRunReservation,
+  domains: string[],
+) {
+  const diagnostic = apiProxyReservationDiagnostic(reservation);
+  computeDomainCoordinator.refuseStalledWaiters(
+    domains,
+    new MemoryPlanBlockedError(diagnostic.message, diagnostic),
   );
 }
 
@@ -267,8 +312,19 @@ export async function reserveApiProxyInstances(input: {
   };
   try {
     const names = new Set(scope.instanceNames);
+    const stalledForGood = createSettledCheck();
     const drained = await waitFor(
-      () => (activeInstanceRequests(names).length === 0 ? true : null),
+      () => {
+        if (activeInstanceRequests(names).length === 0) return true;
+        if (
+          stalledForGood(
+            computeDomainCoordinator.hasStalledWaiters(scope.domains),
+          )
+        ) {
+          refuseStalledRequests(reservation, scope.domains);
+        }
+        return null;
+      },
       input.drainTimeoutMs,
       input.signal,
     );

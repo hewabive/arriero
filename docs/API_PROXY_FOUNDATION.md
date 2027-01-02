@@ -354,11 +354,16 @@ refuses every request, a reservation only those bound for the reserved instances
   `onUnavailable` setting decides.
 - **Drain and exclusion** — `reserveApiProxyInstances` closes admission immediately.
   Requests and Fusion branches already in the queue may still need to unload a neighbor
-  to finish. Once they drain, the benchmark takes the maintenance lease over the reserved
+  to finish. If nothing runs on the pool and a protected or higher-priority neighbor
+  still blocks a queued request for 3 s, that request gets the same
+  `arriero_proxy_instance_reserved` answer, because it cannot finish before the run.
+  Once they drain, the benchmark takes the maintenance lease over the reserved
   domains. If eviction or idle unload displaced the benchmark model, the proxy replans
   against current residents and restores it before pinning the instances for the run.
-  Only eligible idle neighbors may be evicted. If the model cannot fit, the run fails
-  and releases the reservation. A drain timeout identifies the requests still active.
+  A router model is restored even when it has no local target. Only eligible idle
+  neighbors may be evicted. If the model still does not fit after 3 s, which covers a
+  slot that an engine reports as busy a little too long, the run fails and releases
+  the reservation. A drain timeout identifies the requests still active.
   The run releases its in-memory reservation on every exit path. A manager crash drops
   it together with the run.
 

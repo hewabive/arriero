@@ -17,6 +17,10 @@ import { unusedPort } from "../test/unused-port.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import { createApiProxyQuickRoute } from "./repository.js";
+import {
+  assertReplayCapacity,
+  reserveApiProxyInstances,
+} from "./run-reservation.js";
 import { serveTargetId } from "./serve-target-id.js";
 import { listApiProxyTraces } from "./traces-repository.js";
 
@@ -281,6 +285,53 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       release();
       await assertAnswered(await first);
       assert.equal(getInstance("waiting")?.pid, null);
+    },
+  );
+
+  await t.test(
+    "a replay may restart beside a router that keeps running without a model",
+    async () => {
+      await supervisor.shutdownAll();
+      await seedRouter("idle-router", { bytes: 60 });
+      await seedRouter("replayed", { bytes: 60 });
+      await assertAnswered(await chat("idle-router", "ping"));
+      const replayed = getInstance("replayed");
+      assert.ok(replayed);
+      await assert.rejects(
+        assertReplayCapacity(replayed),
+        /Not enough memory to start/,
+      );
+      await assertAnswered(await chat("replayed", "ping"));
+      assert.ok(getInstance("idle-router")?.pid);
+      await assertReplayCapacity(replayed);
+    },
+  );
+
+  await t.test(
+    "a reservation reloads a displaced router model that has no local target",
+    async (t) => {
+      await supervisor.shutdownAll();
+      await seedRouter("replay-router", { bytes: 90 });
+      await seedRouter("rival", { bytes: 90 });
+      const answered = await delegated("replay-router", "ping", {
+        model: "large",
+      });
+      await assertAnswered(answered);
+      await assertAnswered(await chat("rival", "ping"));
+      clearEvents();
+      const handle = await reserveApiProxyInstances({
+        runId: "router",
+        label: "replay",
+        instanceName: "replay-router",
+        model: "large",
+        expectedEndAt: null,
+        drainTimeoutMs: 5000,
+      });
+      t.after(() => handle.release());
+      assert.deepEqual(recordedEvents(), [
+        "rival unload small",
+        "replay-router load large",
+      ]);
     },
   );
 

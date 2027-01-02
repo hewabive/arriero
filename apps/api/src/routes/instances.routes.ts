@@ -168,7 +168,7 @@ export function registerInstanceRoutes(app: Hono) {
         peers: listInstances(),
         allowActiveSelfPort: Boolean(preview.name),
         capacityAdmission: admitInstanceDraw(instance.memory, {
-          excludeInstanceId: instance.name,
+          excludeInstanceIds: [instance.name],
         }),
       }),
     });
@@ -242,7 +242,7 @@ export function registerInstanceRoutes(app: Hono) {
         peers: listInstances(),
         allowActiveSelfPort: true,
         capacityAdmission: admitInstanceDraw(instance.memory, {
-          excludeInstanceId: instance.name,
+          excludeInstanceIds: [instance.name],
         }),
       }),
     });

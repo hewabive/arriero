@@ -184,7 +184,7 @@ async function startAfterPreflight(instance: Instance): Promise<RuntimeState> {
   const preflight = await validateInstanceStartPreflight(instance, {
     peers: listInstances(),
     capacityAdmission: admitInstanceDraw(instance.memory, {
-      excludeInstanceId: instance.name,
+      excludeInstanceIds: [instance.name],
     }),
   });
   if (!preflight.ok) {
@@ -273,7 +273,7 @@ async function restartAfterPreflight(
   const preflight = await validateInstancePreflight(instance, {
     peers: listInstances(),
     capacityAdmission: admitInstanceDraw(instance.memory, {
-      excludeInstanceId: instance.name,
+      excludeInstanceIds: [instance.name],
     }),
   });
   if (!preflight.ok) {
@@ -286,7 +286,7 @@ async function restartAfterPreflight(
     const startPreflight = await validateInstanceStartPreflight(instance, {
       peers: listInstances(),
       capacityAdmission: admitInstanceDraw(instance.memory, {
-        excludeInstanceId: instance.name,
+        excludeInstanceIds: [instance.name],
       }),
     });
     if (!startPreflight.ok) {

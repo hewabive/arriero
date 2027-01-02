@@ -60,7 +60,9 @@ createServer(async(req,res)=>{
   for await (const chunk of req) body += chunk;
   const prompt = JSON.parse(body).messages[0].content;
   active++;
-  res.once("close", () => active--);
+  res.once("close", () =>
+    setTimeout(() => active--, existsSync("slow-slot-release") ? 900 : 0),
+  );
   appendFileSync("arrivals",prompt+"\\n");
   res.setHeader("content-type","text/event-stream");
   res.write("data: "+JSON.stringify({choices:[{index:0,delta:{content:prompt},finish_reason:null}]})+"\\n\\n");
@@ -317,6 +319,7 @@ test(
       rmSync(join(cwd, "release"), { force: true });
       rmSync(join(cwd, "slow-slots"), { force: true });
       rmSync(join(cwd, "slow-start"), { force: true });
+      rmSync(join(cwd, "slow-slot-release"), { force: true });
     }
 
     await t.test(
@@ -626,6 +629,68 @@ test(
         const lease = computeDomainCoordinator.tryAcquireMaintenance(["host"]);
         assert.ok(lease);
         lease.release();
+      },
+    );
+
+    await t.test(
+      "a slot that stays busy after its request does not fail the restore",
+      async (t) => {
+        await reset();
+        await seedLlama("lingering", "idle-only");
+        await (await chat("first", "resident")).text();
+        const streaming = (await chat("first", "first")).text();
+        const pending = chat("lingering", "displacing").then((r) => r.text());
+        await until(
+          () => computeDomainCoordinator.waitingRequestIds().size === 1,
+        );
+        writeFileSync(join(cwd, "slow-slot-release"), "");
+        const reserved = reserveApiProxyInstances({
+          runId: "lingering",
+          label: "replay",
+          instanceName: "first",
+          expectedEndAt: null,
+          drainTimeoutMs: 7500,
+        });
+        release();
+        await streaming;
+        assert.match(await pending, /displacing[\s\S]*\[DONE\]/);
+        const handle = await reserved;
+        t.after(() => handle.release());
+        assert.ok(getInstance("first")?.pid);
+        assert.equal(getInstance("lingering")?.pid, null);
+      },
+    );
+
+    await t.test(
+      "a reservation refuses queued requests that a protected neighbor blocks",
+      async (t) => {
+        await reset();
+        await (await chat("next", "protected")).text();
+        const stop = new AbortController();
+        t.after(() => stop.abort());
+        const request = chat("first", "stuck", stop.signal);
+        const branch = fusion(stop.signal);
+        await until(
+          () =>
+            computeDomainCoordinator.wantedTargetIds().has(first) &&
+            computeDomainCoordinator.wantedTargetIds().has(peer),
+        );
+        const handle = await reserveApiProxyInstances({
+          runId: "stalled",
+          label: "replay",
+          instanceName: "next",
+          expectedEndAt: null,
+          drainTimeoutMs: 7500,
+        });
+        t.after(() => handle.release());
+        const refused = await request;
+        assert.equal(refused.status, 503);
+        assert.equal(refused.headers.get("retry-after"), "60");
+        assert.match(await refused.text(), /arriero_proxy_instance_reserved/);
+        const result = await branch;
+        assert.ok(!result.ok);
+        assert.equal(result.diagnostic.code, "arriero_proxy_instance_reserved");
+        assert.ok(getInstance("next")?.pid);
       },
     );
 

@@ -355,7 +355,7 @@ async function restartReplayTarget(run: ReplayRun): Promise<void> {
   const { options, fetchImpl, signal } = run.context;
   const target = run.target;
   target.instance = getInstance(target.instance.name) ?? target.instance;
-  assertReplayCapacity(target.instance);
+  await assertReplayCapacity(target.instance);
   run.prepare = replayRecordPreparer(target.instance);
   if (options.restartInstance) {
     await options.restartInstance(target.instance);

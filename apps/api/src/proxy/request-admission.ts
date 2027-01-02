@@ -142,6 +142,7 @@ function admissionMemory(
     model: candidate?.model,
     residency: candidate?.runtime?.state === "ready" ? "resident" : "cold",
     displacedInstances: displacedInstances(idlePlan),
+    fitsOnceIdle: idlePlan.ok,
   };
 }
 

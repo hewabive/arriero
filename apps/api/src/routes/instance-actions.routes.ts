@@ -126,7 +126,7 @@ export function registerInstanceActionRoutes(app: Hono) {
       engineDescriptor(instance.kind).admission === "strict"
     ) {
       const admission = admitInstanceDraw(instance.memory, {
-        excludeInstanceId: instance.name,
+        excludeInstanceIds: [instance.name],
       });
       if (!admission.ok) {
         return c.json(

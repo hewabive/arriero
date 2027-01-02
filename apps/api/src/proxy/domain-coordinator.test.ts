@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   ComputeDomainCoordinator,
   instanceSlotDomain,
+  MemoryPlanBlockedError,
   ResourceLeaseAbortedError,
   type DomainAdmissionContext,
   type DomainAdmissionDecision,
@@ -192,6 +193,7 @@ test("a yielded memory lease rechecks residency after the preemptor leaves and d
     instanceId: "background",
     residency: "resident",
     displacedInstances: new Set(),
+    fitsOnceIdle: true,
     watch() {
       watching++;
       return {
@@ -437,6 +439,7 @@ const leaseMemory = (
   instanceId,
   residency,
   displacedInstances: new Set(overrides.displaces),
+  fitsOnceIdle: true,
   watch: () => ({
     refresh: overrides.refresh ?? (() => undefined),
     stop: () => undefined,
@@ -692,6 +695,38 @@ test("a canceled lease is kept until the work done under it returns", async () =
   lease.release();
   assert.deepEqual([...coord.busyTargetIds()], ["b"]);
   next.value.release();
+});
+
+test("only waiters that cannot fit beside idle neighbors are refused", async () => {
+  const coord = new ComputeDomainCoordinator();
+  const wait = (targetId: string, fitsOnceIdle: boolean, domains = ["gpu0"]) =>
+    track(
+      coord.acquire({
+        ...req({
+          domains,
+          targetId,
+          priority: 100,
+          decide: () => ({ type: "wait" }),
+        }),
+        memory: { ...leaseMemory(targetId, "cold"), fitsOnceIdle },
+      }),
+    );
+  const running = await coord.acquire(
+    req({ targetId: "a", priority: 100, decide: alwaysAdmit }),
+  );
+  const stalled = wait("stalled", false);
+  const fitting = wait("fitting", true);
+  const elsewhere = wait("elsewhere", false, ["gpu1"]);
+  assert.equal(coord.hasStalledWaiters(["gpu0"]), false);
+  running.release();
+  assert.equal(coord.hasStalledWaiters(["gpu0"]), true);
+  const refusal = new MemoryPlanBlockedError("reserved");
+  coord.refuseStalledWaiters(["gpu0"], refusal);
+  await flush();
+  assert.equal(stalled.error, refusal);
+  assert.equal(fitting.done, false);
+  assert.equal(elsewhere.done, false);
+  assert.equal(coord.hasStalledWaiters(["gpu0"]), false);
 });
 
 const admitIfUnderTwo = (

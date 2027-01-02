@@ -143,11 +143,13 @@ async function runModelSubRequest(
     );
   } catch (error) {
     if (error instanceof MemoryPlanBlockedError) {
-      return fail({
-        status: 503,
-        code: "arriero_proxy_plan_blocked",
-        message: error.message,
-      });
+      return fail(
+        error.diagnostic ?? {
+          status: 503,
+          code: "arriero_proxy_plan_blocked",
+          message: error.message,
+        },
+      );
     }
     return fail({
       status: 503,

@@ -188,7 +188,8 @@ The scenario carries `datasetId` (the dataset's content hash), the pacing and ou
    `reset_prefix_cache?reset_external=true` on vLLM launched with `VLLM_SERVER_DEV_MODE=1` on a
    loopback host, `flush_cache` on SGLang (both retried while the engine is busy); any other case
    restarts the instance through `restartManagedInstance` and waits for `/v1/models`.
-   Replay checks the declared memory budget before starting the process. A fresh process
+   Replay checks the declared memory budget before starting the process; a neighboring
+   router that runs without a loaded model does not count. A fresh process
    started during reservation satisfies the restart step if it restored no saved slots.
    Engine-specific flushes still run. A change of process refreshes the target snapshot.
 3. `warmup` — one synthetic request with a nonce, outside the dataset.
