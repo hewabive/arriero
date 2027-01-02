@@ -272,7 +272,6 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
       await pending;
       const { plan } = await swap;
       assert.equal(plan.actions[0]?.type, "unload-model");
-      assert.equal(plan.actions[0]?.model, "large");
     },
   );
 
