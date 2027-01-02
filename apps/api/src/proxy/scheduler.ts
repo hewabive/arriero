@@ -356,6 +356,29 @@ export function fitsWithoutOtherResidents(
   }).ok;
 }
 
+export function fitsAfterIdleUnload(
+  request: ApiProxySchedulerPlanRequest,
+  deadline: number,
+): boolean {
+  const idle = planApiProxyIdleMaintenance({
+    ...request,
+    mode: "idle",
+    now: new Date(deadline).toISOString(),
+  });
+  const unloads = displacingActions(idle);
+  if (!unloads.length) return false;
+  const targets = request.targets.filter(
+    (target) =>
+      target.id === request.requestedTargetId ||
+      !unloads.some(
+        (action) =>
+          action.instanceId === target.instanceId &&
+          (action.type === "stop-instance" || action.model === target.model),
+      ),
+  );
+  return planApiProxyRequest({ ...request, targets }).ok;
+}
+
 export function planApiProxyRequest(
   request: ApiProxySchedulerPlanRequest,
   options: PlanRequestOptions = {},

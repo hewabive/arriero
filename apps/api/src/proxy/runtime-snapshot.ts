@@ -70,12 +70,17 @@ export async function getApiProxyRuntimeSnapshot(options?: {
   const residencyRead = (
     instance: Instance,
   ): { freshness: ResidencyFreshness; startedAfter: number } => {
-    const mustVerify =
+    const verifyModels =
       ownersOf(instance).some(({ model }) => model) &&
-      residentMemory(instance).some(({ poolId }) => swapPools.has(poolId)) &&
-      mayHoldUnseenModel(instance, knownResidencyHealth(instance));
-    if (mustVerify) {
-      return { freshness: "live", startedAfter: performance.now() };
+      residentMemory(instance).some(({ poolId }) => swapPools.has(poolId));
+    if (verifyModels) {
+      const requireAnswer =
+        instance === requested ||
+        mayHoldUnseenModel(instance, knownResidencyHealth(instance));
+      return {
+        freshness: requireAnswer ? "live" : "prompt",
+        startedAfter: performance.now(),
+      };
     }
     const neighbor = options?.requestedTargetId && instance !== requested;
     return {

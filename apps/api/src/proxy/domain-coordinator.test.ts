@@ -193,7 +193,7 @@ test("a yielded memory lease rechecks residency after the preemptor leaves and d
     instanceId: "background",
     residency: "resident",
     displacedInstances: new Set(),
-    fitsOnceIdle: true,
+    canDrainBy: () => true,
     watch() {
       watching++;
       return {
@@ -439,7 +439,7 @@ const leaseMemory = (
   instanceId,
   residency,
   displacedInstances: new Set(overrides.displaces),
-  fitsOnceIdle: true,
+  canDrainBy: () => true,
   watch: () => ({
     refresh: overrides.refresh ?? (() => undefined),
     stop: () => undefined,
@@ -697,9 +697,9 @@ test("a canceled lease is kept until the work done under it returns", async () =
   next.value.release();
 });
 
-test("only waiters that cannot fit beside idle neighbors are refused", async () => {
+test("only waiters that cannot fit by the drain deadline are refused", async () => {
   const coord = new ComputeDomainCoordinator();
-  const wait = (targetId: string, fitsOnceIdle: boolean, domains = ["gpu0"]) =>
+  const wait = (targetId: string, readyAt: number, domains = ["gpu0"]) =>
     track(
       coord.acquire({
         ...req({
@@ -708,25 +708,28 @@ test("only waiters that cannot fit beside idle neighbors are refused", async () 
           priority: 100,
           decide: () => ({ type: "wait" }),
         }),
-        memory: { ...leaseMemory(targetId, "cold"), fitsOnceIdle },
+        memory: {
+          ...leaseMemory(targetId, "cold"),
+          canDrainBy: (deadline) => readyAt <= deadline,
+        },
       }),
     );
   const running = await coord.acquire(
     req({ targetId: "a", priority: 100, decide: alwaysAdmit }),
   );
-  const stalled = wait("stalled", false);
-  const fitting = wait("fitting", true);
-  const elsewhere = wait("elsewhere", false, ["gpu1"]);
-  assert.equal(coord.hasStalledWaiters(["gpu0"]), false);
+  const stalled = wait("stalled", 110);
+  const fitting = wait("fitting", 90);
+  const elsewhere = wait("elsewhere", 110, ["gpu1"]);
+  assert.equal(coord.hasStalledWaiters(["gpu0"], 100), false);
   running.release();
-  assert.equal(coord.hasStalledWaiters(["gpu0"]), true);
+  assert.equal(coord.hasStalledWaiters(["gpu0"], 100), true);
   const refusal = new MemoryPlanBlockedError("reserved");
-  coord.refuseStalledWaiters(["gpu0"], refusal);
+  coord.refuseStalledWaiters(["gpu0"], 100, refusal);
   await flush();
   assert.equal(stalled.error, refusal);
   assert.equal(fitting.done, false);
   assert.equal(elsewhere.done, false);
-  assert.equal(coord.hasStalledWaiters(["gpu0"]), false);
+  assert.equal(coord.hasStalledWaiters(["gpu0"], 100), false);
 });
 
 const admitIfUnderTwo = (

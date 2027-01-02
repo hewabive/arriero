@@ -12,8 +12,12 @@ import { setTimeout as pause } from "node:timers/promises";
 import { config } from "../config.js";
 import { createInstance, getInstance } from "../instances/repository.js";
 import { createPathCatalogEntry } from "../path-catalog/repository.js";
-import { startManagedInstance } from "../process/managed-lifecycle.js";
+import {
+  startManagedInstance,
+  stopManagedInstance,
+} from "../process/managed-lifecycle.js";
 import { supervisor } from "../process/supervisor.js";
+import { admitInstanceDraw } from "../resources/ledger.js";
 import { updateMemoryPool } from "../resources/repository.js";
 import { seedHostPool } from "../test/host-pool.js";
 import { createProxyClient } from "../test/proxy-client.js";
@@ -45,6 +49,10 @@ import { appendFileSync, existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 if (!process.argv.includes("--port")) process.exit(0);
 let active = 0;
+if (existsSync("slow-stop")) process.on("SIGTERM", async () => {
+  while (existsSync("slow-stop")) await pause(10);
+  process.exit(0);
+});
 while (existsSync("slow-start")) await pause(10);
 createServer(async(req,res)=>{
   if (req.url !== "/v1/chat/completions") {
@@ -73,7 +81,7 @@ createServer(async(req,res)=>{
 
 test(
   "memory contention across managed proxy requests",
-  { timeout: 100000 },
+  { timeout: 150000 },
   async (t) => {
     const cwd = config.dataDir;
     const release = () => writeFileSync(join(cwd, "release"), "");
@@ -363,6 +371,42 @@ test(
         rmSync(slowStart);
         assert.match(await (await queued).text(), /after start[\s\S]*\[DONE\]/);
         assert.equal(getInstance("peer")?.pid, null);
+      },
+    );
+
+    await t.test(
+      "an operator stop keeps the draw until exit before a queued start",
+      async (t) => {
+        await reset();
+        const slowStop = join(cwd, "slow-stop");
+        const finishStop = () => rmSync(slowStop, { force: true });
+        t.after(finishStop);
+        writeFileSync(slowStop, "");
+        await (await chat("next", "protected")).text();
+        const cancel = new AbortController();
+        t.after(() => cancel.abort());
+        const pending = chat("peer", "after-stop", cancel.signal);
+        await until(() => computeDomainCoordinator.wantedTargetIds().has(peer));
+        await stopManagedInstance("next", { reason: "operator" });
+        assert.equal(getInstance("next")?.status, "stopping");
+        const { request } = await buildApiProxyPlanRequest({
+          mode: "request",
+          requestedTargetId: peer,
+          forExecution: true,
+        });
+        assert.ok(
+          request.targets.find((item) => item.id === next)?.holdsMemory,
+        );
+        assert.equal(
+          admitInstanceDraw([{ poolId: "host", bytes: 90 }]).ok,
+          false,
+        );
+        await pause(700);
+        assert.equal(computeDomainCoordinator.waitingRequestIds().size, 1);
+        assert.equal(getInstance("peer")?.pid, null);
+        finishStop();
+        assert.match(await (await pending).text(), /after-stop[\s\S]*\[DONE\]/);
+        assert.equal(getInstance("next")?.status, "exited");
       },
     );
 
@@ -731,6 +775,61 @@ test(
       assert.ok(!computeDomainCoordinator.busyTargetIds().has(low));
       return { low, pending };
     }
+
+    await t.test(
+      "reservation waits for idle unload to unblock queued and suspended requests",
+      async (t) => {
+        const { pending } = await suspendStream(t, "resume-before-replay");
+        updateApiProxyTarget(peer, { idleUnloadMs: 4500 });
+        updateApiProxyTarget(first, { priority: 10 });
+        t.after(() => {
+          updateApiProxyTarget(peer, { idleUnloadMs: null });
+          updateApiProxyTarget(first, { priority: 100 });
+        });
+        t.after(startApiProxyIdleMaintenanceLoop({ intervalMs: 50 }));
+        const queued = chat("first", "before-replay").then((r) => r.text());
+        await until(() =>
+          computeDomainCoordinator.wantedTargetIds().has(first),
+        );
+        release();
+        const handle = await reserveApiProxyInstances({
+          runId: "idle-drain",
+          label: "replay",
+          instanceName: "peer",
+          expectedEndAt: null,
+          drainTimeoutMs: 14000,
+        });
+        t.after(() => handle.release());
+        const resumed = await pending;
+        assert.equal(resumed.status, 200);
+        assert.match(await resumed.text(), /\[DONE\]/);
+        assert.match(await queued, /before-replay[\s\S]*\[DONE\]/);
+        assert.ok(getInstance("peer")?.pid);
+      },
+    );
+
+    await t.test(
+      "reservation preserves Retry-After when a suspended request cannot drain in time",
+      async (t) => {
+        const { pending } = await suspendStream(t, "blocked-before-replay");
+        updateApiProxyTarget(peer, { idleUnloadMs: 60000 });
+        t.after(() => {
+          updateApiProxyTarget(peer, { idleUnloadMs: null });
+        });
+        const handle = await reserveApiProxyInstances({
+          runId: "blocked-resume",
+          label: "replay",
+          instanceName: "peer",
+          expectedEndAt: null,
+          drainTimeoutMs: 7500,
+        });
+        t.after(() => handle.release());
+        const response = await pending;
+        assert.equal(response.status, 503);
+        assert.equal(response.headers.get("retry-after"), "60");
+        assert.match(await response.text(), /arriero_proxy_instance_reserved/);
+      },
+    );
 
     await t.test(
       "a suspended stream reports a newly impossible memory plan without blaming the client",

@@ -34,7 +34,7 @@ export type DomainLeaseMemory = {
   model?: string | null | undefined;
   residency: "resident" | "cold" | "stale";
   displacedInstances: ReadonlySet<string>;
-  fitsOnceIdle: boolean;
+  canDrainBy: (deadline: number) => boolean;
   watch: () => MemoryWatcher;
 };
 
@@ -235,22 +235,30 @@ export class ComputeDomainCoordinator {
     );
   }
 
-  hasStalledWaiters(domains: string[]): boolean {
-    return this.stalledWaiters(domains).length > 0;
+  hasStalledWaiters(domains: string[], deadline: number): boolean {
+    return this.stalledWaiters(domains, deadline).length > 0;
   }
 
-  refuseStalledWaiters(domains: string[], error: MemoryPlanBlockedError) {
-    for (const waiter of this.stalledWaiters(domains)) {
+  refuseStalledWaiters(
+    domains: string[],
+    deadline: number,
+    error: MemoryPlanBlockedError,
+  ) {
+    for (const waiter of this.stalledWaiters(domains, deadline)) {
       this.failWaiter(waiter, error);
     }
   }
 
-  private stalledWaiters(domains: string[]): InternalDomainLease[] {
+  private stalledWaiters(
+    domains: string[],
+    deadline: number,
+  ): InternalDomainLease[] {
     return this.waiters.filter(
       (waiter) =>
-        waiter.memory?.fitsOnceIdle === false &&
+        waiter.memory &&
         domainsOverlap(waiter.domains, domains) &&
-        this.holdersOnDomains(waiter.domains).length === 0,
+        this.holdersOnDomains(waiter.domains).length === 0 &&
+        !waiter.memory.canDrainBy(deadline),
     );
   }
 

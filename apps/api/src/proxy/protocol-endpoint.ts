@@ -1616,7 +1616,7 @@ export async function serveResolvedTarget(input: {
       const response = adapter.diagnosticError(route.request, diagnostic);
       return {
         status: response.status,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...response.headers },
         body: JSON.stringify(response.body),
       };
     };

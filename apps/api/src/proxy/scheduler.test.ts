@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  fitsAfterIdleUnload,
   fitsWithoutOtherResidents,
   planApiProxyIdleMaintenance,
   planApiProxyRequest,
@@ -539,6 +540,50 @@ test("only a valid target that fits each empty pool can wait for memory", () => 
   candidate.runtime.state = "stopped";
   candidate.draws.push({ poolId: "host", bytes: 1 });
   assert.equal(fitsWithoutOtherResidents(request), false);
+});
+
+test("idle unload must free the whole router draw before the drain deadline", () => {
+  const now = "2026-05-30T10:00:00.000Z";
+  const draws = [{ poolId: "gpu0", bytes: 90 }];
+  const resident = (model: string, idleUnloadMs: number) =>
+    target({
+      id: model,
+      name: model,
+      instanceId: "router",
+      model,
+      priority: 100,
+      state: "ready",
+      idleSince: now,
+      idleUnloadMs,
+      draws,
+    });
+  const request = planRequest({
+    mode: "request",
+    requestedTargetId: "new",
+    now,
+    pools: [
+      { poolId: "gpu0", kind: "gpu", budgetBytes: 100, usedByOthersBytes: 0 },
+    ],
+    targets: [
+      resident("small", 1000),
+      resident("large", 5000),
+      target({
+        id: "new",
+        name: "new",
+        instanceId: "incoming",
+        model: "new",
+        priority: 10,
+        state: "stopped",
+        draws,
+      }),
+    ],
+  });
+  const deadline = Date.parse(now) + 6000;
+  assert.equal(fitsAfterIdleUnload(request, Date.parse(now) + 4000), false);
+  assert.equal(fitsAfterIdleUnload(request, deadline), true);
+  assert.equal(planApiProxyRequest(request).ok, false);
+  request.pinnedTargetIds = ["large"];
+  assert.equal(fitsAfterIdleUnload(request, deadline), false);
 });
 
 test("planApiProxyRequest queues when immovable usage leaves no room (memory)", () => {

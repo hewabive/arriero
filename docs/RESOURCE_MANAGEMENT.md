@@ -75,7 +75,8 @@ are hand-authored (assisted by the suggested sizes the UI can surface).
 The capacity math is a pure, side-effect-free pair in `@arriero/core`
 (`buildResourceLedger`, `checkDrawAdmission`) so the manager (preflight) and the
 proxy (eviction planning) share one definition. `apps/api/src/resources/ledger.ts`
-wraps them over the live set of running instances (`starting`/`running` = resident).
+counts the declared draw of each `starting`, `running` or `stopping` instance.
+An operator stop keeps the draw until the supervisor confirms exit.
 
 ## Compute model
 
@@ -131,9 +132,9 @@ survive plan refreshes. When an instance finishes its last leased request, queue
 loads must recheck the fit before taking a lease. A cold start or maintenance
 can change residency, so the queue discards probes that began before either
 finished. Short requests to an already resident model can share an ongoing probe.
-A neighbor process that is still starting or does not answer its probe keeps its
-declared memory and cannot be evicted until it is ready. A router that reports no
-loaded model holds none.
+A neighbor that is starting, stopping or unresponsive keeps its declared memory
+and is unavailable for eviction. A running router can release its draw when a
+fresh probe confirms that no model is loaded.
 A shared refresh every 500 ms also picks up changes in usage and budgets made
 outside the proxy. A protected resident with no
 idle timeout can block a request until an operator frees memory or changes the
@@ -176,8 +177,8 @@ waiters can continue until the existing requests drain.
   the fit. Only a Fusion branch can also preempt a busy preemptible
   lower-priority holder (abort → slot save → swap → resume).
 - **Benchmark replay (maintenance lease)** closes admission to the benchmarked instance
-  and its pool neighbors first. Existing requests can finish their swaps, except those
-  that a neighbor blocks for good. The run then
+  and its pool neighbors first. Existing requests can finish their swaps, including
+  those waiting for an idle unload due within the drain timeout. The run then
   takes `tryAcquireMaintenance` over those domains, restores the benchmark model if
   displaced and pins the residents for the measurement
   (`docs/API_PROXY_FOUNDATION.md` § Benchmark reservation). An instance

@@ -14,7 +14,7 @@ import { listInstances } from "../instances/repository.js";
 import { formatGib } from "../utils/format.js";
 import { listMemoryPools } from "./repository.js";
 
-const RESIDENT_STATUSES = new Set<string>(["starting", "running"]);
+const RESIDENT_STATUSES = new Set<string>(["starting", "running", "stopping"]);
 
 export function isResidentInstance(instance: Instance): boolean {
   return RESIDENT_STATUSES.has(instance.status);

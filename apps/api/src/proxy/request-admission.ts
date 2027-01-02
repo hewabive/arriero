@@ -32,6 +32,7 @@ import {
 import {
   blockedPlanReason,
   displacingActions,
+  fitsAfterIdleUnload,
   fitsWithoutOtherResidents,
   planApiProxyRequest,
 } from "./scheduler.js";
@@ -142,7 +143,8 @@ function admissionMemory(
     model: candidate?.model,
     residency: candidate?.runtime?.state === "ready" ? "resident" : "cold",
     displacedInstances: displacedInstances(idlePlan),
-    fitsOnceIdle: idlePlan.ok,
+    canDrainBy: (deadline) =>
+      idlePlan.ok || fitsAfterIdleUnload(request, deadline),
   };
 }
 

@@ -16,6 +16,7 @@ import { until } from "../test/until.js";
 import { unusedPort } from "../test/unused-port.js";
 import { computeDomainCoordinator } from "./domain-coordinator.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
+import { getResidencyHealth } from "./instance-health-cache.js";
 import { createApiProxyQuickRoute } from "./repository.js";
 import {
   assertReplayCapacity,
@@ -57,6 +58,11 @@ const server = createServer(async (req, res) => {
       id,
       status: { value: ready ? "loaded" : "unloaded" },
     }));
+    const snapshot = process.env.ROUTER_NAME + ".snapshot";
+    if (existsSync(snapshot) && !loaded.small && !loaded.large) {
+      log("empty");
+      while (existsSync(snapshot)) await pause(10);
+    }
     return res.end(JSON.stringify({ data }));
   }
   if (url.pathname.startsWith("/models/")) {
@@ -232,6 +238,41 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         "destination load small",
         "destination chat small",
       ]);
+    },
+  );
+
+  await t.test(
+    "a pending empty probe cannot release a router's memory during a later swap",
+    async (t) => {
+      await supervisor.shutdownAll();
+      await seedRouter("changing", { bytes: 90 });
+      const incoming = await seedRouter("incoming", { bytes: 90 });
+      await assertAnswered(await chat("changing", "ping"));
+      const instance = getInstance("changing");
+      assert.ok(instance);
+      await getResidencyHealth(instance, [], "live");
+      const direct = async (action: "load" | "unload", model: string) => {
+        const result = await requestLlamaModelAction(instance, action, model);
+        assert.ok(result.response.ok);
+      };
+      await direct("unload", "small");
+      const snapshot = join(cwd, "changing.snapshot");
+      const release = () => rmSync(snapshot, { force: true });
+      t.after(release);
+      writeFileSync(snapshot, "");
+      const pending = getResidencyHealth(instance, [], "live");
+      await until(() => recordedEvents().includes("changing empty"));
+      await direct("load", "large");
+      const swap = getApiProxyPlanPreview({
+        mode: "request",
+        requestedTargetId: incoming.id,
+        forExecution: true,
+      });
+      release();
+      await pending;
+      const { plan } = await swap;
+      assert.equal(plan.actions[0]?.type, "unload-model");
+      assert.equal(plan.actions[0]?.model, "large");
     },
   );
 

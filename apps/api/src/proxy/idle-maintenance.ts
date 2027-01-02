@@ -111,6 +111,7 @@ function holdsMemoryWhileUnready(
   health: InstanceHealthSummary | undefined,
   state: ApiProxyTargetRuntime["state"],
 ): boolean {
+  if (instance.status === "stopping") return true;
   return (
     state !== "ready" &&
     state !== "unloaded" &&
@@ -131,9 +132,13 @@ export async function buildApiProxyPlanRequest(input: PlanInput): Promise<{
   );
   const evictableWhenIdle = new Set<string>();
   const targets = runtime.targets.map((target) => {
-    const targetRuntime = runtimeByTargetId.get(target.id);
-    const instanceId = targetRuntime?.instanceId ?? null;
+    const observed = runtimeByTargetId.get(target.id);
+    const instanceId = observed?.instanceId ?? null;
     const instance = instanceId ? (instances.get(instanceId) ?? null) : null;
+    const targetRuntime =
+      observed && instance?.status === "stopping"
+        ? { ...observed, state: "loading" as const }
+        : observed;
     const draws = instance ? residentMemory(instance) : [];
     const capabilities = proxyEngineGates(instance);
     if (

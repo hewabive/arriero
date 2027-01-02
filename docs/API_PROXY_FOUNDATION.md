@@ -322,7 +322,7 @@ Lifecycle actions and llama-specific forward-path features are gated on per-engi
 
 - `purpose` — `"scheduling"` and `"listing"` skip the network start-preflight (`getInstanceHealthSummary({checkStartAvailability:false})`: no port-availability bind, no rpc-worker RTT) and read remote-target health cache-only; `"diagnostics"` (default) computes full live health (preflight, logs, swap, numa, live remote) for the admin dashboard / `/api/proxy/runtime`. All feed the same `buildApiProxyRuntimeSnapshot`, so there is one `state` derivation. Only the planner uses `"scheduling"`, which also leaves queued requests out of the activity counts and adds loaded router models without a local target. The public listing endpoints (`/v1/models`, `/api/public/status`) only need each target's `state`, so they use `"listing"` + `"cached"` — an infrequent probe must not pay a live multi-instance health fan-out (~1.6 s → ~4 ms).
 - `residency` — `"cached"` reads per-instance scheduling health from `proxy/instance-health-cache.ts`; `"live"` (default) recomputes and writes the cache. The per-request initial plan context (`serveResolvedTarget` → `buildApiProxyPlanContext`) and the public listing endpoints (`getCachedApiProxyRuntimeSnapshot`, a 2 s memo over the listing snapshot) use `"cached"`; the executor's re-fetch after a start/load, fusion, idle and route-explain stay `"live"` so the executor observes its own actions. A live request plan waits for the requested instance. After 250 ms it can use a neighbor's last known health for the same process. A cache miss still waits for the probe.
-- Swap verification — a direct client may have loaded a model on a router since its last reading. During swap execution, a router in the requested pools that last reported no loaded model must therefore answer a fresh probe. Other neighbors already count with their full draw, so a busy one cannot delay the swap.
+- Swap verification — only a probe started during the current swap check can release a router's draw. An earlier probe can return an empty list after a direct client has already loaded another model. If the router's last reading already accounts for its full draw, a slow probe can fall back to that reading after 250 ms.
 - Reading validity — a model load or unload clears that instance's cached health. Each reading records when its probe began and which process it describes. A scheduling snapshot is read again, up to three times, when an instance's process changed or a model was loaded or unloaded during the read.
 
 Before each eviction step, the executor checks the selected instance's current leases across aliases. For llama-server it also reads a fresh `/slots` response, scoped to the model with `autoload=false` for a router unload. Only a nonempty list of explicitly idle slots permits the action. Busy, missing, disabled or unreadable slots exclude the candidate for this pass. The scheduler can choose another resident or wait and retry. Idle maintenance applies the same check before saving slots, unloading a model or stopping a process. Engines without native slot reporting rely on proxy activity and cannot detect clients that bypass the proxy.
@@ -354,9 +354,11 @@ refuses every request, a reservation only those bound for the reserved instances
   `onUnavailable` setting decides.
 - **Drain and exclusion** — `reserveApiProxyInstances` closes admission immediately.
   Requests and Fusion branches already in the queue may still need to unload a neighbor
-  to finish. If nothing runs on the pool and a protected or higher-priority neighbor
-  still blocks a queued request for 3 s, that request gets the same
-  `arriero_proxy_instance_reserved` answer, because it cannot finish before the run.
+  to finish. The scheduler checks whether idle unloads due by the drain deadline
+  would free enough memory for each queued or suspended request. The queue still
+  waits for the actual unloads. If nothing runs on the pool and a request stays
+  blocked for 3 s even with those unloads, it receives the same
+  `arriero_proxy_instance_reserved` answer with `Retry-After`.
   Once they drain, the benchmark takes the maintenance lease over the reserved
   domains. If eviction or idle unload displaced the benchmark model, the proxy replans
   against current residents and restores it before pinning the instances for the run.

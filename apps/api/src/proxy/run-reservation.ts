@@ -133,14 +133,14 @@ export function apiProxyReservationDiagnostic(
 }
 
 function waitFor<T>(
-  probe: () => T | null,
+  probe: (deadline: number) => T | null,
   timeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<T | null> {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
     const check = () => {
-      const value = probe();
+      const value = probe(deadline);
       if (value !== null) {
         resolve(value);
         return;
@@ -264,10 +264,12 @@ async function restoreReplayTarget(
 function refuseStalledRequests(
   reservation: ApiProxyRunReservation,
   domains: string[],
+  deadline: number,
 ) {
   const diagnostic = apiProxyReservationDiagnostic(reservation);
   computeDomainCoordinator.refuseStalledWaiters(
     domains,
+    deadline,
     new MemoryPlanBlockedError(diagnostic.message, diagnostic),
   );
 }
@@ -314,14 +316,17 @@ export async function reserveApiProxyInstances(input: {
     const names = new Set(scope.instanceNames);
     const stalledForGood = createSettledCheck();
     const drained = await waitFor(
-      () => {
+      (drainDeadline) => {
         if (activeInstanceRequests(names).length === 0) return true;
         if (
           stalledForGood(
-            computeDomainCoordinator.hasStalledWaiters(scope.domains),
+            computeDomainCoordinator.hasStalledWaiters(
+              scope.domains,
+              drainDeadline,
+            ),
           )
         ) {
-          refuseStalledRequests(reservation, scope.domains);
+          refuseStalledRequests(reservation, scope.domains, drainDeadline);
         }
         return null;
       },
