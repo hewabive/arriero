@@ -179,30 +179,37 @@ test(
   },
 );
 
-test(
-  "a neighbor with a hanging health endpoint does not hold up planning",
-  { timeout: 30_000 },
-  async () => {
-    const hanging = await seed("hanging", []);
-    const cold = await seed("cold", []);
-    await start(hanging);
-    await getCachedApiProxyRuntimeSnapshot();
-    writeFileSync(join(config.dataDir, "hanging.hang"), "");
-    const preview = await Promise.race([
-      getApiProxyPlanPreview({
-        mode: "request",
-        requestedTargetId: cold.target.id,
-      }),
-      pause(10_000, null, { ref: false }),
-    ]);
-    assert.ok(preview, "planning waited for the hanging neighbor");
-    assert.equal(preview.plan.actions[0]?.type, "start-instance");
-    const neighbor = preview.runtime.targets.find(
-      (target) => target.targetId === hanging.target.id,
-    );
-    assert.equal(neighbor?.state, "ready");
-  },
-);
+for (const forExecution of [false, true]) {
+  test(
+    `a neighbor with a hanging health endpoint does not hold up ${forExecution ? "a swap" : "planning"}`,
+    { timeout: 30_000 },
+    async () => {
+      const suffix = forExecution ? "-swap" : "";
+      const hanging = await seed("hanging" + suffix, draw);
+      const cold = await seed("cold" + suffix, [{ poolId: "host", bytes: 10 }]);
+      updateApiProxyTarget(hanging.target.id, { model: "named" });
+      await start(hanging);
+      const preview = () =>
+        getApiProxyPlanPreview({
+          mode: "request",
+          requestedTargetId: cold.target.id,
+          forExecution,
+        });
+      await preview();
+      writeFileSync(join(config.dataDir, hanging.instance.name + ".hang"), "");
+      const result = await Promise.race([
+        preview(),
+        pause(10_000, null, { ref: false }),
+      ]);
+      assert.ok(result, "planning waited for the hanging neighbor");
+      assert.equal(result.plan.actions[0]?.type, "start-instance");
+      const neighbor = result.runtime.targets.find(
+        (target) => target.targetId === hanging.target.id,
+      );
+      assert.equal(neighbor?.state, "ready");
+    },
+  );
+}
 
 test(
   "a running neighbor still occupies memory when its health stops reporting ready",

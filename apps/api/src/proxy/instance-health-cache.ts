@@ -122,6 +122,17 @@ async function settledPromptly(
   }
 }
 
+function knownReading(instance: Instance): ResidencyReading | undefined {
+  const cached = cache.get(instance.name);
+  return cached && sameProcess(instance, cached) ? cached : undefined;
+}
+
+export function knownResidencyHealth(
+  instance: Instance,
+): InstanceHealthSummary | undefined {
+  return knownReading(instance)?.health;
+}
+
 export type ResidencyFreshness = "cached" | "prompt" | "live";
 
 export async function getResidencyHealth(
@@ -130,8 +141,7 @@ export async function getResidencyHealth(
   freshness: ResidencyFreshness = "cached",
   startedAfter = -Infinity,
 ): Promise<ResidencyReading> {
-  const cached = cache.get(instance.name);
-  const known = cached && sameProcess(instance, cached) ? cached : undefined;
+  const known = knownReading(instance);
   if (known && freshness === "cached") {
     return known;
   }

@@ -146,6 +146,20 @@ function targetNotReadyDiagnostic(
   } satisfies ApiProxyProtocolDiagnostic;
 }
 
+export function canceledReadiness(
+  target: ApiProxyTargetRecord,
+  preview: ApiProxyPlanPreview,
+): ApiProxyPublicExecutorResult {
+  return {
+    ok: false,
+    diagnostic: targetNotReadyDiagnostic(
+      target,
+      readinessActions(preview),
+      "request canceled",
+    ),
+  };
+}
+
 function upstreamDiagnostic(target: ApiProxyTargetRecord, message: string) {
   return {
     status: 502,
@@ -279,14 +293,7 @@ export async function executeApiProxyPublicMvpPlan(
     }
 
     if (signal?.aborted) {
-      return {
-        ok: false,
-        diagnostic: targetNotReadyDiagnostic(
-          input.target,
-          readinessActions(preview),
-          "request canceled",
-        ),
-      };
+      return canceledReadiness(input.target, preview);
     }
     const action = firstReadinessAction(preview);
     if (!action) {

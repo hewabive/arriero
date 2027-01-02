@@ -1,5 +1,6 @@
 import { createSseFrameBuffer } from "@arriero/core";
 
+import { waitUnlessStopped } from "../utils/wait-unless-stopped.js";
 import { ResourceLeaseAbortedError } from "./domain-coordinator.js";
 import {
   CLIENT_ABORT_STATUS,
@@ -413,25 +414,6 @@ export function partialFromState(
 
 function clientAbortFinal(): ApiProxyResumableFinalResponse {
   return { status: CLIENT_ABORT_STATUS, headers: {}, body: "" };
-}
-
-async function waitUnlessStopped(
-  pending: Promise<void>,
-  stopSignal: AbortSignal,
-): Promise<void> {
-  let onStop = (): void => undefined;
-  const stopped = new Promise<void>((resolve) => {
-    onStop = () => resolve();
-  });
-  stopSignal.addEventListener("abort", onStop, { once: true });
-  if (stopSignal.aborted) {
-    onStop();
-  }
-  try {
-    await Promise.race([pending, stopped]);
-  } finally {
-    stopSignal.removeEventListener("abort", onStop);
-  }
 }
 
 export async function runResumableForward(input: {

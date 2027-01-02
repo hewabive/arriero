@@ -10,9 +10,13 @@ import {
   startOrRecoverManagedInstance,
   stopManagedInstance,
 } from "../process/managed-lifecycle.js";
-import { domainSwapCoordinator } from "./domain-swap-coordinator.js";
+import {
+  domainSwapCoordinator,
+  SwapTurnAbortedError,
+} from "./domain-swap-coordinator.js";
 import { getApiProxyPlanPreview } from "./idle-maintenance.js";
 import {
+  canceledReadiness,
   executeApiProxyPublicMvpPlan,
   type ApiProxyPublicExecutorResult,
 } from "./public-executor.js";
@@ -37,7 +41,7 @@ function requiresSwap(preview: ApiProxyPlanPreview): boolean {
   );
 }
 
-export function executeApiProxyTargetReadiness(
+export async function executeApiProxyTargetReadiness(
   target: ApiProxyTargetRecord,
   initialPreview: ApiProxyPlanPreview,
   admission: {
@@ -74,10 +78,18 @@ export function executeApiProxyTargetReadiness(
     return runWith(initialPreview);
   }
 
-  return domainSwapCoordinator.run(domains, async () => {
+  const swap = async () => {
     const fresh = await executionPreview(target.id, extraTarget);
     return runWith(fresh);
-  });
+  };
+  try {
+    return await domainSwapCoordinator.run(domains, swap, signal);
+  } catch (error) {
+    if (error instanceof SwapTurnAbortedError) {
+      return canceledReadiness(target, initialPreview);
+    }
+    throw error;
+  }
 }
 
 function runReadinessExecutor(

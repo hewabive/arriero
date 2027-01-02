@@ -53,6 +53,7 @@ const server = createServer(async (req, res) => {
       res.statusCode = 503;
       return res.end("{}");
     }
+    while (existsSync(process.env.ROUTER_NAME + ".hang")) await pause(10);
     if (loaded.large) await pause(Number(process.env.MODELS_DELAY_MS));
     const data = Object.entries(loaded).map(([id, ready]) => ({
       id,
@@ -270,6 +271,60 @@ test("managed router targets", { timeout: 60000 }, async (t) => {
         "destination load small",
         "destination chat small",
       ]);
+    },
+  );
+
+  await t.test(
+    "a busy router that already holds a model does not delay a swap beside it",
+    async (t) => {
+      await supervisor.shutdownAll();
+      const busy = await seedRouter("busy-router", { bytes: 60 });
+      const beside = await seedRouter("beside", { bytes: 10 });
+      assert.match(await (await chat("busy-router")).text(), /answered/);
+      const swapPreview = () =>
+        getApiProxyPlanPreview({
+          mode: "request",
+          requestedTargetId: beside.id,
+          forExecution: true,
+        });
+      await swapPreview();
+      const hang = join(cwd, "busy-router.hang");
+      t.after(() => rmSync(hang, { force: true }));
+      writeFileSync(hang, "");
+      const { plan, runtime } = await swapPreview();
+      assert.equal(plan.actions[0]?.type, "start-instance");
+      assert.equal(
+        runtime.targets.find((item) => item.targetId === busy.id)?.state,
+        "ready",
+        "the last known state must be used",
+      );
+    },
+  );
+
+  await t.test(
+    "a request canceled behind another swap leaves without waiting for it",
+    async () => {
+      await supervisor.shutdownAll();
+      const loading = await seedRouter("loading", {
+        bytes: 20,
+        listenDelayMs: 3000,
+      });
+      const waiting = await seedRouter("waiting", { bytes: 20 });
+      const events = join(cwd, "events");
+      writeFileSync(events, "");
+      const first = chat("loading").then((response) => response.text());
+      const busy = () => computeDomainCoordinator.busyTargetIds();
+      await until(() => Boolean(getInstance("loading")?.pid));
+      const canceled = chat("waiting");
+      await until(() => busy().has(waiting.id));
+      const entry = apiProxyInflight.snapshotByModel().get("waiting")?.[0];
+      assert.ok(entry);
+      await apiProxyInflight.requestControl(entry.id, "cancel");
+      assert.equal((await canceled).status, 499);
+      assert.deepEqual([...busy()], [loading.id]);
+      assert.equal(readFileSync(events, "utf8"), "");
+      assert.match(await first, /answered/);
+      assert.equal(getInstance("waiting")?.pid, null);
     },
   );
 

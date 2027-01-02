@@ -31,6 +31,16 @@ function residentModels(health: InstanceHealthSummary): string[] {
     .map(({ id }) => id);
 }
 
+export function mayHoldUnseenModel(
+  instance: Instance,
+  known: InstanceHealthSummary | undefined,
+): boolean {
+  if (!isRouterUpstream(instance, known)) return false;
+  return (
+    !known || (known.probe.models?.ok === true && !residentModels(known).length)
+  );
+}
+
 export function unclaimedRouterModelTargets(input: {
   targets: ApiProxyTargetRecord[];
   instances: Instance[];

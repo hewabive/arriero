@@ -8,6 +8,7 @@ import { apiProxyInflight } from "./inflight.js";
 import { getApiEndpointById } from "./endpoints.js";
 import {
   getResidencyHealth,
+  knownResidencyHealth,
   readInstanceHealth,
   refreshResidencyHealth,
   type ResidencyFreshness,
@@ -21,7 +22,10 @@ import {
   collectRemoteDelegatedInflight,
   mergeDelegatedInflight,
 } from "./remote-inflight.js";
-import { unclaimedRouterModelTargets } from "./router-residents.js";
+import {
+  mayHoldUnseenModel,
+  unclaimedRouterModelTargets,
+} from "./router-residents.js";
 import { buildApiProxyRuntimeSnapshot } from "./runtime.js";
 import { resolveApiProxyTarget } from "./targets.js";
 
@@ -79,6 +83,7 @@ export async function getApiProxyRuntimeSnapshot(options?: {
         const verify =
           pools.size > 0 &&
           modelInstanceIds.has(instance.name) &&
+          mayHoldUnseenModel(instance, knownResidencyHealth(instance)) &&
           residentMemory(instance).some(({ poolId }) => pools.has(poolId));
         return [
           instance.name,

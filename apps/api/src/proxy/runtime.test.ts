@@ -12,7 +12,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ApiProxyInflightRegistry } from "./inflight.js";
-import { unclaimedRouterModelTargets } from "./router-residents.js";
+import {
+  mayHoldUnseenModel,
+  unclaimedRouterModelTargets,
+} from "./router-residents.js";
 import {
   buildApiProxyRuntimeSnapshot,
   resetApiProxyRuntimeTrackers,
@@ -607,6 +610,24 @@ test("loaded router models without a target inherit the rank of the router's tar
   assert.equal(unclaimed([target()])[0]?.preemptible, true);
   assert.deepEqual(unclaimed([...owners, target({ model: null })]), []);
   assert.deepEqual(unclaimed(owners, instance()), []);
+});
+
+test("only a router last seen empty may hold a model the proxy has not seen", () => {
+  const router = { ...instance(), args: { "--models-preset": "models.ini" } };
+  const unavailable = health();
+  unavailable.probe.models = endpoint(null, false);
+
+  assert.equal(
+    mayHoldUnseenModel(router, health({ modelStatus: "unloaded" })),
+    true,
+  );
+  assert.equal(mayHoldUnseenModel(router, undefined), true);
+  assert.equal(mayHoldUnseenModel(router, health()), false);
+  assert.equal(mayHoldUnseenModel(router, unavailable), false);
+  assert.equal(
+    mayHoldUnseenModel(instance(), health({ modelStatus: "unloaded" })),
+    false,
+  );
 });
 
 test("buildApiProxyRuntimeSnapshot reports health reason for a failed process target", () => {
